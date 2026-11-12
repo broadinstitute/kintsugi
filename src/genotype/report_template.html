@@ -1,0 +1,516 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kintsugi genotype</title>
+<!-- The Kintsugi icon (docs/kintsugi-icon.svg), inline so the report stays one self-contained file. -->
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' role='img' aria-label='Kintsugi'%3E%3Cdefs%3E%3CclipPath id='b'%3E%3Ccircle cx='32' cy='32' r='29'/%3E%3C/clipPath%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23f3d27a'/%3E%3Cstop offset='.5' stop-color='%23d9a92e'/%3E%3Cstop offset='1' stop-color='%23b8861b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cg clip-path='url(%23b)'%3E%3Cpath d='M0 0H34L30 15L36 25L29 34L35 45L28 55L32 64H0Z' fill='%232f4a7c'/%3E%3Cpath d='M34 0H64V64H32L28 55L35 45L29 34L36 25L30 15Z' fill='%235d4a80'/%3E%3C/g%3E%3Cg fill='none' stroke='url(%23g)' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M34 3L30 15L36 25L29 34L35 45L28 55L32 61' stroke-width='4.2'/%3E%3Cpath d='M36 25L47 19L55 21' stroke-width='2.2'/%3E%3Cpath d='M29 34L18 40L11 38' stroke-width='2.2'/%3E%3C/g%3E%3Ccircle cx='32' cy='32' r='29.5' fill='none' stroke='url(%23g)' stroke-width='2'/%3E%3C/svg%3E">
+<style>
+  /* Light by default; dark from the OS unless the page is pinned light, or when pinned dark
+     (the theme button cycles auto / light / dark). */
+  :root{
+    color-scheme:light;
+    --bg:#ffffff; --fg:#1a1d21; --muted:#6b7280; --line:#e5e7eb; --card:#f8fafc;
+    --good:#0f7b3f; --goodbg:#e7f6ec; --warn:#a15c00; --warnbg:#fff4e0;
+    --crit:#b3261e; --critbg:#fdecea; --accent:#1f6feb; --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+    --hit:#cdeccd; --hitline:#0f7b3f;
+    /* Junction windows: the fusion report's gene palette, so a gene reads the same colour in both. */
+    --g0:#2a78d6; --g1:#eb6834; --g2:#1baf7a; --g3:#eda100; --seg:#8a8f99; --olap:#e7e6e0;
+    --band:rgba(179,38,30,.08);
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){ color-scheme:dark;
+      --bg:#0d1117; --fg:#e6edf3; --muted:#8b949e; --line:#30363d; --card:#161b22;
+      --good:#3fb950; --goodbg:#12261a; --warn:#d29922; --warnbg:#2a2210;
+      --crit:#f85149; --critbg:#2d1618; --accent:#58a6ff; --hit:#1c3a1c; --hitline:#3fb950;
+      --g0:#3987e5; --g1:#d95926; --g2:#199e70; --g3:#c98500; --seg:#6e747e; --olap:#2a2a24;
+      --band:rgba(248,81,73,.12); }
+  }
+  :root[data-theme="dark"]{ color-scheme:dark;
+    --bg:#0d1117; --fg:#e6edf3; --muted:#8b949e; --line:#30363d; --card:#161b22;
+    --good:#3fb950; --goodbg:#12261a; --warn:#d29922; --warnbg:#2a2210;
+    --crit:#f85149; --critbg:#2d1618; --accent:#58a6ff; --hit:#1c3a1c; --hitline:#3fb950;
+    --g0:#3987e5; --g1:#d95926; --g2:#199e70; --g3:#c98500; --seg:#6e747e; --olap:#2a2a24;
+    --band:rgba(248,81,73,.12); }
+  *{box-sizing:border-box}
+  body{background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;margin:0;padding:24px;max-width:1100px;margin-inline:auto}
+  @media (max-width:600px){ body{padding:16px} }
+  header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+  header>div{min-width:0}
+  h1{font-size:20px;margin:0 0 2px;overflow-wrap:anywhere} h2{font-size:16px;margin:0 0 8px} h3{font-size:14px;margin:14px 0 6px}
+  .muted{color:var(--muted)} .mono{font-family:var(--mono);font-size:12px}
+  .small{font-size:12.5px}
+  .themebtn{flex:none;font:inherit;font-size:12.5px;padding:4px 10px;border-radius:999px;cursor:pointer;border:1px solid var(--line);background:transparent;color:var(--muted)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:14px 0}
+  .pill{display:inline-block;padding:3px 12px;border-radius:999px;font-weight:700;font-size:13px;white-space:nowrap}
+  .pill.big{font-size:16px;padding:4px 16px}
+  .pill.detected{background:var(--goodbg);color:var(--good);border:1px solid var(--good)}
+  .pill.trace{background:var(--warnbg);color:var(--warn);border:1px solid var(--warn)}
+  .pill.not_detected{background:transparent;color:var(--muted);border:1px solid var(--muted)}
+  .pill.unassessable{background:transparent;color:var(--warn);border:1px dashed var(--warn)}
+  .verdictline{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+  .verdictline .what{font-size:18px;font-weight:700;overflow-wrap:anywhere}
+  .route{margin:4px 0 0;color:var(--muted)}
+  .because{margin:10px 0 0;font-size:15px}
+  .facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;margin:12px 0 0}
+  .facts dt{color:var(--muted);font-size:12.5px;padding-top:1px}
+  .facts dd{margin:0;overflow-wrap:anywhere}
+  @media (max-width:600px){ .facts{grid-template-columns:1fr} .facts dd{margin-bottom:6px} }
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:12px}
+  .stat{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--bg)}
+  .stat b{display:block;font-size:20px;font-variant-numeric:tabular-nums} .stat span{font-size:12px;color:var(--muted)}
+  .stat.lead b{color:var(--fg)}
+  .warnbox{background:var(--warnbg);border:1px solid var(--warn);border-radius:8px;padding:8px 12px;margin:8px 0;color:var(--warn)}
+  .tablewrap{overflow-x:auto}
+  table{border-collapse:collapse;width:100%;margin-top:8px}
+  th,td{border-bottom:1px solid var(--line);text-align:left;padding:5px 10px;font-size:13px;vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:12px}
+  td.num{font-variant-numeric:tabular-nums}
+  tr.record td{font-weight:600}
+  .tag{font-size:11px;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:0 7px;margin-left:6px;white-space:nowrap}
+  /* Junction picture */
+  .jxwin{margin:10px 0 4px}
+  .jxwin svg{display:block;width:100%;height:auto}
+  .jxlegend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--muted);margin:6px 0 0}
+  .jxlegend .sw{display:inline-block;width:12px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+  /* Evidence: one read pile per signature run. Labels sit in a fixed gutter, sequences scroll
+     horizontally inside their own box, so nothing is ever clipped at the page edge. */
+  .fraghead{margin-top:12px;overflow-wrap:anywhere}
+  .pilecap{font-size:12px;color:var(--muted);margin:4px 0 0}
+  .pile{display:grid;grid-template-columns:max-content minmax(0,1fr);border:1px solid var(--line);border-radius:8px;background:var(--bg);margin:4px 0 8px}
+  .pile .gut{font-family:var(--mono);font-size:12px;line-height:1.35;white-space:pre;padding:10px 8px 14px 10px;color:var(--muted);border-right:1px solid var(--line)}
+  .pilewrap{overflow-x:auto;padding:10px 10px 4px}
+  .pilewrap::-webkit-scrollbar{height:8px} .pilewrap::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px}
+  .track{font-family:var(--mono);font-size:12px;white-space:pre;line-height:1.35;position:relative;width:max-content;padding-bottom:4px}
+  .ivband{position:absolute;top:0;bottom:0;border-left:1.5px solid var(--crit);border-right:1.5px solid var(--crit);background:var(--band);pointer-events:none}
+  .runline{font-weight:700}
+  .hit{background:var(--hit);border-bottom:2px solid var(--hitline)}
+  .fragrow.noq{opacity:.6}
+  details{margin:6px 0} summary{cursor:pointer;color:var(--accent)}
+  summary .sh::after{content:" (show)";color:var(--muted);font-weight:400}
+  details[open]>summary .sh::after{content:" (hide)"}
+  details.fold>summary{font-weight:600}
+  footer{margin-top:26px;font-size:12px;color:var(--muted);border-top:1px solid var(--line);padding-top:10px;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+const REPORT = /*__REPORT_JSON__*/null;
+
+const esc = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+const n0 = x => x==null ? "–" : x.toLocaleString("en-US");
+const plural = (n, one, many) => `${n0(n)} ${n===1 ? one : (many || one + "s")}`;
+const base = p => String(p).split("/").pop();
+const VERDICT_WORD = {detected:"detected", trace:"trace", not_detected:"not detected", unassessable:"unassessable"};
+const pill = (v, big) => `<span class="pill ${v}${big?" big":""}">${VERDICT_WORD[v]||esc(v)}</span>`;
+const locus = s => s && s.chrom!=null && s.pos!=null ? `${s.chrom}:${n0(s.pos)}` : "";
+
+const RC = {A:"T",C:"G",G:"C",T:"A"};
+const revcomp = s => { let o=""; for(let i=s.length-1;i>=0;i--) o += RC[s[i]]||"N"; return o; };
+
+/* The fusions to show: each pair signature on its own, each bridge's two arm signatures as ONE
+   fusion (the bridge's verdict of record is the weaker arm's), in signature order. */
+function fusions(){
+  const R = REPORT, armOf = new Map(), out = [];
+  (R.bridges||[]).forEach(b => b.sig_idx.forEach((i, a) => armOf.set(i, [b, a])));
+  R.signatures.forEach((s, i) => {
+    const hit = armOf.get(i);
+    if(!hit) out.push({kind:"pair", sigs:[s], idx:[i]});
+    else if(hit[1]===0) out.push({kind:"bridge", br:hit[0], sigs:hit[0].sig_idx.map(j=>R.signatures[j]), idx:hit[0].sig_idx});
+  });
+  return out;
+}
+
+/* A colour per side label, the fusion report's way: genes in order of appearance, the bridging
+   segment neutral. */
+function sideColors(F){
+  const map = new Map(); let n = 0;
+  for(const s of F.sigs) for(const run of s.runs) for(const side of run.sides||[]){
+    if(side.label==="bridging segment") map.set(side.label, "var(--seg)");
+    else if(!map.has(side.label)) map.set(side.label, `var(--g${Math.min(n++,3)})`);
+  }
+  return l => map.get(l) || "var(--seg)";
+}
+
+/* ---------- 1. Summary card ---------- */
+
+function ruleWords(){
+  const R = REPORT, f = R.min_fragments, b = R.min_kmer_block;
+  const trace = f>2 ? `trace = 1 to ${f-1}` : f===2 ? `trace = 1` : null;
+  return `detected = at least ${plural(f,"qualifying fragment")}${trace?`; ${trace}`:""}; not detected = none.
+    A fragment qualifies with a contiguous block of at least ${b} signature k-mers.
+    Unassessable = the signature's own longest block is under ${b}, so no fragment could qualify.`;
+}
+
+function because(v, nq, why){
+  const R = REPORT;
+  if(v==="unassessable" && why) return `<b>Not assessable</b>: ${esc(why)}, so no fragment could qualify. This is not a negative result.`;
+  switch(v){
+    case "detected": return `<b>${plural(nq,"qualifying fragment")}</b>, at or above the floor of ${R.min_fragments}.`;
+    case "trace": return `<b>${plural(nq,"qualifying fragment")}</b>: junction sequence is present, but below the floor of ${R.min_fragments}.`;
+    case "not_detected": return `<b>No qualifying fragment</b> among ${n0(R.fragments_scanned)} fragments scanned.`;
+    case "unassessable": return `<b>Not assessable</b>: the signature's longest run of consecutive k-mers is shorter than the block floor of ${R.min_kmer_block}, so no fragment could qualify. This is not a negative result.`;
+  }
+  return "";
+}
+
+function diagnosticText(F){
+  const seen = new Map();
+  for(const s of F.sigs) for(const [samp, file] of s.diagnostic||[]) seen.set(samp+"\t"+file, [samp, file]);
+  const parts = [...seen.values()].map(([samp, file]) =>
+    `${samp && samp!=="NA" ? `<b class="mono">${esc(samp)}</b> · ` : ""}<span class="mono" title="${esc(file)}">${esc(base(file))}</span>`);
+  return parts.join("<br>") || "–";
+}
+
+function controlsText(F){
+  const R = REPORT;
+  if(!R.controls.length) return `No control libraries given: the signature is not filtered against a background panel.`;
+  const given = `${plural(R.controls.length,"control library","control libraries")} given`;
+  // A bridge's arms are two signatures: each arm's own count, never their sum (C7-039).
+  if(F.sigs.length > 1) return `${given}: ` + F.sigs.map((s, i) =>
+    `${esc(((F.br||{}).arms||[])[i]?.gene || `arm ${i+1}`)} ${plural(s.n_subtracted,"signature k-mer")} removed`).join("; ") + `.`;
+  const sub = F.sigs.reduce((t, s) => t + s.n_subtracted, 0);
+  return `${given}: ${plural(sub,"signature k-mer")} seen in a control ${sub===1?"was":"were"} removed.`;
+}
+
+function routeText(F){
+  if(F.kind==="pair"){
+    const s = F.sigs[0], run = s.runs[0], sides = run && run.sides;
+    const order = sides ? `read on the contig as <b>${esc(sides[0].label)} → ${esc(sides[1].label)}</b> · ` : "";
+    const cs = s.source_contigs.map(([c, v]) => `contig ${c} (${esc(v)})`).join(", ");
+    return `Pair call · ${order}${s.source_contigs.length>1?"junction contigs":"junction"} ${cs||"–"}`;
+  }
+  const b = F.br, seg = (() => { for(const s of F.sigs) for(const side of (s.runs[0]||{}).sides||[]) if(side.label==="bridging segment" && side.chrom) return side.chrom; return null; })();
+  return `Bridged call <b>${esc(b.bridge_id)}</b> (${esc(b.call_verdict)} in the diagnostic run) · two junction arms,
+    ${b.arms.map(a => `<b>${esc(a.gene)}</b> (${esc(a.breakend_id)})`).join(" and ")},
+    joined through a bridging segment${seg?` on ${esc(seg)}`:""}`;
+}
+
+function summaryCard(F){
+  const R = REPORT;
+  const isBr = F.kind==="bridge";
+  const s0 = F.sigs[0];
+  const v = isBr ? F.br.verdict : s0.verdict;
+  const nq = isBr ? F.br.n_qualifying : s0.n_qualifying;
+  const rate = isBr ? F.br.rate_per_million : s0.rate_per_million;
+  const label = isBr ? F.br.pair : s0.pair;
+  const rejected = F.sigs.flatMap(s => s.rejected_sources||[]);
+  const weakGene = isBr ? F.br.arms[F.br.weaker].gene : null;
+  const armTable = isBr ? `
+    <h3>Per arm <span class="muted small" style="font-weight:400">— the arms share no fragments (a fragment crosses at most one junction), so their counts never pool; the verdict of record is the weaker arm's</span></h3>
+    <div class="tablewrap"><table>
+      <tr><th>arm</th><th>breakend</th><th>verdict</th><th>qualifying fragments</th><th>per million scanned</th><th>largest block</th><th>signature k-mers seen</th></tr>
+      ${F.br.arms.map((a, i) => `<tr class="${i===F.br.weaker?"record":""}">
+        <td>${esc(a.gene)}${i===F.br.weaker?`<span class="tag">verdict of record</span>`:""}</td>
+        <td class="mono">${esc(a.breakend_id)} <span class="muted">(${esc(((F.sigs[i].source_breakend)||{}).verdict||"–")})</span></td>
+        <td>${pill(a.verdict)}</td><td class="num">${n0(a.n_qualifying)}</td>
+        <td class="num">${a.rate_per_million.toFixed(3)}</td><td class="num">${n0(a.max_block)}</td>
+        <td class="num">${n0(a.kmers_seen)} / ${n0(a.kmers_total)}</td></tr>`).join("")}
+    </table></div>` : `
+    <div class="muted small" style="margin-top:8px">signature k-mers seen ${n0(s0.kmers_seen)} / ${n0(s0.kmers_total)}
+      · largest block ${n0(s0.max_block)} · ${plural(s0.n_fragments_hit,"fragment")} / ${plural(s0.n_reads_hit,"read")} with any signature k-mer
+      · k-mer depth ${n0(s0.depth_min)} / ${n0(s0.depth_median)} / ${n0(s0.depth_max)} (min / median / max reads)
+      ${s0.n_corroborated!=null?`<br>with --reference: ${plural(s0.n_corroborated,"qualifying fragment")} with a corroborating mate in an arm (a whole junction molecule; carryover and index-hopped molecules carry mates too)
+        · ${plural(s0.n_gap_straddlers,"gap-straddling fragment")} · ${plural(s0.n_recovered,"error-recovered fragment")} (corroboration only, never counted)`:""}</div>`;
+  return `<section class="card" aria-label="summary">
+    <div class="verdictline">${pill(v, true)}<span class="what">${esc(label)}</span></div>
+    <p class="route">${routeText(F)}</p>
+    <p class="because">${because(v, nq, (isBr ? F.sigs[F.br.weaker] : s0).unassessable_reason)}${isBr?` <span class="muted small">(the weaker arm, ${esc(weakGene)})</span>`:""}</p>
+    ${rejected.length ? `<div class="warnbox">This signature includes a source the caller REJECTED
+      (${esc(rejected.join(", "))}), selected explicitly with --contig. The junction it searches for was never a call.</div>` : ``}
+    <div class="grid">
+      <div class="stat lead"><b>${n0(nq)}</b><span>qualifying fragments${isBr?` (${esc(weakGene)} arm)`:""}</span></div>
+      <div class="stat"><b>${n0(R.fragments_scanned)}</b><span>fragments scanned</span></div>
+      <div class="stat"><b>${rate.toFixed(3)}</b><span>qualifying fragments per million scanned</span></div>
+    </div>
+    ${armTable}
+    <dl class="facts">
+      <dt>searched sample</dt><dd><b class="mono">${esc(R.sample)}</b> · <span class="mono" title="${esc(R.input)}">${esc(base(R.input))}</span></dd>
+      <dt>signature from</dt><dd>diagnostic sample ${diagnosticText(F)}</dd>
+      <dt>verdict rule</dt><dd class="small">${ruleWords()}${isBr?` For a bridged call, each arm is scanned on its own and the weaker arm's verdict is the call's.`:""}</dd>
+      <dt>controls</dt><dd>${controlsText(F)}</dd>
+    </dl>
+  </section>`;
+}
+
+/* ---------- 2. The junction being searched ---------- */
+
+/* One run's junction at base scale, in the fusion report's junction-window language: each base
+   coloured by the side that spells it (shared bases neutral), the junction interval outlined,
+   and under it every signature k-mer as a bar — solid when this sample's reads carried it. */
+function junctionSvg(sig, ri, color, title){
+  const run = sig.runs[ri], k = REPORT.k, L = run.seq.length, iv = run.interval, sides = run.sides;
+  const cw = Math.max(7, Math.min(18, 940 / L)), W = Math.max(980, Math.ceil(L * cw) + 40), x0 = Math.round((W - L * cw) / 2);
+  const depth = new Map((sig.kmers||[]).filter(m => m[0]===ri).map(m => [m[1], m[2]]));
+  // The windows that span the interval: exactly the starts the junction-window rule keeps.
+  const first = iv ? Math.max(0, iv[1] + 1 - k) : 0, last = iv ? Math.min(iv[0], L - k) : -1;
+  const starts = [];
+  for(let s = first; s <= last; s++) starts.push(s);
+  for(const s of depth.keys()) if(s < first || s > last) starts.push(s); // never expected; drawn if present
+  starts.sort((a, b) => a - b);
+  const yT = 16, yS = 40, yC = 58, yB = 96, step = 5, H = yB + starts.length * step + 30;
+  const cx = i => x0 + i * cw;
+  let g = "";
+  g += `<text x="${W/2}" y="${yT}" text-anchor="middle" style="font-size:13px;font-weight:600;fill:var(--fg)">${esc(title)}</text>`;
+  const sideOf = i => !iv || !sides ? -1 : i <= iv[0] ? 0 : i >= iv[1] ? 1 : 2;
+  if(sides && iv){
+    const [a, b] = sides;
+    g += `<text x="${x0}" y="${yS-8}" style="font-size:12px;fill:var(--muted)"><tspan style="font-weight:700;fill:${color(a.label)}">${esc(a.label)}</tspan>${locus(a)?`  ${esc(locus(a))}`:""}</text>`;
+    g += `<text x="${x0 + L*cw}" y="${yS-8}" text-anchor="end" style="font-size:12px;fill:var(--muted)">${locus(b)?`${esc(locus(b))}  `:""}<tspan style="font-weight:700;fill:${color(b.label)}">${esc(b.label)}</tspan></text>`;
+    // How far each side spells: the left side up to the interval's right wall, the right side
+    // from just past its left wall; where both strips run, the bases are shared.
+    g += `<rect x="${x0}" y="${yS}" width="${iv[1]*cw}" height="4" rx="1" style="fill:${color(a.label)}"><title>${esc(a.label)} spells bases 1–${iv[1]}</title></rect>`;
+    g += `<rect x="${cx(iv[0]+1)}" y="${yS+6}" width="${(L-iv[0]-1)*cw}" height="4" rx="1" style="fill:${color(b.label)}"><title>${esc(b.label)} spells bases ${iv[0]+2}–${L}</title></rect>`;
+  }
+  for(let i = 0; i < L; i++){
+    const sd = sideOf(i), ch = run.seq[i];
+    const fill = sd===0 ? color(sides[0].label) : sd===1 ? color(sides[1].label) : sd===2 ? "var(--olap)" : "var(--olap)";
+    const ink = sd===0 || sd===1 ? "#fff" : "var(--fg)";
+    const who = sd===0 ? sides[0].label : sd===1 ? sides[1].label : sd===2 ? "both sides (microhomology)" : "";
+    g += `<rect x="${cx(i)}" y="${yC}" width="${cw-0.6}" height="18" style="fill:${fill};opacity:${sd===2||sd<0?1:.88}"><title>base ${i+1} of ${L}: ${esc(ch)}${who?` · spelled by ${esc(who)}`:""}</title></rect>`;
+    if(cw >= 8) g += `<text x="${cx(i)+cw/2}" y="${yC+13}" text-anchor="middle" style="font:600 ${cw>=12?11:9}px ui-monospace,Menlo,monospace;fill:${ink};pointer-events:none">${esc(ch)}</text>`;
+  }
+  if(iv){
+    const w = (iv[1]-iv[0]+1)*cw;
+    g += `<rect x="${cx(iv[0])-1.5}" y="${yC-3}" width="${w+3}" height="24" rx="3" style="fill:none;stroke:var(--fg);stroke-width:1.8"><title>junction interval: bases ${iv[0]+1}–${iv[1]+1}; a signature k-mer must cover all of it</title></rect>`;
+    g += `<text x="${cx(iv[0]) + w/2}" y="${yC+34}" text-anchor="middle" style="font-size:11px;font-weight:600;fill:var(--fg)">junction interval</text>`;
+  }
+  starts.forEach((s, j) => {
+    const d = depth.get(s), y = yB + j * step;
+    const st = d==null ? "fill:none;stroke:var(--muted);stroke-width:1;stroke-dasharray:3 2;opacity:.7"
+      : d>0 ? "fill:var(--hitline)" : "fill:none;stroke:var(--muted);stroke-width:1";
+    const tip = d==null ? `window at bases ${s+1}–${s+k} spans the junction but is not in the signature (removed by control subtraction, or a duplicate k-mer)`
+      : `signature k-mer at bases ${s+1}–${s+k} · carried by ${plural(d,"read")} in this sample`;
+    g += `<rect x="${cx(s)}" y="${y}" width="${k*cw}" height="3" rx="1" style="${st}"><title>${tip}</title></rect>`;
+  });
+  const nSig = depth.size, nSeen = [...depth.values()].filter(d => d>0).length;
+  g += `<text x="${W/2}" y="${H-8}" text-anchor="middle" style="font-size:11.5px;fill:var(--muted)">${plural(nSig,"signature k-mer")} (k = ${k}), each covering the junction interval · ${n0(nSeen)} of ${n0(nSig)} carried by this sample's reads</text>`;
+  return `<div class="jxwin"><svg viewBox="0 0 ${W} ${H}" style="max-width:${W}px" role="img" aria-label="${esc(title)}">${g}</svg></div>`;
+}
+
+function junctionCard(F){
+  const color = sideColors(F);
+  let wins = "";
+  if(F.kind==="pair"){
+    const s = F.sigs[0];
+    if(!s.runs.length) wins += `<p class="muted small">No junction run to draw — ${esc(s.unassessable_reason||"no run")}.</p>`;
+    s.runs.forEach((run, ri) => {
+      const sd = run.sides, t = `${s.runs.length>1?`Junction ${ri+1}: `:""}${sd?`${sd[0].label} → ${sd[1].label} · `:""}contig ${run.contig}, bases ${n0(run.offset+1)}–${n0(run.offset+run.seq.length)} (${run.seq.length} bp)`;
+      wins += junctionSvg(s, ri, color, t);
+    });
+  } else {
+    F.sigs.forEach((s, a) => {
+      const arm = F.br.arms[a];
+      // An arm with no usable straddle has nothing to draw; say why instead (GS-4).
+      if(!s.runs.length){ wins += `<p class="muted small">${esc(arm.gene)} arm · breakend ${esc(arm.breakend_id)}: no signature — ${esc(s.unassessable_reason||"no straddle to draw")}.</p>`; return; }
+      wins += junctionSvg(s, 0, color, `${arm.gene} arm · breakend ${arm.breakend_id} · straddle ${s.runs[0].seq.length} bp`);
+    });
+  }
+  const labels = new Set(); F.sigs.forEach(s => s.runs.forEach(r => (r.sides||[]).forEach(x => labels.add(x.label))));
+  const legend = [...labels].map(l => `<span><span class="sw" style="background:${color(l)}"></span>${esc(l)}</span>`).join("")
+    + `<span><span class="sw" style="background:var(--olap);border:1px solid var(--line)"></span>shared by both sides</span>`
+    + `<span><span class="sw" style="background:transparent;border:1.8px solid var(--fg)"></span>junction interval</span>`
+    + `<span><span class="sw" style="background:var(--hitline);height:4px;vertical-align:2px"></span>signature k-mer seen here</span>`
+    + `<span><span class="sw" style="border:1px solid var(--muted);height:4px;vertical-align:2px"></span>not seen</span>`;
+  return `<section class="card" aria-label="junction">
+    <h2>The junction being searched</h2>
+    <div class="muted small">${F.kind==="pair"
+      ? "The signature's junction-crossing sequence from the diagnostic run's contig, at base scale. Each base is coloured by the gene that spells it; the breakpoint bases either side are labelled with their reference position."
+      : "One window per junction arm: the arm's straddle from the diagnostic run's breakend, at base scale. Each base is coloured by what spells it, the gene or the bridging segment; the bases either side of the junction are labelled with their reference position."}
+      The outlined bases are the junction interval: a k-mer counts only if it covers all of them, so every signature k-mer crosses the junction.</div>
+    ${wins}
+    <div class="jxlegend">${legend}</div>
+  </section>`;
+}
+
+/* ---------- 3. Evidence (folded) ---------- */
+
+/* One fragment's reads laid against a run: the run sequence as the top track, each read
+   oriented to the run (a read matching the other strand is shown reverse-complemented, so its
+   bases line up), anchored by its first matched k-mer, matched spans highlighted, the junction
+   interval banded. Text tracks, monospace — verifiable by eye. */
+function fragTracks(sig, frag){
+  const k = REPORT.k, byRun = new Map();
+  for(const rd of frag.reads) for(const [run] of rd.matches) if(!byRun.has(run)) byRun.set(run, []);
+  for(const rd of frag.reads) for(const run of new Set(rd.matches.map(m => m[0]))) byRun.get(run).push(rd);
+  let html = "";
+  for(const [run, reads] of byRun){
+    const R = sig.runs[run], runSeq = R.seq;
+    const rows = reads.map(rd => {
+      const ms = rd.matches.filter(m => m[0]===run);
+      const [, rp, qp] = ms[0], want = runSeq.substr(rp, k), L = rd.seq.length;
+      let seq = rd.seq, pos = ms.map(m => [m[1], m[2]]), rc = false;
+      if(rd.seq.substr(qp, k) !== want){
+        const r = revcomp(rd.seq);
+        if(r.substr(L - qp - k, k) === want){ seq = r; pos = ms.map(m => [m[1], L - m[2] - k]); rc = true; }
+      }
+      pos.sort((a, b) => a[1] - b[1]);
+      return {rd, seq, pos, rc, shift: pos[0][0] - pos[0][1]};
+    });
+    const minStart = Math.min(0, ...rows.map(r => r.shift));
+    const pad = n => " ".repeat(Math.max(0, n));
+    const runCol = -minStart;
+    let gut = "signature\n", block = pad(runCol) + `<span class="runline">${esc(runSeq)}</span>\n`;
+    for(const {rd, seq, pos, rc, shift} of rows){
+      const marks = new Array(seq.length).fill(false);
+      for(const [, qp] of pos) for(let i = qp; i < Math.min(qp + k, seq.length); i++) marks[i] = true;
+      let s = "", inHit = false;
+      for(let i = 0; i < seq.length; i++){
+        if(marks[i] && !inHit){ s += '<span class="hit">'; inHit = true; }
+        if(!marks[i] && inHit){ s += '</span>'; inHit = false; }
+        s += esc(seq[i]);
+      }
+      if(inHit) s += '</span>';
+      block += pad(shift - minStart) + s + "\n";
+      gut += `R${rd.mate}${rc?" rc":"   "} · ${plural(pos.length,"k-mer")}\n`;
+    }
+    const band = R.interval ? `<div class="ivband" style="left:${runCol + R.interval[0]}ch;width:${R.interval[1]-R.interval[0]+1}ch"></div>` : "";
+    const cap = R.from_breakend
+      ? `breakend straddle (the arm's junction-crossing consensus)`
+      : `novel run · contig ${R.contig}, bases ${n0(R.offset+1)}–${n0(R.offset+runSeq.length)}`;
+    html += `<div class="pilecap">${cap}${R.interval?" · banded columns = junction interval":""}${rows.some(r=>r.rc)?" · rc = read shown reverse-complemented to match the signature's strand":""}</div>
+      <div class="pile"><div class="gut">${gut}</div><div class="pilewrap"><div class="track">${band}${block}</div></div></div>`;
+  }
+  return html;
+}
+
+function fragmentList(sig){
+  const t = REPORT.min_kmer_block;
+  return sig.fragments.map(f => `
+    <div class="fragrow ${f.qualifies?"":"noq"}">
+      <div class="mono fraghead">${esc(f.qname)} · block ${f.max_block} · ${plural(f.n_kmers,"k-mer")}
+        ${f.qualifies ? `<span style="color:var(--good)">· qualifying</span>`
+                      : `<span class="muted">· block under ${t}: a stray match, not counted</span>`}
+        ${f.mate_arm ? `<span style="color:var(--accent)">· corroborating mate in arm ${f.mate_arm[0]===0?"A":"B"} (${f.mate_arm[1]} k-mers)</span>` : ``}</div>
+      ${fragTracks(sig, f)}
+    </div>`).join("");
+}
+
+/* Centre each pile on its junction interval, so the bases that matter are in view without
+   scrolling (the rest of each read is a horizontal scroll away). */
+function centrePiles(root){
+  for(const w of root.querySelectorAll(".pilewrap")){
+    const b = w.querySelector(".ivband");
+    if(b) w.scrollLeft = Math.max(0, b.offsetLeft + b.offsetWidth / 2 - w.clientWidth / 2);
+  }
+}
+
+let FOLD_ID = 0;
+const FOLD_SIG = new Map();
+function evidenceFold(sig, armLabel){
+  const nq = sig.n_qualifying, nstray = sig.fragments.length - sig.fragments.filter(f => f.qualifies).length;
+  const pre = armLabel ? `${esc(armLabel)}: ` : "";
+  if(!sig.fragments.length) return `<p class="muted" style="margin:6px 0">${pre}${pre?"no":"No"} read in this sample carries any signature k-mer.</p>`;
+  const id = `ev${FOLD_ID++}`; FOLD_SIG.set(id, sig);
+  return `<details class="fold" data-ev="${id}"><summary>${pre}${plural(nq,"qualifying fragment")}${nstray?`<span class="muted" style="font-weight:400"> · ${plural(nstray,"stray match","stray matches")} below the block floor</span>`:""}<span class="sh"></span></summary>
+    <div class="evbody"></div></details>`;
+}
+
+function extrasFolds(sig){
+  const recovered = (sig.recovered||[]).length ? `
+    <details><summary>${plural(sig.n_recovered,"error-recovered junction fragment")}: realigned across the boundary after errors destroyed their signature k-mers${sig.n_recovered>sig.recovered.length?` (showing the strongest ${sig.recovered.length})`:``}<span class="sh"></span></summary>
+      <div class="tablewrap"><table><tr><th>fragment</th><th>reads</th><th>boundary crossing (bp)</th><th>mismatches</th></tr>
+      ${sig.recovered.map(g => `<tr class="mono"><td>${esc(g.qname)}</td><td>${g.reads}</td><td>${g.cross}</td><td>${g.mm}</td></tr>`).join("")}
+      </table></div>
+      <div class="muted small" style="margin-top:6px">Junction-specific (each read crosses the exact boundary) but reported as corroboration: recovered reads do not count toward the verdict.</div>
+    </details>` : ``;
+  const straddlers = (sig.gap_straddlers||[]).length ? `
+    <details><summary>${plural(sig.n_gap_straddlers,"gap-straddling fragment")}: one read wholly in each arm, no read crossing${sig.n_gap_straddlers>sig.gap_straddlers.length?` (showing the strongest ${sig.gap_straddlers.length})`:``}<span class="sh"></span></summary>
+      <div class="tablewrap"><table><tr><th>fragment</th><th>arm A k-mers</th><th>arm B k-mers</th></tr>
+      ${sig.gap_straddlers.map(g => `<tr class="mono"><td>${esc(g.qname)}</td><td>${g.kmers_a}</td><td>${g.kmers_b}</td></tr>`).join("")}
+      </table></div>
+      <div class="muted small" style="margin-top:6px">Corroboration only: any junction of these two windows produces this shape, so gap-straddlers can support a detection but never make one.</div>
+    </details>` : ``;
+  return recovered + straddlers;
+}
+
+function evidenceCard(F){
+  const parts = F.kind==="pair"
+    ? [evidenceFold(F.sigs[0], null) + extrasFolds(F.sigs[0])]
+    : F.sigs.map((s, a) => evidenceFold(s, `${F.br.arms[a].gene} arm (${F.br.arms[a].breakend_id})`) + extrasFolds(s));
+  return `<section class="card" aria-label="evidence">
+    <h2>Evidence</h2>
+    <div class="muted small">Every fragment carrying a signature k-mer, its reads laid against the signature: highlighted = matched k-mers.
+      A fragment is one read name; the counts above are fragments, not de-duplicated molecules.</div>
+    ${parts.join("")}
+  </section>`;
+}
+
+/* ---------- 4. Provenance (folded) ---------- */
+
+function provenanceRows(s, label){
+  const R = REPORT;
+  const bp = s.breakpoints.map(b => `${b[0]}:${n0(b[1])} · ${b[2]}:${n0(b[3])}`).join(" | ");
+  const src = s.source_breakend
+    ? `breakend ${esc(s.source_breakend.breakend_id)} (${esc(s.source_breakend.verdict)}) of bridged call ${esc(s.source_breakend.bridge_id)}`
+    : s.source_contigs.map(([c, v]) => `junction contig ${c} (${esc(v)})`).join(", ");
+  const files = (s.diagnostic||[]).map(([samp, f]) => `${esc(samp)} · <span class="mono">${esc(f)}</span>`).join("<br>");
+  const rule = s.source_breakend
+    ? `kept the ${plural(s.kmers_total + s.n_subtracted,"window")} of the straddle that cover its junction interval; dropped ${plural(s.n_dropped_kmers,"distinct k-mer")} that do not span it (a germline variant within k−1 bases of the junction makes such windows)`
+    : `dropped ${plural(s.n_dropped_runs,"novel run")} with no window spanning the junction, and ${plural(s.n_dropped_kmers,"k-mer")} in all that do not span it: reference-gap novelty and germline-variant windows near the breakpoint, excluded by position`;
+  return `${label?`<tr><th colspan="2" style="color:var(--fg);font-size:13px">${esc(label)}</th></tr>`:""}
+    <tr><th>source</th><td>${src||"–"}</td></tr>
+    <tr><th>diagnostic sample · file</th><td>${files||"–"}</td></tr>
+    <tr><th>breakpoints (diagnostic run)</th><td class="mono">${esc(bp||"–")}</td></tr>
+    <tr><th>junction-window rule</th><td>${rule}</td></tr>
+    ${(s.arms||[]).length?`<tr><th>reference arms</th><td>${s.arms.map(a =>
+        `${esc(a.chrom_a)}:${n0(a.bp_a)} (${a.arm_a_len} bp) · ${esc(a.chrom_b)}:${n0(a.bp_b)} (${a.arm_b_len} bp)`).join("<br>")}
+        <span class="muted">— window ${R.arm_window} bp, a read counts as in-arm at ≥ ${R.min_arm_kmers} arm k-mers; arm evidence is breakpoint-unspecific and never drives the verdict</span></td></tr>`:``}
+    <tr><th>control subtraction</th><td>${R.controls.length
+        ? `${plural(s.n_subtracted,"k-mer")} removed against ${plural(R.controls.length,"control library","control libraries")}`
+        : `none: no control libraries given`}</td></tr>`;
+}
+
+function provenanceFold(F){
+  const rows = F.kind==="pair" ? provenanceRows(F.sigs[0], null)
+    : F.sigs.map((s, a) => provenanceRows(s, `${F.br.arms[a].gene} arm`)).join("");
+  return `<details class="card fold"><summary>Signature provenance and the junction-window rule<span class="sh"></span></summary>
+    <div class="tablewrap"><table>${rows}</table></div>
+    ${REPORT.controls.length?`<div class="muted small" style="margin-top:6px">controls: ${REPORT.controls.map(c => `<span class="mono">${esc(c)}</span>`).join(", ")}</div>`:""}
+  </details>`;
+}
+
+/* ---------- page ---------- */
+
+const R = REPORT;
+document.title = `${R.sample} · kintsugi genotype`;
+const FS = fusions();
+document.getElementById("app").innerHTML = `
+  <header><div>
+    <h1>kintsugi genotype — <span class="mono" style="font-size:18px">${esc(R.sample)}</span></h1>
+    <div class="muted small">A search of one sample's reads for a known fusion junction, by the genome-novel k-mers that junction makes.</div>
+  </div><button class="themebtn" id="theme" type="button">◑ auto</button></header>
+  ${R.warnings.map(w => `<div class="warnbox">⚠ ${esc(w)}</div>`).join("")}
+  ${FS.map(F => summaryCard(F) + junctionCard(F) + evidenceCard(F) + provenanceFold(F)).join("")}
+  <footer>
+    kintsugi ${esc(R.version)} (commit ${esc(R.commit)}, dirty: ${esc(R.dirty)}) · k=${R.k} · min fragments ${R.min_fragments} · min k-mer block ${R.min_kmer_block} ·
+    scanned ${n0(R.records_scanned)} records / ${n0(R.fragments_scanned)} fragments (${n0(R.records_skipped_flagged||0)} duplicate/QC-fail records skipped) from
+    <span class="mono">${esc(R.input)}</span><br>
+    signature source(s): ${[...R.novel, ...(R.breakends||[]).map(b => b + " (breakends)")].map(esc).join(", ")||"–"}${R.junctions.length?`<br>
+    junction calls: ${R.junctions.map(esc).join(", ")}`:``}
+  </footer>`;
+
+// Evidence renders on first open: a high-level sample has thousands of fragments.
+for(const d of document.querySelectorAll("details[data-ev]")){
+  d.addEventListener("toggle", () => {
+    if(!d.open) return;
+    const body = d.querySelector(".evbody");
+    if(!body.dataset.done){ body.innerHTML = fragmentList(FOLD_SIG.get(d.dataset.ev)); body.dataset.done = "1"; }
+    centrePiles(body);
+  });
+}
+
+// Theme: auto (the OS) → light → dark.
+const THEMES = ["auto", "light", "dark"];
+document.getElementById("theme").textContent = "◑ " + (document.documentElement.getAttribute("data-theme") || "auto");
+document.getElementById("theme").onclick = () => {
+  const r = document.documentElement, cur = r.getAttribute("data-theme") || "auto";
+  const next = THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length];
+  if(next==="auto") r.removeAttribute("data-theme"); else r.setAttribute("data-theme", next);
+  document.getElementById("theme").textContent = "◑ " + next;
+};
+</script>
+</body>
+</html>

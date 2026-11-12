@@ -1,0 +1,38 @@
+# cargo-deny: what may enter the binary. CI runs `cargo deny check licenses sources`;
+# both checks read only Cargo.lock, so they change only when a dependency does.
+#
+# Advisories (RustSec) and bans are not checked here: the advisory database changes daily,
+# so as a required check it could fail a build that changed nothing.
+
+[graph]
+# The targets the release builds (.github/workflows/release.yml: the linux/amd64 image and the
+# macos-arm64 binary); a crate only another platform pulls in is not shipped.
+targets = ["x86_64-unknown-linux-gnu", "aarch64-apple-darwin"]
+
+[licenses]
+# Permissive licenses only. A crate offered under several licenses passes when any one of
+# them is allowed. Adding a license here is a decision, not a fix for a red build: a copyleft
+# license (GPL, LGPL, AGPL, MPL) would put obligations on everyone who ships the binary.
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.9
+
+[licenses.private]
+# Kintsugi itself (publish = false) is checked by neither rule: its license is the owner's.
+ignore = true
+
+[sources]
+# crates.io only: no other registry, no git dependency.
+unknown-registry = "deny"
+unknown-git = "deny"

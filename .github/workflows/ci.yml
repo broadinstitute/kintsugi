@@ -1,0 +1,178 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  # The scrub audit is a RELEASE GATE, not a style check: this repository's rules
+  # (ci/scrub_audit.sh) fence out cohort names, sample identifiers, cell lines,
+  # measured performance, and panel details. It runs first and without the Rust
+  # toolchain so a violation fails in seconds.
+  scrub-audit:
+    name: Scrub audit
+    # Pinned, not ubuntu-latest: on ubuntu-26.04 (libclang 21) rust-htslib 0.47's hts-sys
+    # generates incomplete htslib bindings (BGZF and sam_hdr_t lose their fields) and the build
+    # fails; a cached build hid it until Cargo.lock changed (v0.1.31). Move with rust-htslib.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # The history audit reads every commit and tag, not only the tip.
+          fetch-depth: 0
+      - name: Run scrub audit
+        run: ./ci/scrub_audit.sh
+      # Names barred from the whole history (ci/history_audit.sh): a later commit that removes
+      # one does not unpublish it.
+      - name: Run history audit
+        run: ./ci/history_audit.sh
+
+  # What may enter the binary (deny.toml): permissive licenses only, crates.io only. Reads
+  # Cargo.lock alone, so it fails only when a dependency changes.
+  dependency-licenses:
+    name: Dependency licenses and sources
+    # Pinned, not ubuntu-latest: on ubuntu-26.04 (libclang 21) rust-htslib 0.47's hts-sys
+    # generates incomplete htslib bindings (BGZF and sam_hdr_t lose their fields) and the build
+    # fails; a cached build hid it until Cargo.lock changed (v0.1.31). Move with rust-htslib.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses sources
+
+  lint:
+    name: Lint (fmt + clippy)
+    # Pinned, not ubuntu-latest: on ubuntu-26.04 (libclang 21) rust-htslib 0.47's hts-sys
+    # generates incomplete htslib bindings (BGZF and sam_hdr_t lose their fields) and the build
+    # fails; a cached build hid it until Cargo.lock changed (v0.1.31). Move with rust-htslib.
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v6
+
+      # clippy compiles the crate, so it needs the same system deps as the tests.
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config \
+            clang \
+            libclang-dev \
+            libbz2-dev \
+            liblzma-dev \
+            libcurl4-openssl-dev \
+            zlib1g-dev \
+            libssl-dev \
+            libdeflate-dev
+
+      # Pinned, not @stable: clippy gains new lints every release, so a floating
+      # toolchain turns -D warnings into spontaneous CI failures on code that
+      # never changed. The version is rust-toolchain.toml's; bump both together.
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.0
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: cargo fmt
+        run: cargo fmt --all -- --check
+
+      - name: cargo clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+  rust-tests:
+    name: Rust tests
+    # Pinned, not ubuntu-latest: on ubuntu-26.04 (libclang 21) rust-htslib 0.47's hts-sys
+    # generates incomplete htslib bindings (BGZF and sam_hdr_t lose their fields) and the build
+    # fails; a cached build hid it until Cargo.lock changed (v0.1.31). Move with rust-htslib.
+    runs-on: ubuntu-24.04
+    # Every integration test is its own binary linking duckdb and htslib; with full
+    # debuginfo the debug build outgrows the runner's disk. Line tables keep panic
+    # locations; debug assertions are unaffected.
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      # The report-script harnesses (tests/js) run under node; without it they skip, so CI
+      # requires it rather than passing on a skip (audit 7 C7-102).
+      KINTSUGI_REQUIRE_NODE: "1"
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Node.js (report-script harnesses)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      # Headroom: preinstalled SDKs this build never uses.
+      - name: Free runner disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config \
+            clang \
+            libclang-dev \
+            libbz2-dev \
+            liblzma-dev \
+            libcurl4-openssl-dev \
+            zlib1g-dev \
+            libssl-dev \
+            libdeflate-dev
+
+      # rust-toolchain.toml's version.
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.0
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run tests
+        run: cargo test --locked
+
+  # Pinned to the rust-version declared in Cargo.toml. Keep these in sync —
+  # this job exists to prove that declaration stays honest as deps change.
+  msrv:
+    name: Build on MSRV
+    # Pinned, not ubuntu-latest: on ubuntu-26.04 (libclang 21) rust-htslib 0.47's hts-sys
+    # generates incomplete htslib bindings (BGZF and sam_hdr_t lose their fields) and the build
+    # fails; a cached build hid it until Cargo.lock changed (v0.1.31). Move with rust-htslib.
+    runs-on: ubuntu-24.04
+    # rust-toolchain.toml would otherwise override the toolchain installed below.
+    env:
+      RUSTUP_TOOLCHAIN: "1.88"
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config \
+            clang \
+            libclang-dev \
+            libbz2-dev \
+            liblzma-dev \
+            libcurl4-openssl-dev \
+            zlib1g-dev \
+            libssl-dev \
+            libdeflate-dev
+
+      - name: Install Rust 1.88
+        uses: dtolnay/rust-toolchain@1.88
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+
+      # --locked builds against the committed Cargo.lock, so a dependency bump
+      # that raises the real MSRV fails here instead of silently passing.
+      - name: Build on MSRV
+        run: cargo build --locked

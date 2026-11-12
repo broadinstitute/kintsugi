@@ -1,0 +1,8 @@
+# The compiler every build uses: the release workflow (macOS binary), the Docker image, CI's lint and tests, and the
+# developers' measurement builds. One version, so the build that was measured and the build that ships are compiled
+# by the same rustc. Bump it deliberately, in its own change, with the lint fixes it needs and a check that outputs
+# did not move. (The MSRV job builds on Cargo.toml's `rust-version` instead, by setting RUSTUP_TOOLCHAIN.)
+[toolchain]
+channel = "1.99.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

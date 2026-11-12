@@ -1,0 +1,289 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  # Build an image for a tag that predates this workflow (a tag push only triggers
+  # workflows that exist AT that tag). Dispatch runs main's workflow file but checks
+  # out and stamps the requested tag.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing git tag to build and publish (e.g. v0.1.3)'
+        required: true
+        type: string
+
+# The image is published to a stable public package name decoupled from the
+# private source repo, so Terra/Cromwell can pull ghcr.io/broadinstitute/kintsugi
+# anonymously while the source stays in broadinstitute/kintsugi (private).
+#
+# WHAT MOVES. Every run publishes the exact version: the `:<X.Y.Z>` image and the macOS
+# binary on the tag's own GitHub release. The MOVING pointers move only when the tag being
+# built is the newest release, whichever trigger ran it:
+#   - `:latest`, the Homebrew formula and the repository's "latest release" mark move only
+#     when the tag is the highest vX.Y.Z tag in the repository;
+#   - `:<X.Y>` moves only when the tag is the highest tag of its own X.Y line.
+# So dispatching an old tag (to rebuild an image a tag push never built) republishes that
+# version and nothing else: it never repoints `:latest` (the WDLs' example image) or
+# downgrades brew users. Rebuilding the newest tag moves them to where they already are.
+#
+# GATES (the `resolve` job; every publishing job needs it): the tag must be vX.Y.Z and exist,
+# it must equal Cargo.toml's version at that tag (an image must never report a version it is
+# not), and the scrub audit must pass on the commit that is built. The other jobs build that
+# same commit, not the tag name, so a tag moved mid-run cannot slip past the gate.
+#
+# `inputs.tag` is never interpolated into a script: it reaches shell steps as an
+# environment variable and is validated before anything uses it.
+# One release run at a time, so two runs never race to move `:latest` or the formula.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: broadinstitute/kintsugi
+
+jobs:
+  # ── Resolve and gate the release ──────────────────────────────────────────────
+  resolve:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
+      commit: ${{ steps.commit.outputs.commit }}
+      latest: ${{ steps.newest.outputs.latest }}
+      latest_minor: ${{ steps.newest.outputs.latest_minor }}
+
+    steps:
+      - name: Resolve and validate tag
+        # One place decides which git ref this release describes, for both triggers.
+        id: tag
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            tag="${INPUT_TAG}"
+          else
+            tag="${GITHUB_REF#refs/tags/}"
+          fi
+          # The whole value, not per line (grep would pass a multi-line value line by line).
+          if ! [[ "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::release tag must look like vX.Y.Z (got an invalid tag)"
+            exit 1
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ steps.tag.outputs.tag }}
+          # Every tag, to decide whether this one is the newest release.
+          fetch-depth: 0
+
+      - name: Resolve commit
+        id: commit
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Tag matches Cargo.toml version
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          cargo_version=$(sed -n '/^\[package\]/,/^\[/{s/^version *= *"\([^"]*\)".*/\1/p;}' Cargo.toml | head -n 1)
+          if [ "${cargo_version}" != "${VERSION}" ]; then
+            echo "::error::tag v${VERSION} but Cargo.toml says version ${cargo_version:-<none>}: bump Cargo.toml and re-tag"
+            exit 1
+          fi
+
+      # The audit gates the PUBLISH, not just the merge: the image, the binary and the
+      # formula are the artifacts that leave the private repo.
+      - name: Scrub audit
+        run: ./ci/scrub_audit.sh
+
+      # The checkout above has the full history (fetch-depth: 0).
+      - name: History audit
+        run: ./ci/history_audit.sh
+
+      # So does the dependency check (deny.toml): no dependency with a disallowed license or
+      # from outside crates.io leaves in a published artifact.
+      - name: Dependency licenses and sources
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses sources
+
+      - name: Is this the newest release?
+        id: newest
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          releases=$(git tag -l 'v*.*.*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)
+          highest=$(printf '%s\n' "${releases}" | tail -n 1)
+          minor_prefix=$(printf '%s' "${TAG}" | cut -d. -f1-2)
+          highest_minor=$(printf '%s\n' "${releases}" | awk -v p="${minor_prefix}." 'index($0, p) == 1' | tail -n 1)
+          latest=false
+          latest_minor=false
+          [ "${TAG}" = "${highest}" ] && latest=true
+          [ "${TAG}" = "${highest_minor}" ] && latest_minor=true
+          echo "latest=${latest}" >> "$GITHUB_OUTPUT"
+          echo "latest_minor=${latest_minor}" >> "$GITHUB_OUTPUT"
+          echo "${TAG}: newest release ${highest} (latest=${latest}); newest of ${minor_prefix} ${highest_minor} (minor=${latest_minor})"
+
+  # ── Build and push linux/amd64 Docker image ───────────────────────────────────
+  docker:
+    runs-on: ubuntu-latest
+    needs: [resolve]
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.resolve.outputs.commit }}
+
+      - name: Lowercase image name
+        run: echo "IMAGE_LC=${IMAGE_NAME,,}" >> "$GITHUB_ENV"
+        env:
+          IMAGE_NAME: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE_LC }}
+          # No automatic `latest`: it is the explicit, gated entry below.
+          flavor: |
+            latest=false
+          tags: |
+            type=semver,pattern={{version}},value=${{ needs.resolve.outputs.tag }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ needs.resolve.outputs.tag }},enable=${{ needs.resolve.outputs.latest_minor == 'true' }}
+            type=raw,value=latest,enable=${{ needs.resolve.outputs.latest == 'true' }}
+
+      # The Docker build context has no .git; the commit reaches build.rs as a build arg, so the
+      # image's reports and provenance name the exact commit, not only the version.
+      - name: Build and push
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64
+          build-args: |
+            KINTSUGI_GIT_COMMIT=${{ needs.resolve.outputs.commit }}
+            KINTSUGI_GIT_DIRTY=no
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          push: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # ── macOS arm64 binary, attached to the GitHub release (Homebrew installs it) ──
+  native-binaries:
+    name: Native binary (macos-arm64)
+    # macos-14 runners are retired ("The configuration 'macos-14-arm64-us-xl' is not supported";
+    # v0.1.31's job was cancelled before it started). macos-15 is arm64 as well.
+    runs-on: macos-15
+    needs: [resolve]
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.resolve.outputs.commit }}
+
+      # Dynamic htslib from Homebrew, matching the formula's `depends_on "htslib"` —
+      # the runner's brew prefix (/opt/homebrew) is the same one user machines have.
+      - name: Install system deps
+        run: brew install htslib pkg-config
+
+      # rust-toolchain.toml's version: the release is compiled by the rustc its candidate was measured with.
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.0
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Package binary
+        run: tar -czf kintsugi-macos-arm64.tar.gz -C target/release kintsugi
+
+      # The tag's own release gets its binary on every run; only the newest release is marked
+      # the repository's latest.
+      - name: Upload to GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.resolve.outputs.tag }}
+          files: kintsugi-macos-arm64.tar.gz
+          make_latest: ${{ needs.resolve.outputs.latest }}
+
+  # ── Update the Homebrew tap (broadinstitute/homebrew-kintsugi) ────────────────
+  # Needs the HOMEBREW_TAP_TOKEN secret: a token with contents:write on the tap
+  # repo (GITHUB_TOKEN is scoped to THIS repo and cannot push there). Without the
+  # secret the job is skipped rather than failed, and the formula can be updated
+  # by hand from homebrew/Formula/kintsugi.rb. Runs only for the newest release, so
+  # rebuilding an old tag never downgrades brew users.
+  update-homebrew-tap:
+    name: Update Homebrew tap
+    runs-on: ubuntu-latest
+    needs: [resolve, native-binaries]
+    if: needs.resolve.outputs.latest == 'true'
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.resolve.outputs.commit }}
+
+      - name: Compute checksums and update formula
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TAP_TOKEN}" ]; then
+            echo "::warning::HOMEBREW_TAP_TOKEN not set — skipping tap update." \
+                 "Update broadinstitute/homebrew-kintsugi by hand from homebrew/Formula/kintsugi.rb."
+            exit 0
+          fi
+
+          # Download the macos-arm64 asset and compute its SHA256
+          gh release download "${RELEASE_TAG}" --pattern "kintsugi-macos-arm64.tar.gz" --repo "${REPOSITORY}"
+          SHA256_MACOS_ARM64=$(sha256sum kintsugi-macos-arm64.tar.gz | awk '{print $1}')
+
+          # Generate the formula from the template
+          sed \
+            -e "s/FORMULA_VERSION/${VERSION}/g" \
+            -e "s/SHA256_MACOS_ARM64/${SHA256_MACOS_ARM64}/g" \
+            homebrew/Formula/kintsugi.rb > kintsugi_final.rb
+
+          # Push to the tap repo
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/broadinstitute/homebrew-kintsugi.git" tap
+          mkdir -p tap/Formula
+          cp kintsugi_final.rb tap/Formula/kintsugi.rb
+          cd tap
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          git add Formula/kintsugi.rb
+          git diff --cached --quiet || git commit -m "kintsugi ${VERSION}"
+          git push

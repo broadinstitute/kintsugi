@@ -1,0 +1,26 @@
+# file	fnv64 (tmp dir replaced by <TMP>); `.n_` rows are evidence-BAM record counts
+c.tsv	9b16f627c4977fc4
+c.junctions.tsv	b5ddf6aaa79e71e4
+c.contigs.fa	7cbdd64db39add5f
+c.vaf.tsv	b52e459159adb069
+c.qc.json	bffca09c67ef7d83
+c.breakends.tsv	72f04ad694268ec3
+c.named.tsv	68e438be5c5f498c
+c.novel.tsv	865512e22bd737cf
+c.seams.tsv	d76707d8b1ab84c7
+c.molecules.tsv	3beb1de62fbbc3c6
+c.fragments.tsv	332828de41e63cd1
+c.breakpoints.tsv	4d746d66ad5e4a68
+c.kmer_hits.tsv	f2044cb5c0fbc542
+c.vcf	df741ca946c2389a
+c.provenance.json	4af3206a2ee507b4
+c.reads.bam.records	79d77b7b69a60994
+c.reads.bam.n_records	40
+c.reads.bam.n_xc_records	0
+c.reads.bam.n_bk_records	32
+c.reads.bam.n_fm_records	0
+r.reads.bam.records	e3476b4c1275e57d
+r.reads.bam.n_records	10
+r.reads.bam.n_xc_records	2
+r.reads.bam.n_bk_records	0
+r.reads.bam.n_fm_records	8

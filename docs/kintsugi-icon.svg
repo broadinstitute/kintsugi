@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Kintsugi">
+  <defs>
+    <clipPath id="b"><circle cx="32" cy="32" r="29"/></clipPath>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f3d27a"/><stop offset=".5" stop-color="#d9a92e"/><stop offset="1" stop-color="#b8861b"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#b)">
+    <path d="M0 0H34L30 15L36 25L29 34L35 45L28 55L32 64H0Z" fill="#2f4a7c"/>
+    <path d="M34 0H64V64H32L28 55L35 45L29 34L36 25L30 15Z" fill="#5d4a80"/>
+  </g>
+  <g fill="none" stroke="url(#g)" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M34 3L30 15L36 25L29 34L35 45L28 55L32 61" stroke-width="4.2"/>
+    <path d="M36 25L47 19L55 21" stroke-width="2.2"/>
+    <path d="M29 34L18 40L11 38" stroke-width="2.2"/>
+  </g>
+  <circle cx="32" cy="32" r="29.5" fill="none" stroke="url(#g)" stroke-width="2"/>
+</svg>

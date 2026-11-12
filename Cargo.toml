@@ -1,0 +1,54 @@
+[package]
+name = "kintsugi"
+version = "0.1.33"
+edition = "2021"
+# Minimum supported Rust version. Bumping this is a deliberate decision — CI
+# should verify the crate still builds on exactly this toolchain.
+rust-version = "1.88"
+description = "Kintsugi — detect gene fusions from BAM/CRAM using gene-unique k-mers"
+publish = false
+
+[[bin]]
+name = "kintsugi"
+path = "src/main.rs"
+
+[dependencies]
+# BAM/CRAM parsing via htslib bindings
+rust-htslib = { version = "0.47", features = ["serde_feature"] }
+
+# CLI
+clap = { version = "4", features = ["derive"] }
+
+# Arrow/Parquet output
+arrow = { version = "53", default-features = false, features = ["csv"] }
+parquet = { version = "53", default-features = false, features = ["arrow", "snap"] }
+
+# DuckDB for the k-mer index and reference k-mer filter
+duckdb = { version = "1", features = ["bundled"] }
+
+# Gzip decompression (for .gz annotation files)
+flate2 = "1"
+
+# Error handling
+anyhow = "1"
+
+# Parallelism
+rayon = "1"
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Temp storage for the fusion evidence shards written during the single BAM pass
+tempfile = "3"
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# SHA-256 of the input and outputs, for the run record (file_digest.rs)
+sha2 = "0.11.1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
