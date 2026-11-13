@@ -1,4 +1,5 @@
-//! `kintsugi experimental viral-index`: a type-labelled k-mer index of viral genomes.
+//! `kintsugi experimental viral-index`: a type-labelled k-mer index of viral genomes
+//! (`viral-count`, in `count.rs`, counts a sample's viral molecules per type against it).
 //!
 //! Research use only. Not validated. The first piece of a viral mode: presence and typing of a
 //! virus (HPV first) by exact k-mers that occur in the viral genomes and nowhere in the human
@@ -21,6 +22,8 @@
 //!
 //! Isolation: nothing in the fusion or genotype code depends on this module
 //! (`tests/sv_isolation.rs` holds the same rule for `src/viral/`).
+
+pub mod count;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Write};

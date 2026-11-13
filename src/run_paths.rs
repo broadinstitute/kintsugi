@@ -22,7 +22,7 @@ use anyhow::{bail, Result};
 use crate::cli::{
     BuildFusionIndexArgs, BuildReferenceKmersArgs, BuildReferencePositionsArgs, DiagnoseFusionArgs,
     ExtractGeneArgs, FilterPrimaryContigsArgs, FusionsArgs, GenotypeArgs, SharedKmersArgs, SvArgs,
-    ViralIndexArgs,
+    ViralCountArgs, ViralIndexArgs,
 };
 
 /// A run's files: what it reads and what it writes, each labelled by the flag that names it.
@@ -210,6 +210,14 @@ pub(crate) fn viral_index(a: &ViralIndexArgs) -> RunPaths {
         .input_opt("--type-map", a.type_map.as_ref())
         .output("--output", &a.output)
         .output_opt("--summary-output", a.summary_output.as_ref())
+}
+
+pub(crate) fn viral_count(a: &ViralCountArgs) -> RunPaths {
+    RunPaths::new()
+        .bam("--bam", &a.bam)
+        .input("--index", &a.index)
+        .fasta_opt("--reference", a.reference.as_ref())
+        .output("--output", &a.output)
 }
 
 /// `p` with `suffix` appended to its file name (`r.bam` + `.bai` = `r.bam.bai`).

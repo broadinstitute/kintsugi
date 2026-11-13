@@ -77,6 +77,11 @@ fn main() -> Result<()> {
             run_paths::viral_index(&args).refuse_overlaps()?;
             viral::run_viral_index(&args)?;
         }
+        Command::Experimental(ExperimentalCommand::ViralCount(args)) => {
+            info!(bam = %args.bam.display(), output = %args.output.display(), "experimental viral-count");
+            run_paths::viral_count(&args).refuse_overlaps()?;
+            viral::count::run_viral_count(&args)?;
+        }
 
         Command::Fusions(args) => {
             info!(

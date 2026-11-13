@@ -191,6 +191,42 @@ pub enum ExperimentalCommand {
     /// k-mer one type alone carries types the virus. Records of one type (a reference genome and
     /// its sub-lineages) pool under the type. Genomes are circular unless --linear.
     ViralIndex(ViralIndexArgs),
+    /// Research use only. Not validated. Viral molecules per type in one sample, from a
+    /// `viral-index`: a molecule (one read name) is viral when a read carries an unbroken run of
+    /// --min-kmer-block index k-mers, and typed T when a read carries such a run of k-mers T
+    /// alone carries. Only SEQ is read.
+    ViralCount(ViralCountArgs),
+}
+
+/// `kintsugi experimental viral-count`.
+#[derive(Parser, Debug)]
+pub struct ViralCountArgs {
+    /// Input BAM/CRAM, expected to be a consensus BAM (one read name per molecule). Secondary,
+    /// supplementary, duplicate-flagged and QC-fail records are skipped.
+    #[arg(long)]
+    pub bam: PathBuf,
+
+    /// Viral index TSV from `kintsugi experimental viral-index`.
+    #[arg(long)]
+    pub index: PathBuf,
+
+    /// Sample identifier written to every output row.
+    #[arg(long)]
+    pub sample_id: String,
+
+    /// Output TSV: one row per type (molecules, per million fragments, breadth), after two `#`
+    /// lines with the run's totals.
+    #[arg(long)]
+    pub output: PathBuf,
+
+    /// Consecutive index k-mers a read needs for its molecule to count (viral, and per type
+    /// with that type's own k-mers).
+    #[arg(long, default_value_t = 5)]
+    pub min_kmer_block: usize,
+
+    /// Reference FASTA; required for CRAM input only.
+    #[arg(long)]
+    pub reference: Option<PathBuf>,
 }
 
 /// `kintsugi experimental viral-index`.
