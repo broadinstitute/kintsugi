@@ -33,6 +33,12 @@ pub(crate) struct LoadedIndex {
     pub kmers: HashMap<u64, Vec<u16>>,
     /// Per type: how many index k-mers it alone carries.
     pub unique_per_type: Vec<usize>,
+    /// Record names, and for each k-mer one type alone carries, the records that carry it.
+    pub records: Vec<String>,
+    pub record_type: Vec<u16>,
+    pub kmer_records: HashMap<u64, Vec<u16>>,
+    /// Per record: how many k-mers of its type's own it carries.
+    pub record_unique: Vec<usize>,
 }
 
 pub(crate) fn load_index(path: &Path) -> Result<LoadedIndex> {
@@ -43,6 +49,10 @@ pub(crate) fn load_index(path: &Path) -> Result<LoadedIndex> {
     let mut ids: HashMap<String, u16> = HashMap::new();
     let mut kmers = HashMap::new();
     let mut header = false;
+    let mut records: Vec<String> = Vec::new();
+    let mut record_type: Vec<u16> = Vec::new();
+    let mut rids: HashMap<String, u16> = HashMap::new();
+    let mut kmer_records: HashMap<u64, Vec<u16>> = HashMap::new();
     for (i, line) in std::io::BufReader::new(f).lines().enumerate() {
         let line = line.with_context(|| format!("failed to read {}", path.display()))?;
         if let Some(c) = line.strip_prefix('#') {
@@ -62,7 +72,7 @@ pub(crate) fn load_index(path: &Path) -> Result<LoadedIndex> {
             continue;
         }
         let mut f = line.split('\t');
-        let (Some(seq), Some(ts)) = (f.next(), f.next()) else {
+        let (Some(seq), Some(ts), _, Some(rs)) = (f.next(), f.next(), f.next(), f.next()) else {
             bail!("{} line {}: too few columns", path.display(), i + 1);
         };
         let Some(k) = k else {
@@ -85,7 +95,29 @@ pub(crate) fn load_index(path: &Path) -> Result<LoadedIndex> {
             });
             v.push(id);
         }
-        kmers.insert(code, v);
+        if let [t] = v.as_slice() {
+            let mut rv = Vec::new();
+            for r in rs.split(',') {
+                let n = rids.len();
+                let id = *rids.entry(r.to_string()).or_insert_with(|| {
+                    records.push(r.to_string());
+                    record_type.push(*t);
+                    n as u16
+                });
+                if record_type[id as usize] != *t {
+                    bail!("{}: record {r} is listed under two types", path.display());
+                }
+                rv.push(id);
+            }
+            kmer_records.insert(code, rv);
+        }
+        if kmers.insert(code, v).is_some() {
+            bail!(
+                "{} line {}: k-mer {seq} is listed twice",
+                path.display(),
+                i + 1
+            );
+        }
     }
     let Some(k) = k else {
         bail!("{}: no k= header line", path.display());
@@ -99,11 +131,21 @@ pub(crate) fn load_index(path: &Path) -> Result<LoadedIndex> {
             unique_per_type[*t as usize] += 1;
         }
     }
+    let mut record_unique = vec![0usize; records.len()];
+    for rv in kmer_records.values() {
+        for r in rv {
+            record_unique[*r as usize] += 1;
+        }
+    }
     Ok(LoadedIndex {
         k,
         types,
         kmers,
         unique_per_type,
+        records,
+        record_type,
+        kmer_records,
+        record_unique,
     })
 }
 
@@ -147,6 +189,35 @@ pub(crate) fn read_hits(idx: &LoadedIndex, seq: &[u8]) -> ReadHits {
         }
     }
     h
+}
+
+/// The record of type `t` that best explains the k-mers seen: the one whose own share of them
+/// is highest (ties by record name). Returns (record, its own k-mers, how many were seen,
+/// breadth). Breadth against the whole type would be diluted by its sub-lineages, of which a
+/// sample carries one.
+pub(crate) fn best_record(
+    idx: &LoadedIndex,
+    t: u16,
+    seen: &BTreeSet<u64>,
+) -> Option<(String, usize, usize, f64)> {
+    let mut hit = vec![0usize; idx.records.len()];
+    for km in seen {
+        for r in idx.kmer_records.get(km).into_iter().flatten() {
+            hit[*r as usize] += 1;
+        }
+    }
+    (0..idx.records.len())
+        .filter(|&r| idx.record_type[r] == t && idx.record_unique[r] > 0)
+        .map(|r| {
+            let tot = idx.record_unique[r];
+            (
+                idx.records[r].clone(),
+                tot,
+                hit[r],
+                hit[r] as f64 / tot as f64,
+            )
+        })
+        .max_by(|a, b| a.3.total_cmp(&b.3).then(b.0.cmp(&a.0)))
 }
 
 #[derive(Default)]
@@ -241,7 +312,7 @@ pub fn run_viral_count(args: &ViralCountArgs) -> Result<()> {
     )?;
     writeln!(
         w,
-        "sample_id\ttype\tmolecules\tper_million_fragments\ttype_kmers_seen\ttype_kmers\tbreadth"
+        "sample_id\ttype\tmolecules\tper_million_fragments\ttype_kmers_seen\ttype_kmers\tbest_record\tbest_record_kmers\tbest_record_seen\tbreadth"
     )?;
     let mut order: Vec<usize> = (0..nt).collect();
     order.sort_by(|&a, &b| {
@@ -256,14 +327,12 @@ pub fn run_viral_count(args: &ViralCountArgs) -> Result<()> {
             0.0
         };
         let tot = idx.unique_per_type[t];
-        let br = if tot > 0 {
-            seen[t].len() as f64 / tot as f64
-        } else {
-            0.0
-        };
+        let (rec, rtot, rseen, br) = best_record(&idx, t as u16, &seen[t])
+            .map(|(r, a, b, c)| (r, a.to_string(), b.to_string(), format!("{c:.4}")))
+            .unwrap_or(("NA".into(), "NA".into(), "NA".into(), "NA".into()));
         writeln!(
             w,
-            "{}\t{}\t{}\t{per_m:.3}\t{}\t{tot}\t{br:.4}",
+            "{}\t{}\t{}\t{per_m:.3}\t{}\t{tot}\t{rec}\t{rtot}\t{rseen}\t{br}",
             args.sample_id,
             idx.types[t],
             typed[t],
@@ -295,6 +364,10 @@ mod tests {
             types: types.iter().map(|s| s.to_string()).collect(),
             kmers,
             unique_per_type,
+            records: Vec::new(),
+            record_type: Vec::new(),
+            kmer_records: HashMap::new(),
+            record_unique: Vec::new(),
         }
     }
 
@@ -336,6 +409,36 @@ mod tests {
         assert!(h.any_run < 9, "{}", h.any_run);
         // A read with no viral sequence has no hits.
         assert_eq!(read_hits(&idx, b"TTTTTTTTTTTT"), ReadHits::default());
+    }
+
+    #[test]
+    fn breadth_is_against_the_best_matching_record_of_the_type() {
+        // V1 has two records, V1_Ref and V1_B1; a sample carrying V1_B1 sees all of B1's own
+        // k-mers but few of Ref's. Pooled breadth would be about half; best-record breadth is 1.
+        let k = 5;
+        let shared = windows("ACCAGTCGATGGC", k); // 9 k-mers carried by both records
+        let ref_only = windows("TTGGACATCCGTA", k); // 9 carried by V1_Ref only
+        let dir = std::env::temp_dir().join(format!("viral_breadth_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("idx.tsv");
+        let mut t = String::from("# k=5\nkmer\ttypes\tn_types\trecords\n");
+        for w in &shared {
+            t.push_str(&format!("{w}\tV1\t1\tV1_B1,V1_Ref\n"));
+        }
+        for w in &ref_only {
+            t.push_str(&format!("{w}\tV1\t1\tV1_Ref\n"));
+        }
+        std::fs::write(&p, t).unwrap();
+        let idx = load_index(&p).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let seen: BTreeSet<u64> = shared
+            .iter()
+            .map(|w| crate::kmer::kmer_iter(w.as_bytes(), k).next().unwrap().0)
+            .collect();
+        let (rec, tot, hit, br) = best_record(&idx, 0, &seen).unwrap();
+        assert_eq!((rec.as_str(), tot, hit), ("V1_B1", 9, 9));
+        assert!((br - 1.0).abs() < 1e-12);
+        assert_eq!(idx.unique_per_type[0], 18);
     }
 
     #[test]
