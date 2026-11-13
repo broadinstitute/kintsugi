@@ -22,9 +22,10 @@
 //! **Placement** (with --reference-positions): every partner k-mer that occurs once in the human
 //! genome implies a human position for the junction base and the direction the human sequence
 //! runs from it; the cluster's placement is the one most of its placed k-mers agree on (within a
-//! few bases, same chromosome and direction), reported with how many agree. Without a placement,
-//! --reference-kmers says why: `not_human` when most partner k-mers are absent from the human
-//! genome (a plasmid's vector backbone, a contaminant), `human_unplaced` when they are human but
+//! few bases, same chromosome and direction), reported with how many agree. --reference-kmers
+//! classes the partner: `not_human` when most partner k-mers are absent from the human genome (a
+//! plasmid's vector backbone, a contaminant), even if a few of them place, since a vector can carry
+//! a short stretch that is unique in the human genome; `human_unplaced` when they are human but
 //! none is genome-unique (repeats), `too_short` when the partner has no k-mer. The positions file
 //! is sampled (a k-mer is stored only if its hash passes the file's stride), so a short partner
 //! can be human, unique and still unplaced.
@@ -314,6 +315,24 @@ pub(crate) fn place(
     })
 }
 
+/// A cluster's partner class. Most partner k-mers absent from the human genome make it
+/// `not_human` even when a few of them place: a plasmid's vector can carry a short stretch that
+/// is unique in the human genome, and a placement on that stretch is not an integration site.
+pub(crate) fn classify(
+    placed: bool,
+    human_share: Option<(usize, usize)>,
+    have_positions: bool,
+) -> &'static str {
+    match human_share {
+        Some((_, 0)) if !placed => "too_short",
+        Some((h, n)) if n > 0 && (h as f64) < 0.5 * n as f64 => "not_human",
+        _ if placed => "placed",
+        Some(_) => "human_unplaced",
+        None if have_positions => "unplaced",
+        None => "NA",
+    }
+}
+
 /// Run `kintsugi experimental viral-junctions`.
 pub fn run_viral_junctions(args: &ViralJunctionsArgs) -> Result<()> {
     tracing::warn!("kintsugi experimental viral-junctions: {RESEARCH_NOTICE}");
@@ -412,14 +431,7 @@ pub fn run_viral_junctions(args: &ViralJunctionsArgs) -> Result<()> {
             (n, ks.len())
         });
         let pl = rp.as_ref().and_then(|_| place(&c.all, idx.k, &hits));
-        let class = match (&pl, human_share) {
-            (Some(_), _) => "placed",
-            (None, Some((_, 0))) => "too_short",
-            (None, Some((h, n))) if (h as f64) < 0.5 * n as f64 => "not_human",
-            (None, Some(_)) => "human_unplaced",
-            (None, None) if rp.is_some() => "unplaced",
-            (None, None) => "NA",
-        };
+        let class = classify(pl.is_some(), human_share, rp.is_some());
         let site = match (&pl, &rp) {
             (Some(p), Some(rp)) => format!(
                 "{}\t{}\t{}\t{}\t{}",
@@ -635,6 +647,18 @@ mod tests {
         let mut hn = h[..40].to_vec();
         hn[10] = b'N';
         assert!(read_joins(&idx, &pos, &cat(&v[40..100], &hn), 5, 30).is_empty());
+    }
+
+    #[test]
+    fn a_mostly_non_human_partner_is_not_human_even_when_a_few_kmers_place() {
+        // the vector case: 14 of 3,279 partner k-mers are human, and they place
+        assert_eq!(classify(true, Some((4, 3279)), true), "not_human");
+        assert_eq!(classify(true, Some((26, 26)), true), "placed");
+        assert_eq!(classify(false, Some((26, 26)), true), "human_unplaced");
+        assert_eq!(classify(false, Some((0, 0)), true), "too_short");
+        assert_eq!(classify(true, None, true), "placed");
+        assert_eq!(classify(false, None, true), "unplaced");
+        assert_eq!(classify(false, None, false), "NA");
     }
 
     #[test]
