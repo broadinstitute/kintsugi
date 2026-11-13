@@ -19,8 +19,17 @@
 //! next to the wall): a real integration joins a viral wall to one human locus, so one wall with
 //! many partners is the pattern of chimeras formed in the library, not integration.
 //!
-//! Not yet: placing the partner in the human genome, telling vector backbone from human, and a
-//! molecule floor. Every join this finds is a candidate.
+//! **Placement** (with --reference-positions): every partner k-mer that occurs once in the human
+//! genome implies a human position for the junction base and the direction the human sequence
+//! runs from it; the cluster's placement is the one most of its placed k-mers agree on (within a
+//! few bases, same chromosome and direction), reported with how many agree. Without a placement,
+//! --reference-kmers says why: `not_human` when most partner k-mers are absent from the human
+//! genome (a plasmid's vector backbone, a contaminant), `human_unplaced` when they are human but
+//! none is genome-unique (repeats), `too_short` when the partner has no k-mer. The positions file
+//! is sampled (a k-mer is stored only if its hash passes the file's stride), so a short partner
+//! can be human, unique and still unplaced.
+//!
+//! Not yet: a molecule floor or any verdict. Every join this finds is a candidate.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write;
@@ -181,20 +190,33 @@ pub(crate) fn read_joins(
     };
     let a = run[0].0; // first read base of the viral segment
     let b = run[run.len() - 1].0 + k - 1; // last read base
-    let clean = |lo: usize, hi: usize| -> bool {
-        hi > lo && hi - lo >= min_foreign && !hits.iter().any(|(p, _, _)| *p + k > lo && *p < hi)
+                                          // A side counts as other DNA only if its `min_foreign` bases next to the wall are all
+                                          // A/C/G/T (so their k-mers can be checked; an N leaves the windows over it unchecked) and no
+                                          // viral k-mer lies anywhere on it. Without the first condition, a viral read broken by a
+                                          // sequencing error and a nearby N passes for lack of evidence: duplex consensus leaves Ns
+                                          // where its strands disagree.
+    let acgt = |r: std::ops::Range<usize>| {
+        seq[r]
+            .iter()
+            .all(|b| matches!(b | 0x20, b'a' | b'c' | b'g' | b't'))
     };
+    let no_viral = |lo: usize, hi: usize| !hits.iter().any(|(p, _, _)| *p + k > lo && *p < hi);
+    let clean_left = a >= min_foreign && acgt(a - min_foreign..a) && no_viral(0, a);
+    let clean_right = n > b
+        && n - (b + 1) >= min_foreign
+        && acgt(b + 1..b + 1 + min_foreign)
+        && no_viral(b + 1, n);
     // On the viral forward strand: the part before the segment and the part after it, each with
     // the read base at its wall.
     let (before, after) = if read_fwd {
         (
-            (clean(0, a), a, seq[..a].to_vec()),
-            (clean(b + 1, n), b, seq[b + 1..].to_vec()),
+            (clean_left, a, seq[..a].to_vec()),
+            (clean_right, b, seq[b + 1..].to_vec()),
         )
     } else {
         (
-            (clean(b + 1, n), b, revcomp(&seq[b + 1..])),
-            (clean(0, a), a, revcomp(&seq[..a])),
+            (clean_right, b, revcomp(&seq[b + 1..])),
+            (clean_left, a, revcomp(&seq[..a])),
         )
     };
     let mut out = Vec::new();
@@ -211,6 +233,85 @@ pub(crate) fn read_joins(
         }
     }
     out
+}
+
+/// Where a cluster's partner sits in the human genome.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Placement {
+    pub chrom_id: u16,
+    /// 1-based human base next to the viral wall.
+    pub pos: u32,
+    /// The human sequence continues from `pos` toward higher (`true`) or lower coordinates.
+    pub downstream: bool,
+    /// Partner k-mers placed within `PLACE_SLACK` of this placement, and all placed k-mers.
+    pub agree: usize,
+    pub placed: usize,
+}
+
+/// Placed k-mers voting for junction positions this close (in bases, same chromosome and
+/// direction) count as one placement: sequencing errors and small indels in the partner shift a
+/// k-mer's implied junction by a base or two.
+const PLACE_SLACK: i64 = 3;
+
+/// The partner k-mers' sampled hashes, for one batched lookup.
+pub(crate) fn partner_kmers(partners: &[(Vec<u8>, bool)], k: usize) -> Vec<u64> {
+    partners
+        .iter()
+        .flat_map(|(p, _)| crate::kmer::kmer_iter(p, k).map(|(km, _)| km))
+        .collect()
+}
+
+/// Vote the partners' genome-unique k-mers into one placement. Each partner is
+/// (sequence on the viral forward strand, other DNA after the wall); its junction base is its
+/// first base when after, its last when before.
+pub(crate) fn place(
+    partners: &[(Vec<u8>, bool)],
+    k: usize,
+    hits: &HashMap<u64, crate::reference_positions::Hit>,
+) -> Option<Placement> {
+    // (chrom, junction 0-based, downstream)
+    let mut votes: Vec<(u16, i64, bool)> = Vec::new();
+    for (p, after) in partners {
+        let j = if *after { 0i64 } else { p.len() as i64 - 1 };
+        for (km, o, canon_fwd) in crate::kmer::kmer_iter_stranded(p, k) {
+            let Some(h) = hits.get(&km) else { continue };
+            let same = canon_fwd == h.fwd; // partner forward strand = genome forward strand
+            let d = j - o as i64;
+            let g = if same {
+                h.pos as i64 + d
+            } else {
+                h.pos as i64 + (k as i64 - 1) - d
+            };
+            // Away from the wall: increasing partner index when after, decreasing when before.
+            let downstream = same == *after;
+            votes.push((h.chrom_id, g, downstream));
+        }
+    }
+    if votes.is_empty() {
+        return None;
+    }
+    let placed = votes.len();
+    let best = votes
+        .iter()
+        .map(|&(c, g, d)| {
+            let n = votes
+                .iter()
+                .filter(|&&(c2, g2, d2)| c2 == c && d2 == d && (g2 - g).abs() <= PLACE_SLACK)
+                .count();
+            (n, std::cmp::Reverse((c, g, d)))
+        })
+        .max()?;
+    let (agree, std::cmp::Reverse((chrom_id, g, downstream))) = best;
+    if g < 0 {
+        return None;
+    }
+    Some(Placement {
+        chrom_id,
+        pos: (g + 1) as u32,
+        downstream,
+        agree,
+        placed,
+    })
 }
 
 /// Run `kintsugi experimental viral-junctions`.
@@ -239,6 +340,7 @@ pub fn run_viral_junctions(args: &ViralJunctionsArgs) -> Result<()> {
         reads: u64,
         partners: BTreeMap<Vec<u8>, BTreeSet<Vec<u8>>>,
         longest: Vec<u8>,
+        all: Vec<(Vec<u8>, bool)>,
     }
     let mut clusters: BTreeMap<Key, Cluster> = BTreeMap::new();
     let mut reader = crate::reads_input::open(&args.bam, args.reference.as_deref())?;
@@ -269,8 +371,9 @@ pub fn run_viral_junctions(args: &ViralJunctionsArgs) -> Result<()> {
                     .insert(rec.qname().to_vec());
             }
             if j.partner.len() > c.longest.len() {
-                c.longest = j.partner;
+                c.longest = j.partner.clone();
             }
+            c.all.push((j.partner, j.after));
         }
     }
     info!(
@@ -279,6 +382,66 @@ pub fn run_viral_junctions(args: &ViralJunctionsArgs) -> Result<()> {
         clusters = clusters.len(),
         "viral joins found"
     );
+
+    // Placement: one batched lookup over every cluster's partner k-mers.
+    let rp = args
+        .reference_positions
+        .as_deref()
+        .map(|p| crate::reference_positions::ReferencePositions::open(p, idx.k as u8))
+        .transpose()?;
+    let rk = args
+        .reference_kmers
+        .as_deref()
+        .map(|p| crate::reference_kmers::ReferenceKmers::open(p, idx.k as u8))
+        .transpose()?;
+    let hits = match &rp {
+        Some(rp) => {
+            let all: Vec<u64> = clusters
+                .values()
+                .flat_map(|c| partner_kmers(&c.all, idx.k))
+                .collect();
+            rp.lookup(&all)?
+        }
+        None => HashMap::new(),
+    };
+    let mut placements: BTreeMap<Key, (String, String)> = BTreeMap::new();
+    for (key, c) in &clusters {
+        let human_share = rk.as_ref().map(|rk| {
+            let ks = partner_kmers(&c.all, idx.k);
+            let n = ks.iter().filter(|km| rk.contains(**km)).count();
+            (n, ks.len())
+        });
+        let pl = rp.as_ref().and_then(|_| place(&c.all, idx.k, &hits));
+        let class = match (&pl, human_share) {
+            (Some(_), _) => "placed",
+            (None, Some((_, 0))) => "too_short",
+            (None, Some((h, n))) if (h as f64) < 0.5 * n as f64 => "not_human",
+            (None, Some(_)) => "human_unplaced",
+            (None, None) if rp.is_some() => "unplaced",
+            (None, None) => "NA",
+        };
+        let site = match (&pl, &rp) {
+            (Some(p), Some(rp)) => format!(
+                "{}\t{}\t{}\t{}\t{}",
+                rp.contig_name(p.chrom_id).unwrap_or("?"),
+                p.pos,
+                if p.downstream { "+" } else { "-" },
+                p.agree,
+                p.placed
+            ),
+            _ => "NA\tNA\tNA\tNA\tNA".to_string(),
+        };
+        let hs = human_share
+            .map(|(h, n)| {
+                if n > 0 {
+                    format!("{:.3}", h as f64 / n as f64)
+                } else {
+                    "NA".into()
+                }
+            })
+            .unwrap_or_else(|| "NA".into());
+        placements.insert(*key, (class.to_string(), format!("{site}\t{hs}")));
+    }
 
     let mut rows: Vec<(&Key, &Cluster)> = clusters.iter().collect();
     rows.sort_by(|a, b| {
@@ -303,13 +466,15 @@ pub fn run_viral_junctions(args: &ViralJunctionsArgs) -> Result<()> {
     writeln!(
         w,
         "sample_id\ttype\tposition_record\tviral_wall\tpartner_side\tmolecules\treads\t\
-         distinct_partners\ttop_partner_molecules\tpartner_seq"
+         distinct_partners\ttop_partner_molecules\tpartner_class\thuman_chrom\thuman_pos\t\
+         human_direction\tplaced_kmers_agree\tplaced_kmers\tpartner_human_kmer_share\tpartner_seq"
     )?;
     for ((t, wall, after), c) in rows {
         let top = c.partners.values().map(|s| s.len()).max().unwrap_or(0);
+        let (class, site) = &placements[&(*t, *wall, *after)];
         writeln!(
             w,
-            "{}\t{}\t{}\t{wall}\t{}\t{}\t{}\t{}\t{top}\t{}",
+            "{}\t{}\t{}\t{wall}\t{}\t{}\t{}\t{}\t{top}\t{class}\t{site}\t{}",
             args.sample_id,
             idx.types[*t as usize],
             pos.records[*t as usize],
@@ -409,6 +574,67 @@ mod tests {
         assert_eq!(read_joins(&idx, &pos, &read, 5, 30), want);
         assert_eq!(read_joins(&idx, &pos, &revcomp(&read), 5, 30), want);
         assert_eq!(want[0].prefix(20), Some(&h[20..40]), "nearest the wall");
+    }
+
+    fn genome_hits(g: &[u8]) -> HashMap<u64, crate::reference_positions::Hit> {
+        crate::kmer::kmer_iter_stranded(g, K)
+            .map(|(km, pos, fwd)| {
+                (
+                    km,
+                    crate::reference_positions::Hit {
+                        chrom_id: 0,
+                        pos: pos as u32,
+                        fwd,
+                    },
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_partner_places_its_junction_base_and_direction_in_either_orientation() {
+        let g = seq(400, 31);
+        let hits = genome_hits(&g);
+        let part = g[200..240].to_vec(); // genome bases 201..240 (1-based)
+        let at = |p: Vec<u8>, after: bool| place(&[(p, after)], K, &hits).unwrap();
+        // after the wall, genome-forward: junction base 201, human runs upward
+        let p = at(part.clone(), true);
+        assert_eq!((p.pos, p.downstream), (201, true));
+        // after the wall, genome-reverse: the junction base is genome 240, human runs downward
+        let p = at(revcomp(&part), true);
+        assert_eq!((p.pos, p.downstream), (240, false));
+        // before the wall, genome-forward: junction base is the last, 240, human runs downward
+        let p = at(part.clone(), false);
+        assert_eq!((p.pos, p.downstream), (240, false));
+        // before the wall, genome-reverse: junction base genome 201, human runs upward
+        let p = at(revcomp(&part), false);
+        assert_eq!((p.pos, p.downstream), (201, true));
+        assert_eq!(p.agree, p.placed, "every k-mer agrees");
+        // nothing placed: no placement
+        assert_eq!(place(&[(seq(40, 5), true)], K, &HashMap::new()), None);
+    }
+
+    #[test]
+    fn a_viral_continuation_hidden_by_an_error_and_an_n_is_not_a_join() {
+        let (idx, pos, v, h) = setup();
+        // viral read: a mismatch right after base 99, then an N 10 bases on, then viral again:
+        // no complete viral k-mer survives on the far side, but it is viral sequence.
+        let mut read = v[40..150].to_vec();
+        let m = 60; // read offset of viral base 101
+        read[m] = if read[m] == b'A' { b'C' } else { b'A' };
+        read[m + 10] = b'N';
+        read[m + 32] = b'N';
+        assert!(read_joins(&idx, &pos, &read, 5, 30).is_empty());
+        // a real join whose partner has an N far from the wall is still found
+        let mut hn = h[..40].to_vec();
+        hn[35] = b'N';
+        let j = read_joins(&idx, &pos, &cat(&v[40..100], &hn), 5, 30);
+        assert_eq!(j.len(), 1);
+        assert_eq!((j[0].wall, j[0].after), (100, true));
+        // and one with an N inside the 30 bases next to the wall is not
+        let mut hn = h[..40].to_vec();
+        hn[10] = b'N';
+        assert!(read_joins(&idx, &pos, &cat(&v[40..100], &hn), 5, 30).is_empty());
     }
 
     #[test]

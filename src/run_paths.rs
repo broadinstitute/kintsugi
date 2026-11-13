@@ -226,6 +226,8 @@ pub(crate) fn viral_junctions(a: &ViralJunctionsArgs) -> RunPaths {
         .input("--index", &a.index)
         .input("--viral-fasta", &a.viral_fasta)
         .input_opt("--type-map", a.type_map.as_ref())
+        .input_opt("--reference-positions", a.reference_positions.as_ref())
+        .input_opt("--reference-kmers", a.reference_kmers.as_ref())
         .fasta_opt("--reference", a.reference.as_ref())
         .output("--output", &a.output)
 }

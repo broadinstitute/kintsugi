@@ -242,6 +242,16 @@ pub struct ViralJunctionsArgs {
     #[arg(long, default_value_t = 20)]
     pub partner_prefix: usize,
 
+    /// Reference positions sidecar (`build-reference-positions`): places each cluster's partner
+    /// in the human genome by its genome-unique k-mers. Without it the placement columns read NA.
+    #[arg(long)]
+    pub reference_positions: Option<PathBuf>,
+
+    /// Reference k-mer filter of the human reference: says why an unplaced partner is unplaced
+    /// (`not_human`, `human_unplaced`).
+    #[arg(long)]
+    pub reference_kmers: Option<PathBuf>,
+
     /// Reference FASTA; required for CRAM input only.
     #[arg(long)]
     pub reference: Option<PathBuf>,
