@@ -129,13 +129,15 @@ version 1.0
 ##                           >1 scans reference contigs in parallel and requires the BAM/CRAM index
 ##                           (input_bam_index is always provided here). Sets both --threads and runtime cpu.
 ##
-## Diagnostic-output toggles (all default `true`):
+## Diagnostic-output toggles (all default `true` except `emit_kmer_hits`):
 ## the Parquet (`fusions_parquet`) is always produced;
 ## everything else below is emit-only and individually optional so a run that doesn't need a given
 ## artifact can skip both the file and its share of the extra BAM pass it costs.
 ##   emit_reads_bam        - produce reads_bam/reads_bam_index (default: true)
 ##   emit_tsv              - produce fusions_tsv (default: true)
-##   emit_kmer_hits        - produce kmer_hits_tsv (default: true)
+##   emit_kmer_hits        - produce kmer_hits_tsv (default: false; change after v0.1.33, was true). A
+##                           debugging table, one row per k-mer hit; the largest output, and writing
+##                           it runs the breakpoint pass on one thread
 ##   emit_breakpoints      - produce breakpoints_tsv (default: true)
 ##   emit_vaf              - produce fusions_vaf (default: true; change after v0.1.32, was false). VAF is
 ##                           a research-only estimate from aligned reads; it reads windows around each
@@ -406,10 +408,10 @@ workflow KintsugiFusions {
         File?    reference_positions
         String?  breakend_placement
 
-        # Diagnostic-output toggles — all default true. See header note.
+        # Diagnostic-output toggles — all default true except emit_kmer_hits. See header note.
         Boolean  emit_reads_bam      = true
         Boolean  emit_tsv            = true
-        Boolean  emit_kmer_hits      = true
+        Boolean  emit_kmer_hits      = false
         Boolean  emit_breakpoints    = true
         Boolean  emit_vaf            = true
         Boolean  emit_qc             = true

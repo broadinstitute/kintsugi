@@ -56,12 +56,6 @@ mod tests {
             why: OUTPUTS_ON,
         },
         Allowed {
-            input: "emit_kmer_hits",
-            flag: "--kmer-hits-output",
-            changes_calls: false,
-            why: OUTPUTS_ON,
-        },
-        Allowed {
             input: "emit_breakpoints",
             flag: "--breakpoints-output",
             changes_calls: false,
