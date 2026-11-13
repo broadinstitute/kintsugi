@@ -366,6 +366,29 @@ pub(crate) struct JunctionSettings {
 pub(crate) struct JunctionAcc {
     clusters: BTreeMap<Key, Cluster>,
     joined_reads: u64,
+    adapter_trimmed: u64,
+}
+
+/// The start of the Illumina adapter (TruSeq and Nextera share `AGATCGGAAGAG`): a read whose
+/// fragment is shorter than the read runs into it. Adapter is neither viral nor human, so a viral
+/// read running into it looks like a join to non-human DNA.
+/// The reverse complement catches a read stored
+/// reverse-complemented in an aligned BAM, where the adapter sits at the start.
+const ADAPTER: &[u8] = b"AGATCGGAAGAG";
+const ADAPTER_RC: &[u8] = b"CTCTTCCGATCT";
+
+/// The read without adapter read-through: cut at the adapter's start (forward, keep what is
+/// before it) or after its reverse complement's end (keep what is after it). `None` when the read
+/// carries neither.
+pub(crate) fn trim_adapter(seq: &[u8]) -> Option<&[u8]> {
+    let find = |pat: &[u8]| {
+        seq.windows(pat.len())
+            .position(|w| w.iter().zip(pat).all(|(a, b)| a.to_ascii_uppercase() == *b))
+    };
+    if let Some(i) = find(ADAPTER) {
+        return Some(&seq[..i]);
+    }
+    find(ADAPTER_RC).map(|i| &seq[i + ADAPTER_RC.len()..])
 }
 
 impl JunctionAcc {
@@ -378,6 +401,13 @@ impl JunctionAcc {
         qname: &[u8],
         seq: &[u8],
     ) {
+        let seq = match trim_adapter(seq) {
+            Some(t) => {
+                self.adapter_trimmed += 1;
+                t
+            }
+            None => seq,
+        };
         let joins = read_joins(idx, pos, seq, s.block, s.min_foreign);
         if !joins.is_empty() {
             self.joined_reads += 1;
@@ -585,6 +615,7 @@ pub(crate) fn write_junctions_table(
     rows: &[JunctionRow],
     records_n: u64,
     joined_reads: u64,
+    adapter_trimmed: u64,
     sample_id: &str,
     s: &JunctionSettings,
     out: &std::path::Path,
@@ -598,7 +629,8 @@ pub(crate) fn write_junctions_table(
     )?;
     writeln!(
         w,
-        "# sample={sample_id} records={records_n} joined_reads={joined_reads} min_kmer_block={} \
+        "# sample={sample_id} records={records_n} joined_reads={joined_reads} \
+         adapter_trimmed_reads={adapter_trimmed} min_kmer_block={} \
          min_foreign={} partner_prefix={}",
         s.block, s.min_foreign, s.partner_prefix
     )?;
@@ -657,12 +689,24 @@ pub(crate) fn write_junctions(
         reference_kmers,
         0,
     )?;
-    write_junctions_table(&rows, records_n, acc.joined_reads, sample_id, s, out)
+    write_junctions_table(
+        &rows,
+        records_n,
+        acc.joined_reads,
+        acc.adapter_trimmed,
+        sample_id,
+        s,
+        out,
+    )
 }
 
 impl JunctionAcc {
     pub(crate) fn joined_reads(&self) -> u64 {
         self.joined_reads
+    }
+
+    pub(crate) fn adapter_trimmed(&self) -> u64 {
+        self.adapter_trimmed
     }
 }
 
@@ -897,6 +941,41 @@ mod tests {
         assert!(bare
             .iter()
             .all(|r| r.viral_flank.is_none() && r.partners.is_empty()));
+    }
+
+    #[test]
+    fn adapter_read_through_is_cut_before_joins_are_looked_for() {
+        assert_eq!(trim_adapter(b"ACGTAGATCGGAAGAGCACAC"), Some(&b"ACGT"[..]));
+        assert_eq!(trim_adapter(b"GTGTGCTCTTCCGATCTTTGCA"), Some(&b"TTGCA"[..]));
+        assert_eq!(
+            trim_adapter(b"acgtagatcggaagagc"),
+            Some(&b"acgt"[..]),
+            "case-insensitive"
+        );
+        assert_eq!(trim_adapter(b"ACGTACGTACGT"), None);
+        let (idx, pos, v, h) = setup();
+        let s = JunctionSettings {
+            block: 5,
+            min_foreign: 30,
+            partner_prefix: 20,
+        };
+        // viral sequence running into adapter: no join, one trimmed read
+        let adapter = b"AGATCGGAAGAGCACACGTCTGAACTCCAGTCACATCACGATCTCGTATGC";
+        let mut acc = JunctionAcc::default();
+        acc.observe(&idx, &pos, &s, b"m1", &cat(&v[40..100], adapter));
+        assert!(acc.clusters.is_empty());
+        assert_eq!(acc.adapter_trimmed(), 1);
+        // a real join followed by adapter still counts, with the partner cut at the adapter
+        acc.observe(
+            &idx,
+            &pos,
+            &s,
+            b"m2",
+            &cat(&cat(&v[40..100], &h[..40]), adapter),
+        );
+        assert_eq!(acc.clusters.len(), 1);
+        let c = acc.clusters.values().next().unwrap();
+        assert_eq!(c.longest, h[..40].to_vec());
     }
 
     #[test]

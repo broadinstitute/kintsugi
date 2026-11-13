@@ -30,6 +30,7 @@ pub(crate) const TABLE_ROWS: usize = 500;
 /// The joins section's input.
 pub(crate) struct Joins<'a> {
     pub joined_reads: u64,
+    pub adapter_trimmed: u64,
     pub rows: &'a [JunctionRow],
     /// Placement was attempted (--reference-positions given).
     pub placement: bool,
@@ -156,6 +157,7 @@ struct Report<'a> {
     typing: &'a Typing,
     coverage: Vec<CoverageTrack>,
     joined_reads: u64,
+    adapter_trimmed: u64,
     junctions_total: usize,
     placement: bool,
     junctions: &'a [JunctionRow],
@@ -215,6 +217,7 @@ pub(crate) fn write_report(
         typing,
         coverage,
         joined_reads: joins.joined_reads,
+        adapter_trimmed: joins.adapter_trimmed,
         junctions_total: joins.rows.len(),
         placement: joins.placement,
         junctions: &joins.rows[..joins.rows.len().min(TABLE_ROWS)],
@@ -307,6 +310,7 @@ mod tests {
             Vec::new(),
             Joins {
                 joined_reads: 0,
+                adapter_trimmed: 0,
                 rows: &[],
                 placement: false,
             },

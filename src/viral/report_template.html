@@ -162,6 +162,7 @@ function settings(){
 function joins(){
   const J = R.junctions;
   el("joinsintro").innerHTML = `${fmt(R.junctions_total)} candidate joins from ${fmt(R.joined_reads)} reads with a join; no join is called. ` +
+    `${fmt(R.adapter_trimmed)} reads ran into sequencing adapter and were cut at it before joins were looked for. ` +
     `<b>class</b>: <i>placed</i> (mostly human, placed by its genome-unique k-mers), <i>human_unplaced</i> (human, nothing unique: repeats), ` +
     `<i>not_human</i> (mostly absent from the human genome: vector, contaminant, or viral sequence missing from the index), <i>too_short</i>. ` +
     `A human site in grey is not a placement: it is where the few genome-unique k-mers of a partner that is mostly not human landed.` +

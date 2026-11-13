@@ -300,6 +300,7 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
         &jrows,
         totals.records,
         joins.joined_reads(),
+        joins.adapter_trimmed(),
         &args.sample_id,
         &js,
         &args.junctions_output,
@@ -315,6 +316,7 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
             tracks,
             report::Joins {
                 joined_reads: joins.joined_reads(),
+                adapter_trimmed: joins.adapter_trimmed(),
                 rows: &jrows,
                 placement: args.reference_positions.is_some(),
             },
