@@ -129,7 +129,8 @@ version 1.0
 ##                           >1 scans reference contigs in parallel and requires the BAM/CRAM index
 ##                           (input_bam_index is always provided here). Sets both --threads and runtime cpu.
 ##
-## Diagnostic-output toggles (all default `true` except `emit_kmer_hits`):
+## Diagnostic-output toggles (all default `true` except `emit_kmer_hits`, `vcf_pass_only` and
+## `emit_molecules`):
 ## the Parquet (`fusions_parquet`) is always produced;
 ## everything else below is emit-only and individually optional so a run that doesn't need a given
 ## artifact can skip both the file and its share of the extra BAM pass it costs.
@@ -154,8 +155,10 @@ version 1.0
 ##   vcf_pass_only         - fusions_vcf holds only the calls' records (--vcf-pass-only; default:
 ##                           false, the full VCF: every judged candidate with its reason in FILTER).
 ##                           Either way only FILTER=PASS records are calls
-##   emit_novel_kmers      - produce fusions_novel_kmers (default: FALSE — per-k-mer detail, and it
-##                           needs reference_kmers, since novelty is what it lists)
+##   emit_novel_kmers      - produce fusions_novel_kmers (default: true; change after v0.1.33, was
+##                           false). It needs reference_kmers, since novelty is what it lists, and it
+##                           is the signature source `kintsugi genotype` reads for a two-gene junction
+##                           (with fusions_junction_calls), so a diagnostic run can seed genotyping
 ##   emit_molecules        - produce fusions_molecules (default: FALSE — one row per read per contig)
 ##
 ## reference_kmers is the input that unlocks novelty: n_novel / novel_run on every contig, `C` in
@@ -422,13 +425,15 @@ workflow KintsugiFusions {
         Boolean  emit_vcf            = true
         Boolean  vcf_pass_only       = false
 
-        # These two default FALSE, unlike the toggles above, because both are per-read or
-        # per-k-mer detail rather than one row per call: across a cohort they are the largest
-        # outputs kintsugi produces. Turn them on for the samples worth explaining.
+        # novel_kmers defaults TRUE: it is the signature `kintsugi genotype` reads for a two-gene
+        # junction, so every diagnostic run can seed genotyping (change after v0.1.33, was false).
+        # It needs reference_kmers — novelty is what it lists — so it is emitted only when both
+        # are given.
         #
-        # novel_kmers needs reference_kmers — novelty is what it lists — so it is emitted only
-        # when both are given. molecules_tsv needs nothing extra.
-        Boolean  emit_novel_kmers    = false
+        # molecules defaults FALSE, unlike the toggles above, because it is per-read detail rather
+        # than one row per call, among the largest outputs kintsugi produces. Turn it on for the
+        # samples worth explaining; it needs nothing extra.
+        Boolean  emit_novel_kmers    = true
         Boolean  emit_molecules      = false
         # Drop novel runs shorter than this. 1 = emit everything; a junction run is around k-1,
         # and single-k-mer runs are what one assembly substitution produces.

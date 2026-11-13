@@ -115,6 +115,12 @@ mod tests {
             changes_calls: false,
             why: OUTPUTS_ON,
         },
+        Allowed {
+            input: "emit_novel_kmers",
+            flag: "--fusion-novel-kmers-output",
+            changes_calls: false,
+            why: OUTPUTS_ON,
+        },
     ];
 
     /// Call-changing flags the WDL deliberately does not expose: (flag, why). Every other flag
