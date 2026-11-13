@@ -12,8 +12,16 @@
 //!   `--min-kmer-block` consecutive k-mers that T alone carries. A viral molecule typed by no
 //!   type (only shared k-mers, or runs too short) is `unassigned`; one typed by several types is
 //!   counted under each and in `multi_typed`.
-//! - **Breadth**: the share of a type's own k-mers seen in its typed molecules, a coverage
-//!   measure comparable to "genome covered".
+//! - **Assignment**: a molecule typed by several types goes to the best-supported one (most
+//!   k-mers of that type alone) when it has at least `--min-type-ratio` times the next one's
+//!   support, else it is `ambiguous`. `molecules` counts assigned molecules; `molecules_typed`
+//!   counts every molecule typed by the type before assignment.
+//! - **Call**: `detected` at `--min-type-molecules` assigned molecules or more, `below_floor`
+//!   under it, `not_detected` at zero. `lineage` names the best-matching record only at
+//!   `--min-lineage-molecules` or more. These defaults are placeholders, not yet calibrated on
+//!   negative samples; the output's header says so.
+//! - **Breadth**: the share of the best-matching record's own k-mers seen in the type's assigned
+//!   molecules, a coverage measure comparable to "genome covered".
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{BufRead, Write};
@@ -192,7 +200,7 @@ pub(crate) fn read_hits(idx: &LoadedIndex, seq: &[u8]) -> ReadHits {
 }
 
 /// The record of type `t` that best explains the k-mers seen: the one whose own share of them
-/// is highest (ties by record name). Returns (record, its own k-mers, how many were seen,
+/// is highest (ties by record name); `None` when no k-mer of the type was seen. Returns (record, its own k-mers, how many were seen,
 /// breadth). Breadth against the whole type would be diluted by its sub-lineages, of which a
 /// sample carries one.
 pub(crate) fn best_record(
@@ -207,7 +215,7 @@ pub(crate) fn best_record(
         }
     }
     (0..idx.records.len())
-        .filter(|&r| idx.record_type[r] == t && idx.record_unique[r] > 0)
+        .filter(|&r| idx.record_type[r] == t && idx.record_unique[r] > 0 && hit[r] > 0)
         .map(|r| {
             let tot = idx.record_unique[r];
             (
@@ -218,6 +226,50 @@ pub(crate) fn best_record(
             )
         })
         .max_by(|a, b| a.3.total_cmp(&b.3).then(b.0.cmp(&a.0)))
+}
+
+/// Which type a viral molecule is assigned to.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Assignment {
+    /// No type reached the block floor: viral, type unknown.
+    Untyped,
+    /// One type, or one type with at least `ratio` times the next type's support.
+    Type(u16),
+    /// Several types and no clear winner.
+    Ambiguous,
+}
+
+/// Assign a molecule from the types it was typed by (`typed`) and its support for each (the
+/// distinct k-mers of that type alone it carries). A molecule typed by several types goes to the
+/// best-supported one when that one has at least `ratio` times the next one's support; otherwise
+/// it is ambiguous. One HPV16 molecule carrying a short stretch that matches another type is
+/// HPV16, not both.
+pub(crate) fn assign(
+    typed: &BTreeSet<u16>,
+    support: &BTreeMap<u16, usize>,
+    ratio: f64,
+) -> Assignment {
+    let mut s: Vec<(usize, u16)> = typed
+        .iter()
+        .map(|t| (support.get(t).copied().unwrap_or(0), *t))
+        .collect();
+    s.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    match s.as_slice() {
+        [] => Assignment::Untyped,
+        [(_, t)] => Assignment::Type(*t),
+        [(a, t), (b, _), ..] if *a as f64 >= ratio * (*b as f64) && a > b => Assignment::Type(*t),
+        _ => Assignment::Ambiguous,
+    }
+}
+
+/// A type's call from its assigned molecules: `detected` at or above the floor, `below_floor`
+/// when some but fewer, `not_detected` at zero.
+pub(crate) fn call(molecules: u64, floor: u64) -> &'static str {
+    match molecules {
+        0 => "not_detected",
+        m if m >= floor => "detected",
+        _ => "below_floor",
+    }
 }
 
 #[derive(Default)]
@@ -276,20 +328,27 @@ pub fn run_viral_count(args: &ViralCountArgs) -> Result<()> {
     }
 
     let nt = idx.types.len();
-    let mut typed = vec![0u64; nt];
-    let mut seen: Vec<BTreeSet<u64>> = vec![BTreeSet::new(); nt];
-    let (mut viral, mut unassigned, mut multi) = (0u64, 0u64, 0u64);
+    let mut typed = vec![0u64; nt]; // molecules typed by t at all, before assignment
+    let mut assigned = vec![0u64; nt];
+    let mut seen: Vec<BTreeSet<u64>> = vec![BTreeSet::new(); nt]; // from assigned molecules
+    let (mut viral, mut unassigned, mut multi, mut ambiguous) = (0u64, 0u64, 0u64, 0u64);
     for m in mols.values().filter(|m| m.viral) {
         viral += 1;
-        match m.typed.len() {
-            0 => unassigned += 1,
-            1 => {}
-            _ => multi += 1,
+        if m.typed.len() > 1 {
+            multi += 1;
         }
         for t in &m.typed {
             typed[*t as usize] += 1;
-            if let Some(ks) = m.kmers.get(t) {
-                seen[*t as usize].extend(ks);
+        }
+        let support: BTreeMap<u16, usize> = m.kmers.iter().map(|(t, k)| (*t, k.len())).collect();
+        match assign(&m.typed, &support, args.min_type_ratio) {
+            Assignment::Untyped => unassigned += 1,
+            Assignment::Ambiguous => ambiguous += 1,
+            Assignment::Type(t) => {
+                assigned[t as usize] += 1;
+                if let Some(ks) = m.kmers.get(&t) {
+                    seen[t as usize].extend(ks);
+                }
             }
         }
     }
@@ -307,22 +366,30 @@ pub fn run_viral_count(args: &ViralCountArgs) -> Result<()> {
     writeln!(
         w,
         "# sample={} records={records} fragments={fragments} skipped_flagged={skipped} \
-         viral_molecules={viral} unassigned={unassigned} multi_typed={multi} min_kmer_block={block}",
+         viral_molecules={viral} unassigned={unassigned} multi_typed={multi} ambiguous={ambiguous} \
+         min_kmer_block={block}",
         args.sample_id
     )?;
     writeln!(
         w,
-        "sample_id\ttype\tmolecules\tper_million_fragments\ttype_kmers_seen\ttype_kmers\tbest_record\tbest_record_kmers\tbest_record_seen\tbreadth"
+        "# rules: min_type_ratio={} min_type_molecules={} min_lineage_molecules={} \
+         (defaults are placeholders, not calibrated on negative samples)",
+        args.min_type_ratio, args.min_type_molecules, args.min_lineage_molecules
+    )?;
+    writeln!(
+        w,
+        "sample_id\ttype\tcall\tmolecules\tmolecules_typed\tper_million_fragments\ttype_kmers_seen\ttype_kmers\tbest_record\tbest_record_kmers\tbest_record_seen\tbreadth\tlineage"
     )?;
     let mut order: Vec<usize> = (0..nt).collect();
     order.sort_by(|&a, &b| {
-        typed[b]
-            .cmp(&typed[a])
+        assigned[b]
+            .cmp(&assigned[a])
+            .then(typed[b].cmp(&typed[a]))
             .then(idx.types[a].cmp(&idx.types[b]))
     });
     for t in order {
         let per_m = if fragments > 0 {
-            typed[t] as f64 * 1e6 / fragments as f64
+            assigned[t] as f64 * 1e6 / fragments as f64
         } else {
             0.0
         };
@@ -330,11 +397,18 @@ pub fn run_viral_count(args: &ViralCountArgs) -> Result<()> {
         let (rec, rtot, rseen, br) = best_record(&idx, t as u16, &seen[t])
             .map(|(r, a, b, c)| (r, a.to_string(), b.to_string(), format!("{c:.4}")))
             .unwrap_or(("NA".into(), "NA".into(), "NA".into(), "NA".into()));
+        let call = call(assigned[t], args.min_type_molecules);
+        let lineage = if assigned[t] >= args.min_lineage_molecules && rec != "NA" {
+            rec.as_str()
+        } else {
+            "NA"
+        };
         writeln!(
             w,
-            "{}\t{}\t{}\t{per_m:.3}\t{}\t{tot}\t{rec}\t{rtot}\t{rseen}\t{br}",
+            "{}\t{}\t{call}\t{}\t{}\t{per_m:.3}\t{}\t{tot}\t{rec}\t{rtot}\t{rseen}\t{br}\t{lineage}",
             args.sample_id,
             idx.types[t],
+            assigned[t],
             typed[t],
             seen[t].len()
         )?;
@@ -439,6 +513,49 @@ mod tests {
         assert_eq!((rec.as_str(), tot, hit), ("V1_B1", 9, 9));
         assert!((br - 1.0).abs() < 1e-12);
         assert_eq!(idx.unique_per_type[0], 18);
+        assert_eq!(
+            best_record(&idx, 0, &BTreeSet::new()),
+            None,
+            "nothing seen, no record"
+        );
+    }
+
+    #[test]
+    fn a_molecule_goes_to_its_best_supported_type_or_is_ambiguous() {
+        let set = |v: &[u16]| v.iter().copied().collect::<BTreeSet<u16>>();
+        let sup = |v: &[(u16, usize)]| v.iter().copied().collect::<BTreeMap<u16, usize>>();
+        assert_eq!(assign(&set(&[]), &sup(&[]), 2.0), Assignment::Untyped);
+        assert_eq!(
+            assign(&set(&[3]), &sup(&[(3, 6)]), 2.0),
+            Assignment::Type(3)
+        );
+        // the batch-10 case: dozens of HPV16 k-mers against a 5-7 k-mer stretch of another type
+        assert_eq!(
+            assign(&set(&[0, 7]), &sup(&[(0, 60), (7, 6)]), 2.0),
+            Assignment::Type(0)
+        );
+        // under the ratio, and a tie, are ambiguous
+        assert_eq!(
+            assign(&set(&[0, 7]), &sup(&[(0, 11), (7, 6)]), 2.0),
+            Assignment::Ambiguous
+        );
+        assert_eq!(
+            assign(&set(&[0, 7]), &sup(&[(0, 6), (7, 6)]), 1.0),
+            Assignment::Ambiguous
+        );
+        // the order of the type ids does not matter
+        assert_eq!(
+            assign(&set(&[0, 7]), &sup(&[(0, 6), (7, 60)]), 2.0),
+            Assignment::Type(7)
+        );
+    }
+
+    #[test]
+    fn a_type_is_detected_only_at_the_molecule_floor() {
+        assert_eq!(call(0, 2), "not_detected");
+        assert_eq!(call(1, 2), "below_floor");
+        assert_eq!(call(2, 2), "detected");
+        assert_eq!(call(1, 1), "detected");
     }
 
     #[test]

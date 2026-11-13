@@ -224,6 +224,22 @@ pub struct ViralCountArgs {
     #[arg(long, default_value_t = 5)]
     pub min_kmer_block: usize,
 
+    /// A molecule typed by several types is assigned to the best-supported one when its support
+    /// (k-mers of that type alone) is at least this many times the next one's; otherwise it is
+    /// ambiguous. Placeholder default, not calibrated.
+    #[arg(long, default_value_t = 2.0)]
+    pub min_type_ratio: f64,
+
+    /// Assigned molecules a type needs for `call = detected` (fewer, but at least one, is
+    /// `below_floor`). Placeholder default, not calibrated.
+    #[arg(long, default_value_t = 2)]
+    pub min_type_molecules: u64,
+
+    /// Assigned molecules a type needs before its best-matching record is reported as the
+    /// lineage. Placeholder default, not calibrated.
+    #[arg(long, default_value_t = 10)]
+    pub min_lineage_molecules: u64,
+
     /// Reference FASTA; required for CRAM input only.
     #[arg(long)]
     pub reference: Option<PathBuf>,
