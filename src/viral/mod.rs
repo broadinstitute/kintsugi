@@ -197,6 +197,96 @@ fn decode(km: u64, k: usize) -> String {
         .collect()
 }
 
+/// Totals over the reads a viral command scans.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct ReadTotals {
+    /// Calling records (not secondary, supplementary, duplicate-flagged or QC-fail).
+    pub records: u64,
+    /// Fragments among them (read 1 of a pair, or an unpaired read).
+    pub fragments: u64,
+    /// Duplicate-flagged or QC-fail records skipped.
+    pub skipped: u64,
+}
+
+/// One pass over a BAM/CRAM: every calling record's name and sequence go to `f`. Secondary and
+/// supplementary records are the aligner's copies and are skipped silently; duplicate-flagged
+/// and QC-fail records are skipped and counted. Shared by every viral command, so a combined run
+/// sees exactly the reads each separate command sees.
+pub(crate) fn scan_bam(
+    bam: &Path,
+    reference: Option<&Path>,
+    mut f: impl FnMut(&[u8], &[u8]),
+) -> Result<ReadTotals> {
+    use rust_htslib::bam::Read as _;
+    crate::input_check::require_complete(bam, "--bam")?;
+    crate::reads_input::require_reference(bam, "--bam", reference)?;
+    let mut reader = crate::reads_input::open(bam, reference)?;
+    let mut rec = rust_htslib::bam::Record::new();
+    let mut t = ReadTotals::default();
+    while let Some(r) = reader.read(&mut rec) {
+        r.context("BAM read failed")?;
+        let flags = rec.flags();
+        if flags & crate::read_policy::ALIGNER_COPY != 0 {
+            continue;
+        }
+        if !crate::read_policy::ReadPolicy::default().is_calling_read(flags) {
+            t.skipped += 1;
+            continue;
+        }
+        t.records += 1;
+        if flags & 0x1 == 0 || flags & 0x40 != 0 {
+            t.fragments += 1;
+        }
+        f(rec.qname(), &rec.seq().as_bytes());
+    }
+    Ok(t)
+}
+
+/// Run `kintsugi experimental viral`: typing and junctions from one pass over the BAM. Each
+/// output is byte-identical to what `viral-count` and `viral-junctions` write with the same
+/// settings: the same per-read code and the same writers.
+pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
+    tracing::warn!("kintsugi experimental viral: {RESEARCH_NOTICE}");
+    let idx = count::load_index(&args.index)?;
+    let pos = junctions::load_positions(&idx, &args.viral_fasta, args.type_map.as_deref())?;
+    let rules = count::TypingRules {
+        block: args.min_kmer_block,
+        ratio: args.min_type_ratio,
+        min_type_molecules: args.min_type_molecules,
+        min_lineage_molecules: args.min_lineage_molecules,
+    };
+    let js = junctions::JunctionSettings {
+        block: args.min_kmer_block,
+        min_foreign: args.min_foreign,
+        partner_prefix: args.partner_prefix,
+    };
+    let mut typing = count::TypingAcc::default();
+    let mut joins = junctions::JunctionAcc::default();
+    let totals = scan_bam(&args.bam, args.reference.as_deref(), |q, s| {
+        typing.observe(&idx, rules.block, q, s);
+        joins.observe(&idx, &pos, &js, q, s);
+    })?;
+    count::write_typing(
+        &idx,
+        &typing,
+        &totals,
+        &args.sample_id,
+        &rules,
+        &args.typing_output,
+    )?;
+    junctions::write_junctions(
+        &idx,
+        &pos,
+        &joins,
+        totals.records,
+        &args.sample_id,
+        &js,
+        args.reference_positions.as_deref(),
+        args.reference_kmers.as_deref(),
+        &args.junctions_output,
+    )
+}
+
 /// Run `kintsugi experimental viral-index`.
 pub fn run_viral_index(args: &ViralIndexArgs) -> Result<()> {
     tracing::warn!("kintsugi experimental viral-index: {RESEARCH_NOTICE}");

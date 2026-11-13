@@ -22,7 +22,7 @@ use anyhow::{bail, Result};
 use crate::cli::{
     BuildFusionIndexArgs, BuildReferenceKmersArgs, BuildReferencePositionsArgs, DiagnoseFusionArgs,
     ExtractGeneArgs, FilterPrimaryContigsArgs, FusionsArgs, GenotypeArgs, SharedKmersArgs, SvArgs,
-    ViralCountArgs, ViralIndexArgs, ViralJunctionsArgs,
+    ViralArgs, ViralCountArgs, ViralIndexArgs, ViralJunctionsArgs,
 };
 
 /// A run's files: what it reads and what it writes, each labelled by the flag that names it.
@@ -230,6 +230,19 @@ pub(crate) fn viral_junctions(a: &ViralJunctionsArgs) -> RunPaths {
         .input_opt("--reference-kmers", a.reference_kmers.as_ref())
         .fasta_opt("--reference", a.reference.as_ref())
         .output("--output", &a.output)
+}
+
+pub(crate) fn viral(a: &ViralArgs) -> RunPaths {
+    RunPaths::new()
+        .bam("--bam", &a.bam)
+        .input("--index", &a.index)
+        .input("--viral-fasta", &a.viral_fasta)
+        .input_opt("--type-map", a.type_map.as_ref())
+        .input_opt("--reference-positions", a.reference_positions.as_ref())
+        .input_opt("--reference-kmers", a.reference_kmers.as_ref())
+        .fasta_opt("--reference", a.reference.as_ref())
+        .output("--typing-output", &a.typing_output)
+        .output("--junctions-output", &a.junctions_output)
 }
 
 /// `p` with `suffix` appended to its file name (`r.bam` + `.bai` = `r.bam.bai`).

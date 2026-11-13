@@ -28,7 +28,6 @@ use std::io::{BufRead, Write};
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
-use rust_htslib::bam::{self, Read};
 use tracing::info;
 
 use super::RESEARCH_NOTICE;
@@ -279,43 +278,20 @@ struct Molecule {
     kmers: BTreeMap<u16, BTreeSet<u64>>,
 }
 
-/// Run `kintsugi experimental viral-count`.
-pub fn run_viral_count(args: &ViralCountArgs) -> Result<()> {
-    tracing::warn!("kintsugi experimental viral-count: {RESEARCH_NOTICE}");
-    crate::input_check::require_complete(&args.bam, "--bam")?;
-    crate::reads_input::require_reference(&args.bam, "--bam", args.reference.as_deref())?;
-    let idx = load_index(&args.index)?;
-    info!(
-        types = idx.types.len(),
-        kmers = idx.kmers.len(),
-        k = idx.k,
-        "viral index loaded"
-    );
-    let block = args.min_kmer_block;
+/// Per-molecule typing evidence, accumulated read by read.
+#[derive(Default)]
+pub(crate) struct TypingAcc {
+    mols: HashMap<Vec<u8>, Molecule>,
+}
 
-    let mut reader = crate::reads_input::open(&args.bam, args.reference.as_deref())?;
-    let mut rec = bam::Record::new();
-    let (mut records, mut fragments, mut skipped) = (0u64, 0u64, 0u64);
-    let mut mols: HashMap<Vec<u8>, Molecule> = HashMap::new();
-    while let Some(r) = reader.read(&mut rec) {
-        r.context("BAM read failed")?;
-        let flags = rec.flags();
-        if flags & crate::read_policy::ALIGNER_COPY != 0 {
-            continue;
-        }
-        if !crate::read_policy::ReadPolicy::default().is_calling_read(flags) {
-            skipped += 1;
-            continue;
-        }
-        records += 1;
-        if flags & 0x1 == 0 || flags & 0x40 != 0 {
-            fragments += 1;
-        }
-        let h = read_hits(&idx, &rec.seq().as_bytes());
+impl TypingAcc {
+    /// Add one calling read.
+    pub(crate) fn observe(&mut self, idx: &LoadedIndex, block: usize, qname: &[u8], seq: &[u8]) {
+        let h = read_hits(idx, seq);
         if h.any_run == 0 {
-            continue;
+            return;
         }
-        let m = mols.entry(rec.qname().to_vec()).or_default();
+        let m = self.mols.entry(qname.to_vec()).or_default();
         m.viral |= h.any_run >= block;
         for (t, run) in &h.type_run {
             if *run >= block {
@@ -326,13 +302,33 @@ pub fn run_viral_count(args: &ViralCountArgs) -> Result<()> {
             m.kmers.entry(t).or_default().extend(ks);
         }
     }
+}
 
+/// The typing settings.
+pub(crate) struct TypingRules {
+    pub block: usize,
+    pub ratio: f64,
+    pub min_type_molecules: u64,
+    pub min_lineage_molecules: u64,
+}
+
+/// Assign the molecules and write the typing TSV.
+pub(crate) fn write_typing(
+    idx: &LoadedIndex,
+    acc: &TypingAcc,
+    totals: &super::ReadTotals,
+    sample_id: &str,
+    rules: &TypingRules,
+    out: &Path,
+) -> Result<()> {
+    let (records, fragments, skipped) = (totals.records, totals.fragments, totals.skipped);
+    let block = rules.block;
     let nt = idx.types.len();
     let mut typed = vec![0u64; nt]; // molecules typed by t at all, before assignment
     let mut assigned = vec![0u64; nt];
     let mut seen: Vec<BTreeSet<u64>> = vec![BTreeSet::new(); nt]; // from assigned molecules
     let (mut viral, mut unassigned, mut multi, mut ambiguous) = (0u64, 0u64, 0u64, 0u64);
-    for m in mols.values().filter(|m| m.viral) {
+    for m in acc.mols.values().filter(|m| m.viral) {
         viral += 1;
         if m.typed.len() > 1 {
             multi += 1;
@@ -341,7 +337,7 @@ pub fn run_viral_count(args: &ViralCountArgs) -> Result<()> {
             typed[*t as usize] += 1;
         }
         let support: BTreeMap<u16, usize> = m.kmers.iter().map(|(t, k)| (*t, k.len())).collect();
-        match assign(&m.typed, &support, args.min_type_ratio) {
+        match assign(&m.typed, &support, rules.ratio) {
             Assignment::Untyped => unassigned += 1,
             Assignment::Ambiguous => ambiguous += 1,
             Assignment::Type(t) => {
@@ -357,7 +353,7 @@ pub fn run_viral_count(args: &ViralCountArgs) -> Result<()> {
         fragments, viral, unassigned, "viral molecules counted"
     );
 
-    let mut w = crate::out_file::OutFile::create(&args.output)?;
+    let mut w = crate::out_file::OutFile::create(out)?;
     writeln!(
         w,
         "# kintsugi experimental viral-count v{}: {RESEARCH_NOTICE}",
@@ -365,16 +361,15 @@ pub fn run_viral_count(args: &ViralCountArgs) -> Result<()> {
     )?;
     writeln!(
         w,
-        "# sample={} records={records} fragments={fragments} skipped_flagged={skipped} \
+        "# sample={sample_id} records={records} fragments={fragments} skipped_flagged={skipped} \
          viral_molecules={viral} unassigned={unassigned} multi_typed={multi} ambiguous={ambiguous} \
-         min_kmer_block={block}",
-        args.sample_id
+         min_kmer_block={block}"
     )?;
     writeln!(
         w,
         "# rules: min_type_ratio={} min_type_molecules={} min_lineage_molecules={} \
          (defaults are placeholders, not calibrated on negative samples)",
-        args.min_type_ratio, args.min_type_molecules, args.min_lineage_molecules
+        rules.ratio, rules.min_type_molecules, rules.min_lineage_molecules
     )?;
     writeln!(
         w,
@@ -394,19 +389,18 @@ pub fn run_viral_count(args: &ViralCountArgs) -> Result<()> {
             0.0
         };
         let tot = idx.unique_per_type[t];
-        let (rec, rtot, rseen, br) = best_record(&idx, t as u16, &seen[t])
+        let (rec, rtot, rseen, br) = best_record(idx, t as u16, &seen[t])
             .map(|(r, a, b, c)| (r, a.to_string(), b.to_string(), format!("{c:.4}")))
             .unwrap_or(("NA".into(), "NA".into(), "NA".into(), "NA".into()));
-        let call = call(assigned[t], args.min_type_molecules);
-        let lineage = if assigned[t] >= args.min_lineage_molecules && rec != "NA" {
+        let call = call(assigned[t], rules.min_type_molecules);
+        let lineage = if assigned[t] >= rules.min_lineage_molecules && rec != "NA" {
             rec.as_str()
         } else {
             "NA"
         };
         writeln!(
             w,
-            "{}\t{}\t{call}\t{}\t{}\t{per_m:.3}\t{}\t{tot}\t{rec}\t{rtot}\t{rseen}\t{br}\t{lineage}",
-            args.sample_id,
+            "{sample_id}\t{}\t{call}\t{}\t{}\t{per_m:.3}\t{}\t{tot}\t{rec}\t{rtot}\t{rseen}\t{br}\t{lineage}",
             idx.types[t],
             assigned[t],
             typed[t],
@@ -415,6 +409,29 @@ pub fn run_viral_count(args: &ViralCountArgs) -> Result<()> {
     }
     w.commit()?;
     Ok(())
+}
+
+/// Run `kintsugi experimental viral-count`.
+pub fn run_viral_count(args: &ViralCountArgs) -> Result<()> {
+    tracing::warn!("kintsugi experimental viral-count: {RESEARCH_NOTICE}");
+    let idx = load_index(&args.index)?;
+    info!(
+        types = idx.types.len(),
+        kmers = idx.kmers.len(),
+        k = idx.k,
+        "viral index loaded"
+    );
+    let rules = TypingRules {
+        block: args.min_kmer_block,
+        ratio: args.min_type_ratio,
+        min_type_molecules: args.min_type_molecules,
+        min_lineage_molecules: args.min_lineage_molecules,
+    };
+    let mut acc = TypingAcc::default();
+    let totals = super::scan_bam(&args.bam, args.reference.as_deref(), |q, s| {
+        acc.observe(&idx, rules.block, q, s)
+    })?;
+    write_typing(&idx, &acc, &totals, &args.sample_id, &rules, &args.output)
 }
 
 #[cfg(test)]

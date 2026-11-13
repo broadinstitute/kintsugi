@@ -200,6 +200,79 @@ pub enum ExperimentalCommand {
     /// a sample's reads, clustered by viral wall position, with molecules and the number of
     /// distinct partner sequences per wall. The partner is not yet placed in the human genome.
     ViralJunctions(ViralJunctionsArgs),
+    /// Research use only. Not validated. Typing and candidate joins from one pass over the BAM:
+    /// writes the `viral-count` table (--typing-output) and the `viral-junctions` table
+    /// (--junctions-output), each byte-identical to what that command writes with the same
+    /// settings.
+    Viral(ViralArgs),
+}
+
+/// `kintsugi experimental viral`.
+#[derive(Parser, Debug)]
+pub struct ViralArgs {
+    /// Input BAM/CRAM (consensus: one read name per molecule). Only SEQ is read.
+    #[arg(long)]
+    pub bam: PathBuf,
+
+    /// Viral index TSV from `viral-index`.
+    #[arg(long)]
+    pub index: PathBuf,
+
+    /// The viral FASTA the index was built from (viral coordinates for the joins).
+    #[arg(long)]
+    pub viral_fasta: PathBuf,
+
+    /// The --type-map the index was built with, if any.
+    #[arg(long)]
+    pub type_map: Option<PathBuf>,
+
+    /// Sample identifier written to every output row.
+    #[arg(long)]
+    pub sample_id: String,
+
+    /// Typing TSV (the `viral-count` table).
+    #[arg(long)]
+    pub typing_output: PathBuf,
+
+    /// Junctions TSV (the `viral-junctions` table).
+    #[arg(long)]
+    pub junctions_output: PathBuf,
+
+    /// Consecutive viral k-mers a read needs (typing and joins alike).
+    #[arg(long, default_value_t = 5)]
+    pub min_kmer_block: usize,
+
+    /// As `viral-count --min-type-ratio`. Placeholder default, not calibrated.
+    #[arg(long, default_value_t = 2.0)]
+    pub min_type_ratio: f64,
+
+    /// As `viral-count --min-type-molecules`. Placeholder default, not calibrated.
+    #[arg(long, default_value_t = 2)]
+    pub min_type_molecules: u64,
+
+    /// As `viral-count --min-lineage-molecules`. Placeholder default, not calibrated.
+    #[arg(long, default_value_t = 10)]
+    pub min_lineage_molecules: u64,
+
+    /// As `viral-junctions --min-foreign`.
+    #[arg(long, default_value_t = 30)]
+    pub min_foreign: usize,
+
+    /// As `viral-junctions --partner-prefix`.
+    #[arg(long, default_value_t = 20)]
+    pub partner_prefix: usize,
+
+    /// As `viral-junctions --reference-positions`.
+    #[arg(long)]
+    pub reference_positions: Option<PathBuf>,
+
+    /// As `viral-junctions --reference-kmers`.
+    #[arg(long)]
+    pub reference_kmers: Option<PathBuf>,
+
+    /// Reference FASTA; required for CRAM input only.
+    #[arg(long)]
+    pub reference: Option<PathBuf>,
 }
 
 /// `kintsugi experimental viral-junctions`.

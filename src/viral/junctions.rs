@@ -35,8 +35,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write;
 
-use anyhow::{bail, Context, Result};
-use rust_htslib::bam::{self, Read};
+use anyhow::{bail, Result};
 use tracing::info;
 
 use super::count::{load_index, LoadedIndex};
@@ -333,61 +332,55 @@ pub(crate) fn classify(
     }
 }
 
-/// Run `kintsugi experimental viral-junctions`.
-pub fn run_viral_junctions(args: &ViralJunctionsArgs) -> Result<()> {
-    tracing::warn!("kintsugi experimental viral-junctions: {RESEARCH_NOTICE}");
-    crate::input_check::require_complete(&args.bam, "--bam")?;
-    crate::reads_input::require_reference(&args.bam, "--bam", args.reference.as_deref())?;
-    let idx = load_index(&args.index)?;
-    let records = super::read_fasta(&args.viral_fasta)?;
-    let type_map = args
-        .type_map
-        .as_deref()
-        .map(super::read_type_map)
-        .transpose()?;
-    let pos = positions(&idx, &records, type_map.as_ref());
-    if pos.map.is_empty() {
-        bail!("no index k-mer maps to a position in --viral-fasta: is it the FASTA the index was built from?");
-    }
-    info!(mapped_kmers = pos.map.len(), "viral positions loaded");
+type Key = (u16, u32, bool);
 
-    // (type, wall, after) -> (molecules, reads, partner prefix -> molecules, longest partner)
-    type Key = (u16, u32, bool);
-    #[derive(Default)]
-    struct Cluster {
-        molecules: BTreeSet<Vec<u8>>,
-        reads: u64,
-        partners: BTreeMap<Vec<u8>, BTreeSet<Vec<u8>>>,
-        longest: Vec<u8>,
-        all: Vec<(Vec<u8>, bool)>,
-    }
-    let mut clusters: BTreeMap<Key, Cluster> = BTreeMap::new();
-    let mut reader = crate::reads_input::open(&args.bam, args.reference.as_deref())?;
-    let mut rec = bam::Record::new();
-    let (mut records_n, mut joined_reads) = (0u64, 0u64);
-    while let Some(r) = reader.read(&mut rec) {
-        r.context("BAM read failed")?;
-        let flags = rec.flags();
-        if flags & crate::read_policy::ALIGNER_COPY != 0
-            || !crate::read_policy::ReadPolicy::default().is_calling_read(flags)
-        {
-            continue;
-        }
-        records_n += 1;
-        let seq = rec.seq().as_bytes();
-        let joins = read_joins(&idx, &pos, &seq, args.min_kmer_block, args.min_foreign);
+/// One (type, wall, side) cluster of joins.
+#[derive(Default)]
+pub(crate) struct Cluster {
+    molecules: BTreeSet<Vec<u8>>,
+    reads: u64,
+    partners: BTreeMap<Vec<u8>, BTreeSet<Vec<u8>>>,
+    longest: Vec<u8>,
+    all: Vec<(Vec<u8>, bool)>,
+}
+
+/// The junction settings.
+pub(crate) struct JunctionSettings {
+    pub block: usize,
+    pub min_foreign: usize,
+    pub partner_prefix: usize,
+}
+
+/// Joins accumulated read by read.
+#[derive(Default)]
+pub(crate) struct JunctionAcc {
+    clusters: BTreeMap<Key, Cluster>,
+    joined_reads: u64,
+}
+
+impl JunctionAcc {
+    /// Add one calling read.
+    pub(crate) fn observe(
+        &mut self,
+        idx: &LoadedIndex,
+        pos: &Positions,
+        s: &JunctionSettings,
+        qname: &[u8],
+        seq: &[u8],
+    ) {
+        let joins = read_joins(idx, pos, seq, s.block, s.min_foreign);
         if !joins.is_empty() {
-            joined_reads += 1;
+            self.joined_reads += 1;
         }
         for j in joins {
-            let c = clusters.entry((j.ty, j.wall, j.after)).or_default();
-            c.molecules.insert(rec.qname().to_vec());
+            let c = self.clusters.entry((j.ty, j.wall, j.after)).or_default();
+            c.molecules.insert(qname.to_vec());
             c.reads += 1;
-            if let Some(pre) = j.prefix(args.partner_prefix) {
+            if let Some(pre) = j.prefix(s.partner_prefix) {
                 c.partners
                     .entry(pre.to_vec())
                     .or_default()
-                    .insert(rec.qname().to_vec());
+                    .insert(qname.to_vec());
             }
             if j.partner.len() > c.longest.len() {
                 c.longest = j.partner.clone();
@@ -395,6 +388,39 @@ pub fn run_viral_junctions(args: &ViralJunctionsArgs) -> Result<()> {
             c.all.push((j.partner, j.after));
         }
     }
+}
+
+/// Viral coordinates from the FASTA the index was built from.
+pub(crate) fn load_positions(
+    idx: &LoadedIndex,
+    viral_fasta: &std::path::Path,
+    type_map: Option<&std::path::Path>,
+) -> Result<Positions> {
+    let records = super::read_fasta(viral_fasta)?;
+    let type_map = type_map.map(super::read_type_map).transpose()?;
+    let pos = positions(idx, &records, type_map.as_ref());
+    if pos.map.is_empty() {
+        bail!("no index k-mer maps to a position in --viral-fasta: is it the FASTA the index was built from?");
+    }
+    info!(mapped_kmers = pos.map.len(), "viral positions loaded");
+    Ok(pos)
+}
+
+/// Place, classify and write the junctions TSV.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn write_junctions(
+    idx: &LoadedIndex,
+    pos: &Positions,
+    acc: &JunctionAcc,
+    records_n: u64,
+    sample_id: &str,
+    s: &JunctionSettings,
+    reference_positions: Option<&std::path::Path>,
+    reference_kmers: Option<&std::path::Path>,
+    out: &std::path::Path,
+) -> Result<()> {
+    let clusters = &acc.clusters;
+    let joined_reads = acc.joined_reads;
     info!(
         records = records_n,
         joined_reads,
@@ -403,14 +429,10 @@ pub fn run_viral_junctions(args: &ViralJunctionsArgs) -> Result<()> {
     );
 
     // Placement: one batched lookup over every cluster's partner k-mers.
-    let rp = args
-        .reference_positions
-        .as_deref()
+    let rp = reference_positions
         .map(|p| crate::reference_positions::ReferencePositions::open(p, idx.k as u8))
         .transpose()?;
-    let rk = args
-        .reference_kmers
-        .as_deref()
+    let rk = reference_kmers
         .map(|p| crate::reference_kmers::ReferenceKmers::open(p, idx.k as u8))
         .transpose()?;
     let hits = match &rp {
@@ -424,7 +446,7 @@ pub fn run_viral_junctions(args: &ViralJunctionsArgs) -> Result<()> {
         None => HashMap::new(),
     };
     let mut placements: BTreeMap<Key, (String, String)> = BTreeMap::new();
-    for (key, c) in &clusters {
+    for (key, c) in clusters {
         let human_share = rk.as_ref().map(|rk| {
             let ks = partner_kmers(&c.all, idx.k);
             let n = ks.iter().filter(|km| rk.contains(**km)).count();
@@ -462,7 +484,7 @@ pub fn run_viral_junctions(args: &ViralJunctionsArgs) -> Result<()> {
             .cmp(&a.1.molecules.len())
             .then(a.0.cmp(b.0))
     });
-    let mut w = crate::out_file::OutFile::create(&args.output)?;
+    let mut w = crate::out_file::OutFile::create(out)?;
     writeln!(
         w,
         "# kintsugi experimental viral-junctions v{}: {RESEARCH_NOTICE} Candidates only: the partner \
@@ -471,9 +493,9 @@ pub fn run_viral_junctions(args: &ViralJunctionsArgs) -> Result<()> {
     )?;
     writeln!(
         w,
-        "# sample={} records={records_n} joined_reads={joined_reads} min_kmer_block={} \
+        "# sample={sample_id} records={records_n} joined_reads={joined_reads} min_kmer_block={} \
          min_foreign={} partner_prefix={}",
-        args.sample_id, args.min_kmer_block, args.min_foreign, args.partner_prefix
+        s.block, s.min_foreign, s.partner_prefix
     )?;
     writeln!(
         w,
@@ -486,8 +508,7 @@ pub fn run_viral_junctions(args: &ViralJunctionsArgs) -> Result<()> {
         let (class, site) = &placements[&(*t, *wall, *after)];
         writeln!(
             w,
-            "{}\t{}\t{}\t{wall}\t{}\t{}\t{}\t{}\t{top}\t{class}\t{site}\t{}",
-            args.sample_id,
+            "{sample_id}\t{}\t{}\t{wall}\t{}\t{}\t{}\t{}\t{top}\t{class}\t{site}\t{}",
             idx.types[*t as usize],
             pos.records[*t as usize],
             if *after { "+" } else { "-" },
@@ -499,6 +520,33 @@ pub fn run_viral_junctions(args: &ViralJunctionsArgs) -> Result<()> {
     }
     w.commit()?;
     Ok(())
+}
+
+/// Run `kintsugi experimental viral-junctions`.
+pub fn run_viral_junctions(args: &ViralJunctionsArgs) -> Result<()> {
+    tracing::warn!("kintsugi experimental viral-junctions: {RESEARCH_NOTICE}");
+    let idx = load_index(&args.index)?;
+    let pos = load_positions(&idx, &args.viral_fasta, args.type_map.as_deref())?;
+    let s = JunctionSettings {
+        block: args.min_kmer_block,
+        min_foreign: args.min_foreign,
+        partner_prefix: args.partner_prefix,
+    };
+    let mut acc = JunctionAcc::default();
+    let totals = super::scan_bam(&args.bam, args.reference.as_deref(), |q, sq| {
+        acc.observe(&idx, &pos, &s, q, sq)
+    })?;
+    write_junctions(
+        &idx,
+        &pos,
+        &acc,
+        totals.records,
+        &args.sample_id,
+        &s,
+        args.reference_positions.as_deref(),
+        args.reference_kmers.as_deref(),
+        &args.output,
+    )
 }
 
 #[cfg(test)]
