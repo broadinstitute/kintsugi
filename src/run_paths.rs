@@ -243,6 +243,7 @@ pub(crate) fn viral(a: &ViralArgs) -> RunPaths {
         .fasta_opt("--reference", a.reference.as_ref())
         .output("--typing-output", &a.typing_output)
         .output("--junctions-output", &a.junctions_output)
+        .output_opt("--html-report", a.html_report.as_ref())
 }
 
 /// `p` with `suffix` appended to its file name (`r.bam` + `.bai` = `r.bam.bai`).

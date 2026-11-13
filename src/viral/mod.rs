@@ -25,6 +25,7 @@
 
 pub mod count;
 pub mod junctions;
+pub mod report;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Write};
@@ -262,18 +263,38 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
     };
     let mut typing = count::TypingAcc::default();
     let mut joins = junctions::JunctionAcc::default();
+    let mut cov = args
+        .html_report
+        .as_ref()
+        .map(|_| report::CoverageAcc::new(&pos));
     let totals = scan_bam(&args.bam, args.reference.as_deref(), |q, s| {
         typing.observe(&idx, rules.block, q, s);
         joins.observe(&idx, &pos, &js, q, s);
+        if let Some(c) = cov.as_mut() {
+            c.observe(&idx, &pos, s);
+        }
     })?;
-    count::write_typing(
-        &idx,
-        &typing,
+    let table = count::tally(&idx, &typing, totals.fragments, &rules);
+    count::write_typing_table(
+        &table,
         &totals,
         &args.sample_id,
         &rules,
         &args.typing_output,
     )?;
+    if let (Some(path), Some(cov)) = (&args.html_report, &cov) {
+        let tracks = report::tracks(&table, cov, &pos);
+        report::write_report(
+            path,
+            &args.sample_id,
+            &totals,
+            &table,
+            &rules,
+            tracks,
+            &args.index,
+            &args.viral_fasta,
+        )?;
+    }
     junctions::write_junctions(
         &idx,
         &pos,

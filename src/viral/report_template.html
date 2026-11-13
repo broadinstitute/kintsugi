@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kintsugi viral</title>
+<!-- The Kintsugi icon (docs/kintsugi-icon.svg), inline so the report stays one self-contained file. -->
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' role='img' aria-label='Kintsugi'%3E%3Cdefs%3E%3CclipPath id='b'%3E%3Ccircle cx='32' cy='32' r='29'/%3E%3C/clipPath%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23f3d27a'/%3E%3Cstop offset='.5' stop-color='%23d9a92e'/%3E%3Cstop offset='1' stop-color='%23b8861b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cg clip-path='url(%23b)'%3E%3Cpath d='M0 0H34L30 15L36 25L29 34L35 45L28 55L32 64H0Z' fill='%232f4a7c'/%3E%3Cpath d='M34 0H64V64H32L28 55L35 45L29 34L36 25L30 15Z' fill='%235d4a80'/%3E%3C/g%3E%3Cg fill='none' stroke='url(%23g)' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M34 3L30 15L36 25L29 34L35 45L28 55L32 61' stroke-width='4.2'/%3E%3Cpath d='M36 25L47 19L55 21' stroke-width='2.2'/%3E%3Cpath d='M29 34L18 40L11 38' stroke-width='2.2'/%3E%3C/g%3E%3Ccircle cx='32' cy='32' r='29.5' fill='none' stroke='url(%23g)' stroke-width='2'/%3E%3C/svg%3E">
+<style>
+  :root{
+    color-scheme:light;
+    --bg:#ffffff; --fg:#1a1d21; --muted:#6b7280; --line:#e5e7eb; --card:#f8fafc;
+    --good:#0f7b3f; --goodbg:#e7f6ec; --warn:#a15c00; --warnbg:#fff4e0;
+    --accent:#1f6feb; --accentfill:rgba(31,111,235,.16); --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ color-scheme:dark;
+      --bg:#0d1117; --fg:#e6edf3; --muted:#8b949e; --line:#30363d; --card:#161b22;
+      --good:#3fb950; --goodbg:#12261a; --warn:#d29922; --warnbg:#2a2210;
+      --accent:#58a6ff; --accentfill:rgba(88,166,255,.18); }
+  }
+  *{box-sizing:border-box}
+  body{background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;margin:0;padding:24px;max-width:1100px;margin-inline:auto}
+  @media (max-width:600px){ body{padding:16px} }
+  h1{font-size:20px;margin:0 0 4px} h2{font-size:16px;margin:28px 0 8px}
+  .muted{color:var(--muted)} .mono{font-family:var(--mono)}
+  .notice{background:var(--warnbg);color:var(--warn);border-radius:6px;padding:8px 12px;margin:12px 0;font-weight:600}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+  .card .v{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums} .card .k{color:var(--muted);font-size:12px}
+  .tablewrap{overflow-x:auto}
+  table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+  th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+  th{color:var(--muted);font-weight:600;font-size:12px} td.n{text-align:right}
+  .pill{display:inline-block;border-radius:999px;padding:1px 8px;font-size:12px;font-weight:600}
+  .pill.detected{background:var(--goodbg);color:var(--good)} .pill.below_floor{background:var(--warnbg);color:var(--warn)}
+  .pill.not_detected{color:var(--muted);border:1px solid var(--line)}
+  .track{margin:14px 0 22px} .track svg{width:100%;height:auto;display:block}
+  .track .axis{stroke:var(--line)} .track text{fill:var(--muted);font-size:11px}
+  .track .area{fill:var(--accentfill)} .track .line{fill:none;stroke:var(--accent);stroke-width:2}
+  .track .hair{stroke:var(--muted);stroke-width:1;stroke-dasharray:3 3}
+  .tip{position:fixed;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:12px;display:none}
+  button.link{background:none;border:none;color:var(--accent);cursor:pointer;padding:0;font:inherit}
+  dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0} dt{color:var(--muted)} dd{margin:0;word-break:break-all}
+</style>
+</head>
+<body>
+<header><div><h1 id="title">kintsugi viral</h1><div class="muted" id="sub"></div></div></header>
+<div class="notice" id="notice"></div>
+<div class="cards" id="cards"></div>
+<h2>HPV types</h2>
+<p class="muted">One row per type with any typed molecule. <b>call</b>: <i>detected</i> at the molecule floor or above,
+<i>below_floor</i> under it. <b>molecules</b> counts molecules assigned to the type; <b>typed</b>, molecules carrying a run
+of the type's own k-mers before assignment. <b>breadth</b>: share of the best-matching record's own k-mers seen;
+<b>lineage</b> is named only at the lineage floor.</p>
+<div class="tablewrap"><table id="types"></table></div>
+<div id="moretypes"></div>
+<h2>Read depth along each detected type's genome</h2>
+<p class="muted">Reads covering each base of the type's reference record, from their viral k-mers (each read counts once per
+base). Zero depth can mean the sample lacks that stretch, or that its lineage differs there, or that the stretch's k-mers
+are shared with the human genome and are not in the index: a gap is a prompt to look, not a finding.</p>
+<div id="tracks"></div>
+<h2>Run</h2>
+<dl id="settings"></dl>
+<div class="tip" id="tip"></div>
+<script>
+const R = /*__REPORT_JSON__*/null;
+const fmt = n => Number(n).toLocaleString("en-US");
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const el = id => document.getElementById(id);
+
+function header(){
+  document.title = "kintsugi viral: " + R.sample_id;
+  el("title").textContent = "kintsugi viral: " + R.sample_id;
+  el("sub").textContent = "kintsugi " + R.version + " experimental viral";
+  el("notice").textContent = R.notice + " Every call here is a research measurement; the floors are placeholders, not calibrated on negative samples.";
+  const t = R.typing;
+  const cards = [["calling records", R.records], ["fragments", R.fragments], ["viral molecules", t.viral_molecules],
+    ["untyped", t.unassigned], ["ambiguous", t.ambiguous], ["typed by several", t.multi_typed]];
+  el("cards").innerHTML = cards.map(([k, v]) => `<div class="card"><div class="v">${fmt(v)}</div><div class="k">${k}</div></div>`).join("");
+}
+
+function types(){
+  const rows = R.typing.rows.filter(r => r.molecules_typed > 0);
+  const show = rows.slice(0, 12);
+  const head = "<tr><th>type</th><th>call</th><th>molecules</th><th>typed</th><th>per M fragments</th><th>best record</th><th>breadth</th><th>lineage</th></tr>";
+  const row = r => `<tr><td>${esc(r.type)}</td><td><span class="pill ${r.call}">${r.call.replace("_"," ")}</span></td>` +
+    `<td class="n">${fmt(r.molecules)}</td><td class="n">${fmt(r.molecules_typed)}</td><td class="n">${r.per_million_fragments.toFixed(1)}</td>` +
+    `<td>${r.best_record ? esc(r.best_record) : "—"}</td><td class="n">${r.breadth == null ? "—" : (100*r.breadth).toFixed(1) + "%"}</td>` +
+    `<td>${r.lineage ? esc(r.lineage) : "—"}</td></tr>`;
+  const render = list => { el("types").innerHTML = head + (list.length ? list.map(row).join("") : `<tr><td colspan="8" class="muted">No typed viral molecule.</td></tr>`); };
+  render(show);
+  if (rows.length > show.length) {
+    el("moretypes").innerHTML = `<button class="link" id="more">Show all ${rows.length} types</button>`;
+    el("more").onclick = () => { render(rows); el("moretypes").innerHTML = ""; };
+  }
+}
+
+function track(t){
+  const W = 1000, H = 180, L = 52, Rm = 12, T = 12, B = 30, pw = W - L - Rm, ph = H - T - B;
+  const n = t.bins.length, ymax = Math.max(1, ...t.bins);
+  const x = i => L + pw * i / n, y = v => T + ph * (1 - v / ymax);
+  let d = `M${L},${T+ph}`; t.bins.forEach((v, i) => { d += `L${x(i)},${y(v)}L${x(i+1)},${y(v)}`; }); d += `L${L+pw},${T+ph}Z`;
+  let line = ""; t.bins.forEach((v, i) => { line += `${i ? "L" : "M"}${x(i)},${y(v)}L${x(i+1)},${y(v)}`; });
+  const ticks = []; const step = t.length > 6000 ? 1000 : 500;
+  for (let p = 0; p <= t.length; p += step) ticks.push(p);
+  const tx = p => L + pw * p / t.length;
+  const svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Read depth along ${esc(t.record)}">
+    <line class="axis" x1="${L}" y1="${T+ph}" x2="${L+pw}" y2="${T+ph}"/>
+    <line class="axis" x1="${L}" y1="${T}" x2="${L+pw}" y2="${T}"/>
+    <text x="${L-6}" y="${T+4}" text-anchor="end">${fmt(Math.round(ymax))}</text>
+    <text x="${L-6}" y="${T+ph}" text-anchor="end">0</text>
+    ${ticks.map(p => `<text x="${tx(p)}" y="${H-10}" text-anchor="middle">${fmt(p)}</text>`).join("")}
+    <path class="area" d="${d}"/><path class="line" d="${line}"/>
+    <line class="hair" x1="0" x2="0" y1="${T}" y2="${T+ph}" style="display:none"/>
+    <rect x="${L}" y="${T}" width="${pw}" height="${ph}" fill="transparent"/></svg>`;
+  const div = document.createElement("div"); div.className = "track";
+  div.innerHTML = `<div><b>${esc(t.type)}</b> <span class="muted">along ${esc(t.record)} (${fmt(t.length)} bases) · covered ${(100*t.covered).toFixed(1)}% · max depth ${fmt(t.max_depth)} · bins of ${t.bin_size} bases, mean depth</span></div>` + svg;
+  const s = div.querySelector("svg"), hair = s.querySelector(".hair"), tip = el("tip");
+  s.addEventListener("mousemove", e => {
+    const r = s.getBoundingClientRect(), vx = (e.clientX - r.left) * W / r.width;
+    if (vx < L || vx > L + pw) { hair.style.display = "none"; tip.style.display = "none"; return; }
+    const i = Math.min(n - 1, Math.floor((vx - L) / pw * n));
+    hair.setAttribute("x1", vx); hair.setAttribute("x2", vx); hair.style.display = "";
+    const a = i * t.bin_size + 1, b = Math.min(t.length, (i + 1) * t.bin_size);
+    tip.innerHTML = `${esc(t.type)} ${fmt(a)}–${fmt(b)}<br>mean depth <b>${t.bins[i].toFixed(1)}</b>`;
+    tip.style.display = "block"; tip.style.left = (e.clientX + 12) + "px"; tip.style.top = (e.clientY + 12) + "px";
+  });
+  s.addEventListener("mouseleave", () => { hair.style.display = "none"; tip.style.display = "none"; });
+  return div;
+}
+
+function tracks(){
+  const box = el("tracks");
+  if (!R.coverage.length) { box.innerHTML = `<p class="muted">No type is detected, so no depth track is drawn.</p>`; return; }
+  R.coverage.forEach(t => box.appendChild(track(t)));
+}
+
+function settings(){
+  const s = R.settings;
+  const kv = [["sample", R.sample_id], ["viral index", s.index], ["viral FASTA", s.viral_fasta], ["min k-mer block", s.min_kmer_block],
+    ["min type ratio", s.min_type_ratio], ["min type molecules", s.min_type_molecules], ["min lineage molecules", s.min_lineage_molecules],
+    ["duplicate-flagged or QC-fail records skipped", fmt(R.skipped_flagged)]];
+  el("settings").innerHTML = kv.map(([k, v]) => `<dt>${k}</dt><dd class="mono">${esc(v)}</dd>`).join("");
+}
+
+header(); types(); tracks(); settings();
+</script>
+</body>
+</html>

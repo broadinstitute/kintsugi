@@ -312,17 +312,43 @@ pub(crate) struct TypingRules {
     pub min_lineage_molecules: u64,
 }
 
-/// Assign the molecules and write the typing TSV.
-pub(crate) fn write_typing(
+/// One type's row of the typing table.
+#[derive(Debug, Clone, serde::Serialize)]
+pub(crate) struct TypingRow {
+    #[serde(rename = "type")]
+    pub ty: String,
+    #[serde(skip)]
+    pub type_id: u16,
+    pub call: &'static str,
+    pub molecules: u64,
+    pub molecules_typed: u64,
+    pub per_million_fragments: f64,
+    pub type_kmers_seen: usize,
+    pub type_kmers: usize,
+    pub best_record: Option<String>,
+    pub best_record_kmers: Option<usize>,
+    pub best_record_seen: Option<usize>,
+    pub breadth: Option<f64>,
+    pub lineage: Option<String>,
+}
+
+/// The typing result: molecule totals and one row per type, in table order.
+#[derive(Debug, Clone, serde::Serialize)]
+pub(crate) struct Typing {
+    pub viral_molecules: u64,
+    pub unassigned: u64,
+    pub multi_typed: u64,
+    pub ambiguous: u64,
+    pub rows: Vec<TypingRow>,
+}
+
+/// Assign the molecules and build the typing table.
+pub(crate) fn tally(
     idx: &LoadedIndex,
     acc: &TypingAcc,
-    totals: &super::ReadTotals,
-    sample_id: &str,
+    fragments: u64,
     rules: &TypingRules,
-    out: &Path,
-) -> Result<()> {
-    let (records, fragments, skipped) = (totals.records, totals.fragments, totals.skipped);
-    let block = rules.block;
+) -> Typing {
     let nt = idx.types.len();
     let mut typed = vec![0u64; nt]; // molecules typed by t at all, before assignment
     let mut assigned = vec![0u64; nt];
@@ -348,11 +374,72 @@ pub(crate) fn write_typing(
             }
         }
     }
+    let mut order: Vec<usize> = (0..nt).collect();
+    order.sort_by(|&a, &b| {
+        assigned[b]
+            .cmp(&assigned[a])
+            .then(typed[b].cmp(&typed[a]))
+            .then(idx.types[a].cmp(&idx.types[b]))
+    });
+    let rows = order
+        .into_iter()
+        .map(|t| {
+            let per_m = if fragments > 0 {
+                assigned[t] as f64 * 1e6 / fragments as f64
+            } else {
+                0.0
+            };
+            let best = best_record(idx, t as u16, &seen[t]);
+            let lineage = match &best {
+                Some((r, ..)) if assigned[t] >= rules.min_lineage_molecules => Some(r.clone()),
+                _ => None,
+            };
+            TypingRow {
+                ty: idx.types[t].clone(),
+                type_id: t as u16,
+                call: call(assigned[t], rules.min_type_molecules),
+                molecules: assigned[t],
+                molecules_typed: typed[t],
+                per_million_fragments: per_m,
+                type_kmers_seen: seen[t].len(),
+                type_kmers: idx.unique_per_type[t],
+                best_record: best.as_ref().map(|b| b.0.clone()),
+                best_record_kmers: best.as_ref().map(|b| b.1),
+                best_record_seen: best.as_ref().map(|b| b.2),
+                breadth: best.as_ref().map(|b| b.3),
+                lineage,
+            }
+        })
+        .collect();
+    Typing {
+        viral_molecules: viral,
+        unassigned,
+        multi_typed: multi,
+        ambiguous,
+        rows,
+    }
+}
+
+/// Write the typing TSV.
+pub(crate) fn write_typing_table(
+    typing: &Typing,
+    totals: &super::ReadTotals,
+    sample_id: &str,
+    rules: &TypingRules,
+    out: &Path,
+) -> Result<()> {
+    let (records, fragments, skipped) = (totals.records, totals.fragments, totals.skipped);
+    let block = rules.block;
+    let (viral, unassigned, multi, ambiguous) = (
+        typing.viral_molecules,
+        typing.unassigned,
+        typing.multi_typed,
+        typing.ambiguous,
+    );
     info!(
         records,
         fragments, viral, unassigned, "viral molecules counted"
     );
-
     let mut w = crate::out_file::OutFile::create(out)?;
     writeln!(
         w,
@@ -375,40 +462,40 @@ pub(crate) fn write_typing(
         w,
         "sample_id\ttype\tcall\tmolecules\tmolecules_typed\tper_million_fragments\ttype_kmers_seen\ttype_kmers\tbest_record\tbest_record_kmers\tbest_record_seen\tbreadth\tlineage"
     )?;
-    let mut order: Vec<usize> = (0..nt).collect();
-    order.sort_by(|&a, &b| {
-        assigned[b]
-            .cmp(&assigned[a])
-            .then(typed[b].cmp(&typed[a]))
-            .then(idx.types[a].cmp(&idx.types[b]))
-    });
-    for t in order {
-        let per_m = if fragments > 0 {
-            assigned[t] as f64 * 1e6 / fragments as f64
-        } else {
-            0.0
-        };
-        let tot = idx.unique_per_type[t];
-        let (rec, rtot, rseen, br) = best_record(idx, t as u16, &seen[t])
-            .map(|(r, a, b, c)| (r, a.to_string(), b.to_string(), format!("{c:.4}")))
-            .unwrap_or(("NA".into(), "NA".into(), "NA".into(), "NA".into()));
-        let call = call(assigned[t], rules.min_type_molecules);
-        let lineage = if assigned[t] >= rules.min_lineage_molecules && rec != "NA" {
-            rec.as_str()
-        } else {
-            "NA"
-        };
+    let na = |o: Option<String>| o.unwrap_or_else(|| "NA".into());
+    for r in &typing.rows {
         writeln!(
             w,
-            "{sample_id}\t{}\t{call}\t{}\t{}\t{per_m:.3}\t{}\t{tot}\t{rec}\t{rtot}\t{rseen}\t{br}\t{lineage}",
-            idx.types[t],
-            assigned[t],
-            typed[t],
-            seen[t].len()
+            "{sample_id}\t{}\t{}\t{}\t{}\t{:.3}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            r.ty,
+            r.call,
+            r.molecules,
+            r.molecules_typed,
+            r.per_million_fragments,
+            r.type_kmers_seen,
+            r.type_kmers,
+            na(r.best_record.clone()),
+            na(r.best_record_kmers.map(|v| v.to_string())),
+            na(r.best_record_seen.map(|v| v.to_string())),
+            na(r.breadth.map(|v| format!("{v:.4}"))),
+            na(r.lineage.clone()),
         )?;
     }
     w.commit()?;
     Ok(())
+}
+
+/// Assign the molecules and write the typing TSV.
+pub(crate) fn write_typing(
+    idx: &LoadedIndex,
+    acc: &TypingAcc,
+    totals: &super::ReadTotals,
+    sample_id: &str,
+    rules: &TypingRules,
+    out: &Path,
+) -> Result<()> {
+    let typing = tally(idx, acc, totals.fragments, rules);
+    write_typing_table(&typing, totals, sample_id, rules, out)
 }
 
 /// Run `kintsugi experimental viral-count`.

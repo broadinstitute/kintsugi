@@ -60,6 +60,7 @@ fn revcomp(s: &[u8]) -> Vec<u8> {
 pub(crate) struct Positions {
     pub map: HashMap<u64, (u16, u32, u32, bool)>,
     pub records: Vec<String>, // position record name per type id
+    pub lengths: Vec<u32>,    // position record length per type id (0 = none)
 }
 
 pub(crate) fn positions(
@@ -75,10 +76,12 @@ pub(crate) fn positions(
         }
     }
     let mut names = vec![String::new(); idx.types.len()];
+    let mut lengths = vec![0u32; idx.types.len()];
     let mut seen: HashMap<u64, Option<(u16, u32, u32, bool)>> = HashMap::new();
     for (t, r) in &first {
         names[*t as usize] = r.name.clone();
         let len = r.seq.len();
+        lengths[*t as usize] = len as u32;
         let mut seq = r.seq.clone();
         if len >= idx.k {
             seq.extend_from_slice(&r.seq[..idx.k - 1]); // circular join, as the index
@@ -98,6 +101,7 @@ pub(crate) fn positions(
             .filter_map(|(k, v)| v.map(|v| (k, v)))
             .collect(),
         records: names,
+        lengths,
     }
 }
 

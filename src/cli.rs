@@ -238,6 +238,11 @@ pub struct ViralArgs {
     #[arg(long)]
     pub junctions_output: PathBuf,
 
+    /// Optional self-contained HTML report: the run, the typing table, and read depth along each
+    /// detected type's genome.
+    #[arg(long)]
+    pub html_report: Option<PathBuf>,
+
     /// Consecutive viral k-mers a read needs (typing and joins alike).
     #[arg(long, default_value_t = 5)]
     pub min_kmer_block: usize,
