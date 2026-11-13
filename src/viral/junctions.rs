@@ -61,6 +61,7 @@ pub(crate) struct Positions {
     pub map: HashMap<u64, (u16, u32, u32, bool)>,
     pub records: Vec<String>, // position record name per type id
     pub lengths: Vec<u32>,    // position record length per type id (0 = none)
+    pub seqs: Vec<Vec<u8>>,   // position record sequence per type id (upper case)
 }
 
 pub(crate) fn positions(
@@ -77,11 +78,13 @@ pub(crate) fn positions(
     }
     let mut names = vec![String::new(); idx.types.len()];
     let mut lengths = vec![0u32; idx.types.len()];
+    let mut seqs = vec![Vec::new(); idx.types.len()];
     let mut seen: HashMap<u64, Option<(u16, u32, u32, bool)>> = HashMap::new();
     for (t, r) in &first {
         names[*t as usize] = r.name.clone();
         let len = r.seq.len();
         lengths[*t as usize] = len as u32;
+        seqs[*t as usize] = r.seq.to_ascii_uppercase();
         let mut seq = r.seq.clone();
         if len >= idx.k {
             seq.extend_from_slice(&r.seq[..idx.k - 1]); // circular join, as the index
@@ -102,6 +105,7 @@ pub(crate) fn positions(
             .collect(),
         records: names,
         lengths,
+        seqs,
     }
 }
 
@@ -344,6 +348,8 @@ pub(crate) struct Cluster {
     molecules: BTreeSet<Vec<u8>>,
     reads: u64,
     partners: BTreeMap<Vec<u8>, BTreeSet<Vec<u8>>>,
+    /// Per partner prefix, its longest partner sequence (the evidence view's representative).
+    rep: BTreeMap<Vec<u8>, Vec<u8>>,
     longest: Vec<u8>,
     all: Vec<(Vec<u8>, bool)>,
 }
@@ -385,6 +391,10 @@ impl JunctionAcc {
                     .entry(pre.to_vec())
                     .or_default()
                     .insert(qname.to_vec());
+                let r = c.rep.entry(pre.to_vec()).or_default();
+                if j.partner.len() > r.len() {
+                    *r = j.partner.clone();
+                }
             }
             if j.partner.len() > c.longest.len() {
                 c.longest = j.partner.clone();
@@ -410,28 +420,68 @@ pub(crate) fn load_positions(
     Ok(pos)
 }
 
-/// Place, classify and write the junctions TSV.
+/// One partner sequence of a join and the molecules that carry it.
+#[derive(Debug, Clone, serde::Serialize)]
+pub(crate) struct PartnerSeq {
+    /// On the viral forward strand.
+    pub seq: String,
+    pub molecules: usize,
+}
+
+/// One row of the junctions table.
+#[derive(Debug, Clone, serde::Serialize)]
+pub(crate) struct JunctionRow {
+    #[serde(rename = "type")]
+    pub ty: String,
+    pub position_record: String,
+    pub viral_wall: u32,
+    /// `+`: the other DNA is after the wall; `-`: before it.
+    pub partner_side: &'static str,
+    pub molecules: usize,
+    pub reads: u64,
+    pub distinct_partners: usize,
+    pub top_partner_molecules: usize,
+    pub partner_class: &'static str,
+    pub human_chrom: Option<String>,
+    pub human_pos: Option<u32>,
+    pub human_direction: Option<&'static str>,
+    pub placed_kmers_agree: Option<usize>,
+    pub placed_kmers: Option<usize>,
+    pub partner_human_kmer_share: Option<f64>,
+    pub partner_seq: String,
+    /// Evidence view (filled for the report's top rows only): viral reference bases next to the
+    /// wall on the viral side (on the forward strand, ending or starting at the wall), and the
+    /// distinct partners, most molecules first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub viral_flank: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub partners: Vec<PartnerSeq>,
+}
+
+/// Bases of viral reference shown beside the wall, and partners shown per join, in the evidence
+/// view.
+pub(crate) const FLANK: usize = 40;
+pub(crate) const MAX_PARTNERS: usize = 12;
+
+/// Place, classify and build the junctions table, most molecules first. Evidence is filled for
+/// the first `evidence_rows` rows.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn write_junctions(
+pub(crate) fn junction_rows(
     idx: &LoadedIndex,
     pos: &Positions,
     acc: &JunctionAcc,
     records_n: u64,
-    sample_id: &str,
-    s: &JunctionSettings,
     reference_positions: Option<&std::path::Path>,
     reference_kmers: Option<&std::path::Path>,
-    out: &std::path::Path,
-) -> Result<()> {
+    evidence_rows: usize,
+) -> Result<Vec<JunctionRow>> {
     let clusters = &acc.clusters;
-    let joined_reads = acc.joined_reads;
     info!(
         records = records_n,
-        joined_reads,
+        joined_reads = acc.joined_reads,
         clusters = clusters.len(),
         "viral joins found"
     );
-
     // Placement: one batched lookup over every cluster's partner k-mers.
     let rp = reference_positions
         .map(|p| crate::reference_positions::ReferencePositions::open(p, idx.k as u8))
@@ -449,8 +499,15 @@ pub(crate) fn write_junctions(
         }
         None => HashMap::new(),
     };
-    let mut placements: BTreeMap<Key, (String, String)> = BTreeMap::new();
-    for (key, c) in clusters {
+    let mut keyed: Vec<(&Key, &Cluster)> = clusters.iter().collect();
+    keyed.sort_by(|a, b| {
+        b.1.molecules
+            .len()
+            .cmp(&a.1.molecules.len())
+            .then(a.0.cmp(b.0))
+    });
+    let mut rows = Vec::with_capacity(keyed.len());
+    for (i, ((t, wall, after), c)) in keyed.into_iter().enumerate() {
         let human_share = rk.as_ref().map(|rk| {
             let ks = partner_kmers(&c.all, idx.k);
             let n = ks.iter().filter(|km| rk.contains(**km)).count();
@@ -458,41 +515,85 @@ pub(crate) fn write_junctions(
         });
         let pl = rp.as_ref().and_then(|_| place(&c.all, idx.k, &hits));
         let class = classify(pl.is_some(), human_share, rp.is_some());
-        let site = match (&pl, &rp) {
-            (Some(p), Some(rp)) => format!(
-                "{}\t{}\t{}\t{}\t{}",
-                rp.contig_name(p.chrom_id).unwrap_or("?"),
-                p.pos,
-                if p.downstream { "+" } else { "-" },
-                p.agree,
-                p.placed
+        let (chrom, hpos, dir, agree, placed) = match (&pl, &rp) {
+            (Some(p), Some(rp)) => (
+                Some(rp.contig_name(p.chrom_id).unwrap_or("?").to_string()),
+                Some(p.pos),
+                Some(if p.downstream { "+" } else { "-" }),
+                Some(p.agree),
+                Some(p.placed),
             ),
-            _ => "NA\tNA\tNA\tNA\tNA".to_string(),
+            _ => (None, None, None, None, None),
         };
-        let hs = human_share
-            .map(|(h, n)| {
-                if n > 0 {
-                    format!("{:.3}", h as f64 / n as f64)
-                } else {
-                    "NA".into()
-                }
-            })
-            .unwrap_or_else(|| "NA".into());
-        placements.insert(*key, (class.to_string(), format!("{site}\t{hs}")));
+        let share = human_share.and_then(|(h, n)| (n > 0).then(|| h as f64 / n as f64));
+        let (viral_flank, partners) = if i < evidence_rows {
+            let rec = &pos.seqs[*t as usize];
+            let w = *wall as usize; // 1-based last viral base
+            let flank = if rec.is_empty() {
+                String::new()
+            } else if *after {
+                let lo = w.saturating_sub(FLANK);
+                String::from_utf8_lossy(&rec[lo..w.min(rec.len())]).into_owned()
+            } else {
+                let lo = w.saturating_sub(1);
+                String::from_utf8_lossy(&rec[lo.min(rec.len())..(lo + FLANK).min(rec.len())])
+                    .into_owned()
+            };
+            let mut ps: Vec<PartnerSeq> = c
+                .partners
+                .iter()
+                .map(|(pre, mols)| PartnerSeq {
+                    seq: String::from_utf8_lossy(
+                        c.rep.get(pre).map(|v| v.as_slice()).unwrap_or(pre),
+                    )
+                    .into_owned(),
+                    molecules: mols.len(),
+                })
+                .collect();
+            ps.sort_by(|a, b| b.molecules.cmp(&a.molecules).then(a.seq.cmp(&b.seq)));
+            ps.truncate(MAX_PARTNERS);
+            (Some(flank), ps)
+        } else {
+            (None, Vec::new())
+        };
+        rows.push(JunctionRow {
+            ty: idx.types[*t as usize].clone(),
+            position_record: pos.records[*t as usize].clone(),
+            viral_wall: *wall,
+            partner_side: if *after { "+" } else { "-" },
+            molecules: c.molecules.len(),
+            reads: c.reads,
+            distinct_partners: c.partners.len(),
+            top_partner_molecules: c.partners.values().map(|s| s.len()).max().unwrap_or(0),
+            partner_class: class,
+            human_chrom: chrom,
+            human_pos: hpos,
+            human_direction: dir,
+            placed_kmers_agree: agree,
+            placed_kmers: placed,
+            partner_human_kmer_share: share,
+            partner_seq: String::from_utf8_lossy(&c.longest).into_owned(),
+            viral_flank,
+            partners,
+        });
     }
+    Ok(rows)
+}
 
-    let mut rows: Vec<(&Key, &Cluster)> = clusters.iter().collect();
-    rows.sort_by(|a, b| {
-        b.1.molecules
-            .len()
-            .cmp(&a.1.molecules.len())
-            .then(a.0.cmp(b.0))
-    });
+/// Write the junctions TSV.
+pub(crate) fn write_junctions_table(
+    rows: &[JunctionRow],
+    records_n: u64,
+    joined_reads: u64,
+    sample_id: &str,
+    s: &JunctionSettings,
+    out: &std::path::Path,
+) -> Result<()> {
     let mut w = crate::out_file::OutFile::create(out)?;
     writeln!(
         w,
-        "# kintsugi experimental viral-junctions v{}: {RESEARCH_NOTICE} Candidates only: the partner \
-         is not yet placed in the human genome.",
+        "# kintsugi experimental viral-junctions v{}: {RESEARCH_NOTICE} Candidates only: no join is \
+         called.",
         env!("CARGO_PKG_VERSION")
     )?;
     writeln!(
@@ -507,23 +608,62 @@ pub(crate) fn write_junctions(
          distinct_partners\ttop_partner_molecules\tpartner_class\thuman_chrom\thuman_pos\t\
          human_direction\tplaced_kmers_agree\tplaced_kmers\tpartner_human_kmer_share\tpartner_seq"
     )?;
-    for ((t, wall, after), c) in rows {
-        let top = c.partners.values().map(|s| s.len()).max().unwrap_or(0);
-        let (class, site) = &placements[&(*t, *wall, *after)];
+    let na = |o: Option<String>| o.unwrap_or_else(|| "NA".into());
+    for r in rows {
         writeln!(
             w,
-            "{sample_id}\t{}\t{}\t{wall}\t{}\t{}\t{}\t{}\t{top}\t{class}\t{site}\t{}",
-            idx.types[*t as usize],
-            pos.records[*t as usize],
-            if *after { "+" } else { "-" },
-            c.molecules.len(),
-            c.reads,
-            c.partners.len(),
-            String::from_utf8_lossy(&c.longest)
+            "{sample_id}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            r.ty,
+            r.position_record,
+            r.viral_wall,
+            r.partner_side,
+            r.molecules,
+            r.reads,
+            r.distinct_partners,
+            r.top_partner_molecules,
+            r.partner_class,
+            na(r.human_chrom.clone()),
+            na(r.human_pos.map(|v| v.to_string())),
+            na(r.human_direction.map(|v| v.to_string())),
+            na(r.placed_kmers_agree.map(|v| v.to_string())),
+            na(r.placed_kmers.map(|v| v.to_string())),
+            na(r.partner_human_kmer_share.map(|v| format!("{v:.3}"))),
+            r.partner_seq,
         )?;
     }
     w.commit()?;
     Ok(())
+}
+
+/// Place, classify and write the junctions TSV.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn write_junctions(
+    idx: &LoadedIndex,
+    pos: &Positions,
+    acc: &JunctionAcc,
+    records_n: u64,
+    sample_id: &str,
+    s: &JunctionSettings,
+    reference_positions: Option<&std::path::Path>,
+    reference_kmers: Option<&std::path::Path>,
+    out: &std::path::Path,
+) -> Result<()> {
+    let rows = junction_rows(
+        idx,
+        pos,
+        acc,
+        records_n,
+        reference_positions,
+        reference_kmers,
+        0,
+    )?;
+    write_junctions_table(&rows, records_n, acc.joined_reads, sample_id, s, out)
+}
+
+impl JunctionAcc {
+    pub(crate) fn joined_reads(&self) -> u64 {
+        self.joined_reads
+    }
 }
 
 /// Run `kintsugi experimental viral-junctions`.
@@ -711,6 +851,52 @@ mod tests {
         assert_eq!(classify(true, None, true), "placed");
         assert_eq!(classify(false, None, true), "unplaced");
         assert_eq!(classify(false, None, false), "NA");
+    }
+
+    #[test]
+    fn the_evidence_view_shows_the_viral_flank_on_the_right_side_of_the_wall() {
+        let (idx, pos, v, h) = setup();
+        let s = JunctionSettings {
+            block: 5,
+            min_foreign: 30,
+            partner_prefix: 20,
+        };
+        let mut acc = JunctionAcc::default();
+        // two molecules joined after base 100, one before base 41
+        acc.observe(&idx, &pos, &s, b"m1", &cat(&v[40..100], &h[..40]));
+        acc.observe(&idx, &pos, &s, b"m2", &revcomp(&cat(&v[50..100], &h[..40])));
+        acc.observe(&idx, &pos, &s, b"m3", &cat(&h[..40], &v[40..100]));
+        let rows = junction_rows(&idx, &pos, &acc, 3, None, None, 2).unwrap();
+        assert_eq!(rows.len(), 2);
+        let up = std::str::from_utf8;
+        // most molecules first: the + join at 100, flank = the 40 viral bases ending at the wall
+        assert_eq!(
+            (rows[0].viral_wall, rows[0].partner_side, rows[0].molecules),
+            (100, "+", 2)
+        );
+        assert_eq!(
+            rows[0].viral_flank.as_deref(),
+            Some(up(&v[60..100]).unwrap())
+        );
+        assert_eq!(
+            rows[0].partners.len(),
+            1,
+            "both molecules carry one partner"
+        );
+        assert_eq!(rows[0].partners[0].seq, up(&h[..40]).unwrap());
+        assert_eq!(rows[0].partners[0].molecules, 2);
+        // the - join at 41: flank = the 40 viral bases starting at the wall
+        assert_eq!((rows[1].viral_wall, rows[1].partner_side), (41, "-"));
+        assert_eq!(
+            rows[1].viral_flank.as_deref(),
+            Some(up(&v[40..80]).unwrap())
+        );
+        assert_eq!(rows[1].partners[0].seq, up(&h[..40]).unwrap());
+        // without evidence rows the view is empty
+        let bare = junction_rows(&idx, &pos, &acc, 3, None, None, 0).unwrap();
+        assert!(bare
+            .iter()
+            .all(|r| r.viral_flank.is_none() && r.partners.is_empty()));
     }
 
     #[test]

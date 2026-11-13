@@ -282,6 +282,28 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
         &rules,
         &args.typing_output,
     )?;
+    let evidence = if args.html_report.is_some() {
+        report::EVIDENCE_ROWS
+    } else {
+        0
+    };
+    let jrows = junctions::junction_rows(
+        &idx,
+        &pos,
+        &joins,
+        totals.records,
+        args.reference_positions.as_deref(),
+        args.reference_kmers.as_deref(),
+        evidence,
+    )?;
+    junctions::write_junctions_table(
+        &jrows,
+        totals.records,
+        joins.joined_reads(),
+        &args.sample_id,
+        &js,
+        &args.junctions_output,
+    )?;
     if let (Some(path), Some(cov)) = (&args.html_report, &cov) {
         let tracks = report::tracks(&table, cov, &pos);
         report::write_report(
@@ -291,21 +313,16 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
             &table,
             &rules,
             tracks,
+            report::Joins {
+                joined_reads: joins.joined_reads(),
+                rows: &jrows,
+                placement: args.reference_positions.is_some(),
+            },
             &args.index,
             &args.viral_fasta,
         )?;
     }
-    junctions::write_junctions(
-        &idx,
-        &pos,
-        &joins,
-        totals.records,
-        &args.sample_id,
-        &js,
-        args.reference_positions.as_deref(),
-        args.reference_kmers.as_deref(),
-        &args.junctions_output,
-    )
+    Ok(())
 }
 
 /// Run `kintsugi experimental viral-index`.

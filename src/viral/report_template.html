@@ -42,6 +42,12 @@
   .tip{position:fixed;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:12px;display:none}
   button.link{background:none;border:none;color:var(--accent);cursor:pointer;padding:0;font:inherit}
   dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0} dt{color:var(--muted)} dd{margin:0;word-break:break-all}
+  .ev{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:10px 0}
+  .ev pre{font-family:var(--mono);font-size:12px;line-height:1.35;margin:6px 0 0;overflow-x:auto}
+  .ev .vf{color:var(--muted)} .ev .wall{color:var(--fg);font-weight:700}
+  .bA{color:#1a8f3c} .bC{color:#2a6fd6} .bG{color:#b07700} .bT{color:#c8322b} .bN{color:var(--muted)}
+  @media (prefers-color-scheme: dark){ .bA{color:#3fb950} .bC{color:#58a6ff} .bG{color:#d29922} .bT{color:#f85149} }
+  .tag{font-size:12px;color:var(--muted)}
 </style>
 </head>
 <body>
@@ -60,6 +66,15 @@ of the type's own k-mers before assignment. <b>breadth</b>: share of the best-ma
 base). Zero depth can mean the sample lacks that stretch, or that its lineage differs there, or that the stretch's k-mers
 are shared with the human genome and are not in the index: a gap is a prompt to look, not a finding.</p>
 <div id="tracks"></div>
+<h2>Candidate joins</h2>
+<p class="muted" id="joinsintro"></p>
+<div class="tablewrap"><table id="joins"></table></div>
+<div id="morejoins"></div>
+<h3 style="font-size:14px;margin:20px 0 4px">Reads at the wall</h3>
+<p class="muted">For the joins with the most molecules: the viral reference beside the wall (grey), the wall (<b>|</b>), and each
+distinct partner sequence as the reads have it, on the viral forward strand, with the molecules that carry it. One partner on
+many molecules looks like a single junction; many different partners on one wall look like library chimeras.</p>
+<div id="evidence"></div>
 <h2>Run</h2>
 <dl id="settings"></dl>
 <div class="tip" id="tip"></div>
@@ -144,7 +159,46 @@ function settings(){
   el("settings").innerHTML = kv.map(([k, v]) => `<dt>${k}</dt><dd class="mono">${esc(v)}</dd>`).join("");
 }
 
-header(); types(); tracks(); settings();
+function joins(){
+  const J = R.junctions;
+  el("joinsintro").innerHTML = `${fmt(R.junctions_total)} candidate joins from ${fmt(R.joined_reads)} reads with a join; no join is called. ` +
+    `<b>class</b>: <i>placed</i> (mostly human, placed by its genome-unique k-mers), <i>human_unplaced</i> (human, nothing unique: repeats), ` +
+    `<i>not_human</i> (mostly absent from the human genome: vector, contaminant, or viral sequence missing from the index), <i>too_short</i>. ` +
+    `A human site in grey is not a placement: it is where the few genome-unique k-mers of a partner that is mostly not human landed.` +
+    (R.placement ? "" : " Placement was not run (no --reference-positions).") +
+    (R.junctions_total > J.length ? ` The page carries the first ${fmt(J.length)}; the TSV has all.` : "");
+  const head = "<tr><th>type</th><th>viral wall</th><th>side</th><th>molecules</th><th>reads</th><th>partners</th><th>class</th><th>human site</th><th>k-mers agreeing</th><th>human share</th></tr>";
+  const row = r => `<tr><td>${esc(r.type)}</td><td class="n">${fmt(r.viral_wall)}</td><td>${r.partner_side}</td><td class="n">${fmt(r.molecules)}</td>` +
+    `<td class="n">${fmt(r.reads)}</td><td class="n">${fmt(r.distinct_partners)}</td><td>${r.partner_class.replace("_"," ")}</td>` +
+    `<td class="mono${r.partner_class === "placed" ? "" : " muted"}" title="${r.partner_class === "placed" ? "" : "Not a placement: where the partner's few genome-unique k-mers landed"}">${r.human_chrom ? esc(r.human_chrom) + ":" + fmt(r.human_pos) + " " + r.human_direction : "—"}</td>` +
+    `<td class="n">${r.placed_kmers == null ? "—" : fmt(r.placed_kmers_agree) + " / " + fmt(r.placed_kmers)}</td>` +
+    `<td class="n">${r.partner_human_kmer_share == null ? "—" : (100*r.partner_human_kmer_share).toFixed(0) + "%"}</td></tr>`;
+  const render = list => { el("joins").innerHTML = head + (list.length ? list.map(row).join("") : `<tr><td colspan="10" class="muted">No candidate join.</td></tr>`); };
+  render(J.slice(0, 25));
+  if (J.length > 25) {
+    el("morejoins").innerHTML = `<button class="link" id="mj">Show all ${fmt(J.length)} rows</button>`;
+    el("mj").onclick = () => { render(J); el("morejoins").innerHTML = ""; };
+  }
+  const bases = s => esc(s).replace(/[ACGTN]/g, b => `<span class="b${b}">${b}</span>`);
+  const SHOW = 60;
+  const ev = J.filter(r => r.viral_flank != null);
+  el("evidence").innerHTML = ev.length ? ev.map(r => {
+    const flank = r.viral_flank, F = flank.length, after = r.partner_side === "+";
+    const site = r.human_chrom && r.partner_class === "placed" ? ` → ${esc(r.human_chrom)}:${fmt(r.human_pos)} ${r.human_direction}` : "";
+    let lines;
+    if (after) {
+      const ruler = `<span class="vf">${esc(flank)}</span><span class="wall">|</span>  <span class="tag">viral ${fmt(r.viral_wall - F + 1)}–${fmt(r.viral_wall)}</span>`;
+      lines = [ruler].concat(r.partners.map(p => " ".repeat(F) + `<span class="wall">|</span>` + bases(p.seq.slice(0, SHOW)) + `  <span class="tag">${fmt(p.molecules)} mol</span>`));
+    } else {
+      const ruler = " ".repeat(SHOW) + `<span class="wall">|</span><span class="vf">${esc(flank)}</span>  <span class="tag">viral ${fmt(r.viral_wall)}–${fmt(r.viral_wall + F - 1)}</span>`;
+      lines = [ruler].concat(r.partners.map(p => { const q = p.seq.slice(-SHOW); return " ".repeat(SHOW - q.length) + bases(q) + `<span class="wall">|</span>` + " ".repeat(F) + `  <span class="tag">${fmt(p.molecules)} mol</span>`; }));
+    }
+    const more = r.distinct_partners > r.partners.length ? ` · showing ${r.partners.length} of ${fmt(r.distinct_partners)} partners` : "";
+    return `<div class="ev"><b>${esc(r.type)} ${fmt(r.viral_wall)}${r.partner_side}</b> <span class="muted">${fmt(r.molecules)} molecules · ${r.partner_class.replace("_"," ")}${site}${more}</span><pre>${lines.join("\n")}</pre></div>`;
+  }).join("") : `<p class="muted">No candidate join.</p>`;
+}
+
+header(); types(); tracks(); joins(); settings();
 </script>
 </body>
 </html>

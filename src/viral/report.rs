@@ -2,9 +2,10 @@
 //! validated.
 //!
 //! A self-contained page, like the fusion and genotype reports: the report data travels as JSON
-//! inside the page, and the page's own script draws it (no server, no external files). This first
-//! version shows the run and its settings, the typing table, and read depth along each detected
-//! type's genome.
+//! inside the page, and the page's own script draws it (no server, no external files). It shows
+//! the run and its settings, the typing table, read depth along each detected type's genome, and
+//! the candidate joins: a table of every join (up to TABLE_ROWS), and for the top EVIDENCE_ROWS
+//! the viral reference beside the wall with each distinct partner sequence aligned at it.
 //!
 //! **Depth**: for every calling read, the bases of a type's position record (its first record in
 //! --viral-fasta, normally its reference genome) that the read's mapped viral k-mers cover, each
@@ -18,8 +19,21 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 
 use super::count::{LoadedIndex, Typing, TypingRules};
-use super::junctions::Positions;
+use super::junctions::{JunctionRow, Positions};
 use super::{ReadTotals, RESEARCH_NOTICE};
+
+/// Joins whose evidence (reads at the wall) the page shows, and rows the page's table carries
+/// (the TSV has all of them).
+pub(crate) const EVIDENCE_ROWS: usize = 20;
+pub(crate) const TABLE_ROWS: usize = 500;
+
+/// The joins section's input.
+pub(crate) struct Joins<'a> {
+    pub joined_reads: u64,
+    pub rows: &'a [JunctionRow],
+    /// Placement was attempted (--reference-positions given).
+    pub placement: bool,
+}
 
 /// Depth per type along its position record, accumulated read by read as a difference array.
 pub(crate) struct CoverageAcc {
@@ -141,6 +155,10 @@ struct Report<'a> {
     settings: Settings,
     typing: &'a Typing,
     coverage: Vec<CoverageTrack>,
+    joined_reads: u64,
+    junctions_total: usize,
+    placement: bool,
+    junctions: &'a [JunctionRow],
 }
 
 /// The coverage tracks shown: every type called `detected`, in table order.
@@ -175,6 +193,7 @@ pub(crate) fn write_report(
     typing: &Typing,
     rules: &TypingRules,
     coverage: Vec<CoverageTrack>,
+    joins: Joins,
     index: &Path,
     viral_fasta: &Path,
 ) -> Result<()> {
@@ -195,6 +214,10 @@ pub(crate) fn write_report(
         },
         typing,
         coverage,
+        joined_reads: joins.joined_reads,
+        junctions_total: joins.rows.len(),
+        placement: joins.placement,
+        junctions: &joins.rows[..joins.rows.len().min(TABLE_ROWS)],
     };
     const TEMPLATE: &str = include_str!("report_template.html");
     let json = serde_json::to_string(&rep).context("failed to serialise viral report")?;
@@ -218,6 +241,7 @@ mod tests {
                 .collect(),
             records: vec!["V1_Ref".into()],
             lengths: vec![len],
+            seqs: vec![Vec::new()],
         }
     }
 
@@ -281,6 +305,11 @@ mod tests {
             &typing,
             &rules,
             Vec::new(),
+            Joins {
+                joined_reads: 0,
+                rows: &[],
+                placement: false,
+            },
             Path::new("i.tsv"),
             Path::new("v.fa"),
         )
