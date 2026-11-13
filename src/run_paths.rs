@@ -22,7 +22,7 @@ use anyhow::{bail, Result};
 use crate::cli::{
     BuildFusionIndexArgs, BuildReferenceKmersArgs, BuildReferencePositionsArgs, DiagnoseFusionArgs,
     ExtractGeneArgs, FilterPrimaryContigsArgs, FusionsArgs, GenotypeArgs, SharedKmersArgs, SvArgs,
-    ViralCountArgs, ViralIndexArgs,
+    ViralCountArgs, ViralIndexArgs, ViralJunctionsArgs,
 };
 
 /// A run's files: what it reads and what it writes, each labelled by the flag that names it.
@@ -216,6 +216,16 @@ pub(crate) fn viral_count(a: &ViralCountArgs) -> RunPaths {
     RunPaths::new()
         .bam("--bam", &a.bam)
         .input("--index", &a.index)
+        .fasta_opt("--reference", a.reference.as_ref())
+        .output("--output", &a.output)
+}
+
+pub(crate) fn viral_junctions(a: &ViralJunctionsArgs) -> RunPaths {
+    RunPaths::new()
+        .bam("--bam", &a.bam)
+        .input("--index", &a.index)
+        .input("--viral-fasta", &a.viral_fasta)
+        .input_opt("--type-map", a.type_map.as_ref())
         .fasta_opt("--reference", a.reference.as_ref())
         .output("--output", &a.output)
 }

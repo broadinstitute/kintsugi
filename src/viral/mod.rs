@@ -24,6 +24,7 @@
 //! (`tests/sv_isolation.rs` holds the same rule for `src/viral/`).
 
 pub mod count;
+pub mod junctions;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Write};

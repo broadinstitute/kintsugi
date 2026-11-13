@@ -196,6 +196,55 @@ pub enum ExperimentalCommand {
     /// --min-kmer-block index k-mers, and typed T when a read carries such a run of k-mers T
     /// alone carries. Only SEQ is read.
     ViralCount(ViralCountArgs),
+    /// Research use only. Not validated. Candidate joins between viral sequence and other DNA in
+    /// a sample's reads, clustered by viral wall position, with molecules and the number of
+    /// distinct partner sequences per wall. The partner is not yet placed in the human genome.
+    ViralJunctions(ViralJunctionsArgs),
+}
+
+/// `kintsugi experimental viral-junctions`.
+#[derive(Parser, Debug)]
+pub struct ViralJunctionsArgs {
+    /// Input BAM/CRAM (consensus: one read name per molecule). Only SEQ is read.
+    #[arg(long)]
+    pub bam: PathBuf,
+
+    /// Viral index TSV from `viral-index`.
+    #[arg(long)]
+    pub index: PathBuf,
+
+    /// The viral FASTA the index was built from: each type's first record gives the viral
+    /// coordinates.
+    #[arg(long)]
+    pub viral_fasta: PathBuf,
+
+    /// The --type-map the index was built with, if any.
+    #[arg(long)]
+    pub type_map: Option<PathBuf>,
+
+    /// Sample identifier written to every output row.
+    #[arg(long)]
+    pub sample_id: String,
+
+    /// Output TSV: one row per (type, viral wall, partner side) cluster.
+    #[arg(long)]
+    pub output: PathBuf,
+
+    /// Consecutive viral k-mers a read's viral segment needs.
+    #[arg(long, default_value_t = 5)]
+    pub min_kmer_block: usize,
+
+    /// Bases of other DNA, with no viral k-mer, a side needs to count as a join.
+    #[arg(long, default_value_t = 30)]
+    pub min_foreign: usize,
+
+    /// Partner bases next to the wall compared when counting distinct partners.
+    #[arg(long, default_value_t = 20)]
+    pub partner_prefix: usize,
+
+    /// Reference FASTA; required for CRAM input only.
+    #[arg(long)]
+    pub reference: Option<PathBuf>,
 }
 
 /// `kintsugi experimental viral-count`.

@@ -82,6 +82,11 @@ fn main() -> Result<()> {
             run_paths::viral_count(&args).refuse_overlaps()?;
             viral::count::run_viral_count(&args)?;
         }
+        Command::Experimental(ExperimentalCommand::ViralJunctions(args)) => {
+            info!(bam = %args.bam.display(), output = %args.output.display(), "experimental viral-junctions");
+            run_paths::viral_junctions(&args).refuse_overlaps()?;
+            viral::junctions::run_viral_junctions(&args)?;
+        }
 
         Command::Fusions(args) => {
             info!(
