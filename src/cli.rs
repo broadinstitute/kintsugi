@@ -183,6 +183,50 @@ pub enum ExperimentalCommand {
     /// counted in the scan counters and read on its majority strand only). Columns:
     /// docs/OUTPUTS.md, "Experimental SV events TSV".
     Sv(SvArgs),
+    /// Research use only. Not validated. A type-labelled k-mer index of viral genomes (HPV
+    /// first): every canonical k-mer of the --viral-fasta records that the reference k-mer filter
+    /// reports absent from the human reference, with every type that carries it.
+    ///
+    /// Not part of the fusion caller. A k-mer shared between types is kept and lists them all; a
+    /// k-mer one type alone carries types the virus. Records of one type (a reference genome and
+    /// its sub-lineages) pool under the type. Genomes are circular unless --linear.
+    ViralIndex(ViralIndexArgs),
+}
+
+/// `kintsugi experimental viral-index`.
+#[derive(Parser, Debug)]
+pub struct ViralIndexArgs {
+    /// Viral genomes, one FASTA record per genome or sub-lineage (plain or gzip).
+    #[arg(long)]
+    pub viral_fasta: PathBuf,
+
+    /// Reference k-mer filter of the HUMAN reference (`build-reference-kmers`), built at
+    /// --kmer-size. A filter built from a reference that contains the virus would drop it all.
+    #[arg(long)]
+    pub reference_kmers: PathBuf,
+
+    /// Output index TSV: one row per kept k-mer (`kmer`, `types`, `n_types`, `records`), after
+    /// two `#` lines naming the build and its inputs' SHA-256.
+    #[arg(long)]
+    pub output: PathBuf,
+
+    /// Optional per-type summary TSV: records, distinct k-mers, how many are in the human
+    /// reference, how many are kept, and how many of those the type alone carries.
+    #[arg(long)]
+    pub summary_output: Option<PathBuf>,
+
+    /// Optional TSV `record<TAB>type`. Without it a record's type is its name up to the first
+    /// `_` (`HPV16_Ref` and `HPV16_A1` are both `HPV16`).
+    #[arg(long)]
+    pub type_map: Option<PathBuf>,
+
+    /// Treat genomes as linear: do not index the k-mers across the start/end join.
+    #[arg(long)]
+    pub linear: bool,
+
+    /// K-mer length (odd, 1 to 31); must match the reference k-mer filter.
+    #[arg(long, default_value_t = 23)]
+    pub kmer_size: usize,
 }
 
 /// `kintsugi experimental sv`.

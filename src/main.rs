@@ -42,6 +42,7 @@ mod sample_identity;
 mod scan_read;
 mod shared_kmers;
 mod sv;
+mod viral;
 #[cfg(test)]
 mod wdl_drift;
 
@@ -70,6 +71,11 @@ fn main() -> Result<()> {
             info!(bam = %args.bam.display(), output = %args.output.display(), "experimental sv");
             run_paths::sv(&args).refuse_overlaps()?;
             sv::run_sv(&args)?;
+        }
+        Command::Experimental(ExperimentalCommand::ViralIndex(args)) => {
+            info!(output = %args.output.display(), "experimental viral-index");
+            run_paths::viral_index(&args).refuse_overlaps()?;
+            viral::run_viral_index(&args)?;
         }
 
         Command::Fusions(args) => {
