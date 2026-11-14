@@ -360,6 +360,9 @@ pub(crate) struct Cluster {
     /// Up to PILE_CAP reads (turned to the viral forward strand) with the join's index in each and
     /// the read name, for the contig view.
     pile: Vec<(Vec<u8>, usize, Vec<u8>)>,
+    /// The other read of each pile read's pair, as sequenced (adapter trimmed), when the BAM
+    /// holds the pair's two records next to each other (name-grouped, as unaligned BAMs are).
+    mates: Vec<Option<Vec<u8>>>,
     longest: Vec<u8>,
     all: Vec<(Vec<u8>, bool)>,
 }
@@ -377,6 +380,12 @@ pub(crate) struct JunctionAcc {
     clusters: BTreeMap<Key, Cluster>,
     joined_reads: u64,
     adapter_trimmed: u64,
+    /// The previous record (name, adapter-trimmed bases), for its mate.
+    prev_q: Vec<u8>,
+    prev_seq: Vec<u8>,
+    /// Pile reads whose mate is the next record if that record has `pending_q` as its name.
+    pending: Vec<(Key, usize)>,
+    pending_q: Vec<u8>,
 }
 
 /// The start of the Illumina adapter (TruSeq and Nextera share `AGATCGGAAGAG`): a read whose
@@ -418,6 +427,18 @@ impl JunctionAcc {
             }
             None => seq,
         };
+        // the mate of pile reads seen just before this record
+        if !self.pending.is_empty() {
+            if self.pending_q == qname {
+                for (k, i) in self.pending.drain(..) {
+                    if let Some(c) = self.clusters.get_mut(&k) {
+                        c.mates[i] = Some(seq.to_vec());
+                    }
+                }
+            } else {
+                self.pending.clear();
+            }
+        }
         let joins = read_joins(idx, pos, seq, s.block, s.min_foreign);
         if !joins.is_empty() {
             self.joined_reads += 1;
@@ -437,9 +458,22 @@ impl JunctionAcc {
             }
             if c.pile.len() < PILE_CAP {
                 c.pile.push((j.read, j.junction_at, qname.to_vec()));
+                if self.prev_q == qname {
+                    c.mates.push(Some(self.prev_seq.clone()));
+                } else {
+                    c.mates.push(None);
+                    self.pending
+                        .push(((j.ty, j.wall, j.after), c.pile.len() - 1));
+                    self.pending_q.clear();
+                    self.pending_q.extend_from_slice(qname);
+                }
             }
             c.all.push((j.partner, j.after));
         }
+        self.prev_q.clear();
+        self.prev_q.extend_from_slice(qname);
+        self.prev_seq.clear();
+        self.prev_seq.extend_from_slice(seq);
     }
 }
 
@@ -464,12 +498,26 @@ pub(crate) const PILE_CAP: usize = 400;
 /// Reads drawn under a contig (one per molecule, most central first).
 pub(crate) const SHOW_READS: usize = 40;
 
-/// One read under a contig: where it starts in the contig (may be negative: it starts before
-/// the contig) and its bases.
+/// One read of a fragment drawn under a contig: where it starts in the contig (may be negative:
+/// it starts before the contig) and its bases, on the contig's strand.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub(crate) struct PileRead {
-    pub offset: i64,
+pub(crate) struct PileMate {
+    pub start: i64,
     pub seq: String,
+    /// This read crosses the join (it is the read the join was found in).
+    pub junction: bool,
+}
+
+/// One fragment (read pair) under a contig: the junction read and, when found and placed, its
+/// mate.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub(crate) struct PileFrag {
+    pub name: String,
+    pub mates: Vec<PileMate>,
+    /// `found`: the mate is drawn; `off_contig`: the mate was found but shares too little
+    /// sequence with the contig to place (the insert is longer than the contig reaches);
+    /// `missing`: the BAM did not hold it next to this read (or the read is unpaired).
+    pub mate: &'static str,
 }
 
 /// The junction contig: the majority base at each position across a join's reads, lined up at
@@ -490,24 +538,75 @@ pub(crate) struct Contig {
     /// Human coordinates of the other part's first and last base as drawn, left to right, when
     /// the join is placed.
     pub human_span: Option<(String, u32, u32)>,
-    pub reads: Vec<PileRead>,
+    pub frags: Vec<PileFrag>,
     pub reads_kept: usize,
 }
 
-/// Build the contig from a join's reads (each turned to the viral forward strand, with the
-/// join's index in it).
-pub(crate) fn build_contig(
-    pile: &[(Vec<u8>, usize, Vec<u8>)],
-) -> Option<(String, usize, Vec<u32>, i64)> {
-    if pile.is_empty() {
+fn as_refs(p: &[(Vec<u8>, i64)]) -> Vec<(&[u8], i64)> {
+    p.iter().map(|(r, s)| (r.as_slice(), *s)).collect()
+}
+
+/// Seed length for placing a mate on a contig.
+const MATE_SEED: usize = 15;
+
+/// Where `read` (either strand) sits on `contig`, ungapped: the start (may be negative) and the
+/// read on the contig's strand. Needs seeds on one diagonal from at least two distinct read
+/// positions and at most 10% mismatches over the overlap.
+fn place_on(contig: &[u8], read: &[u8]) -> Option<(i64, Vec<u8>)> {
+    if contig.len() < MATE_SEED || read.len() < MATE_SEED {
         return None;
     }
-    let left = pile.iter().map(|(_, j, _)| *j).max()?;
-    let right = pile.iter().map(|(r, j, _)| r.len() - j).max()?;
-    let width = left + right;
+    let mut at: HashMap<&[u8], Vec<usize>> = HashMap::new();
+    for i in 0..=contig.len() - MATE_SEED {
+        at.entry(&contig[i..i + MATE_SEED]).or_default().push(i);
+    }
+    let mut best: Option<(usize, i64, Vec<u8>)> = None;
+    for r in [read.to_ascii_uppercase(), revcomp(read)] {
+        let mut votes: HashMap<i64, usize> = HashMap::new();
+        for i in 0..=r.len() - MATE_SEED {
+            if let Some(ps) = at.get(&r[i..i + MATE_SEED]) {
+                for &p in ps {
+                    *votes.entry(p as i64 - i as i64).or_default() += 1;
+                }
+            }
+        }
+        if let Some((&d, &n)) = votes
+            .iter()
+            .max_by_key(|(d, n)| (**n, std::cmp::Reverse(**d)))
+        {
+            if n >= 2 && best.as_ref().is_none_or(|b| n > b.0) {
+                best = Some((n, d, r));
+            }
+        }
+    }
+    let (_, d, r) = best?;
+    let (mut over, mut mm) = (0usize, 0usize);
+    for (i, b) in r.iter().enumerate() {
+        let c = d + i as i64;
+        if c >= 0 && (c as usize) < contig.len() {
+            over += 1;
+            mm += usize::from(*b != contig[c as usize] && *b != b'N' && contig[c as usize] != b'N');
+        }
+    }
+    (mm * 10 <= over).then_some((d, r))
+}
+
+/// The majority base per position over reads placed in one frame (`(bases, start)`), kept
+/// outward from `junction` while at least `floor` reads cover it: the sequence, the junction's
+/// index in it, the depth, and the frame position of its first base.
+fn consensus(
+    reads: &[(&[u8], i64)],
+    junction: i64,
+    floor: u32,
+) -> Option<(String, usize, Vec<u32>, i64)> {
+    let lo0 = reads.iter().map(|(_, s)| *s).min()?;
+    let hi0 = reads.iter().map(|(r, s)| s + r.len() as i64).max()?;
+    if junction < lo0 || junction > hi0 {
+        return None;
+    }
+    let width = (hi0 - lo0) as usize;
     let mut counts = vec![[0u32; 4]; width];
-    for (r, j, _) in pile {
-        let off = left - j;
+    for (r, st) in reads {
         for (i, b) in r.iter().enumerate() {
             let k = match b.to_ascii_uppercase() {
                 b'A' => 0,
@@ -516,17 +615,16 @@ pub(crate) fn build_contig(
                 b'T' => 3,
                 _ => continue,
             };
-            counts[off + i][k] += 1;
+            counts[(st - lo0) as usize + i][k] += 1;
         }
     }
     let depth: Vec<u32> = counts.iter().map(|c| c.iter().sum()).collect();
-    let floor = if pile.len() > 1 { 2 } else { 1 };
-    // Extend outward from the junction while coverage holds.
-    let mut lo = left;
+    let j = (junction - lo0) as usize;
+    let mut lo = j;
     while lo > 0 && depth[lo - 1] >= floor {
         lo -= 1;
     }
-    let mut hi = left;
+    let mut hi = j;
     while hi < width && depth[hi] >= floor {
         hi += 1;
     }
@@ -539,37 +637,99 @@ pub(crate) fn build_contig(
             let (k, n) = c
                 .iter()
                 .enumerate()
-                .max_by_key(|(k, n)| (**n, std::cmp::Reverse(*k)))?;
-            Some(if *n == 0 { 'N' } else { b"ACGT"[k] as char })
+                .max_by_key(|(k, n)| (**n, std::cmp::Reverse(*k)))
+                .unwrap_or((0, &0));
+            if *n == 0 {
+                'N'
+            } else {
+                b"ACGT"[k] as char
+            }
         })
-        .map(|c| c.unwrap_or('N'))
         .collect();
-    Some((seq, left - lo, depth[lo..hi].to_vec(), lo as i64))
+    Some((seq, j - lo, depth[lo..hi].to_vec(), lo0 + lo as i64))
 }
 
-/// The reads drawn under the contig: one per molecule, those reaching furthest across the
-/// junction first; offsets relative to the contig's first base.
-fn pile_reads(pile: &[(Vec<u8>, usize, Vec<u8>)], left: usize, lo: i64) -> Vec<PileRead> {
+/// The contig from a join's reads and their mates, and the fragments drawn under it.
+///
+/// The junction reads fix the frame (the join at 0); each mate is placed on the contig they
+/// build, and placed mates extend it (two rounds, so a mate placed only on the extension also
+/// counts). Fragments drawn: one per molecule, those whose junction read reaches furthest
+/// across the join first, at most SHOW_READS.
+#[allow(clippy::type_complexity)]
+fn contig_with_mates(
+    pile: &[(Vec<u8>, usize, Vec<u8>)],
+    mates: &[Option<Vec<u8>>],
+) -> Option<(String, usize, Vec<u32>, Vec<PileFrag>)> {
+    let floor = if pile.len() > 1 { 2 } else { 1 };
+    let mut placed: Vec<(Vec<u8>, i64)> = pile
+        .iter()
+        .map(|(r, j, _)| (r.clone(), -(*j as i64)))
+        .collect();
+    let mut mate_at: Vec<Option<(i64, Vec<u8>)>> = vec![None; pile.len()];
+    let mut cur = consensus(&as_refs(&placed), 0, floor)?;
+    for _ in 0..2 {
+        let mut added = false;
+        for (i, m) in mates.iter().enumerate() {
+            if mate_at[i].is_some() {
+                continue;
+            }
+            let Some(m) = m else { continue };
+            if let Some((d, r)) = place_on(cur.0.as_bytes(), m) {
+                let st = cur.3 + d; // frame position
+                placed.push((r.clone(), st));
+                mate_at[i] = Some((st, r));
+                added = true;
+            }
+        }
+        if !added {
+            break;
+        }
+        cur = consensus(&as_refs(&placed), 0, floor)?;
+    }
+    let (seq, junction, depth, lo) = cur;
+    // fragments
     let mut seen = BTreeSet::new();
-    let mut out: Vec<(usize, PileRead)> = Vec::new();
-    for (r, j, q) in pile {
+    let mut frags: Vec<(usize, PileFrag)> = Vec::new();
+    for (i, (r, j, q)) in pile.iter().enumerate() {
         if !seen.insert(q.clone()) {
             continue;
         }
-        let span = (*j).min(r.len() - j); // bases on the shorter side of the junction
-        out.push((
+        let span = (*j).min(r.len() - j);
+        let mut ms = vec![PileMate {
+            start: -(*j as i64) - lo,
+            seq: String::from_utf8_lossy(r).into_owned(),
+            junction: true,
+        }];
+        let mate = match (&mates[i], &mate_at[i]) {
+            (_, Some((st, mr))) => {
+                ms.push(PileMate {
+                    start: st - lo,
+                    seq: String::from_utf8_lossy(mr).into_owned(),
+                    junction: false,
+                });
+                "found"
+            }
+            (Some(_), None) => "off_contig",
+            (None, None) => "missing",
+        };
+        ms.sort_by_key(|m| m.start);
+        frags.push((
             span,
-            PileRead {
-                offset: (left - j) as i64 - lo,
-                seq: String::from_utf8_lossy(r).into_owned(),
+            PileFrag {
+                name: String::from_utf8_lossy(q).into_owned(),
+                mates: ms,
+                mate,
             },
         ));
     }
-    out.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.offset.cmp(&b.1.offset)));
-    out.truncate(SHOW_READS);
-    let mut v: Vec<PileRead> = out.into_iter().map(|(_, p)| p).collect();
-    v.sort_by_key(|p| p.offset);
-    v
+    frags.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then(a.1.mates[0].start.cmp(&b.1.mates[0].start))
+    });
+    frags.truncate(SHOW_READS);
+    let mut v: Vec<PileFrag> = frags.into_iter().map(|(_, p)| p).collect();
+    v.sort_by_key(|f| f.mates[0].start);
+    Some((seq, junction, depth, v))
 }
 
 /// The junction contig of one cluster, with its viral and (when placed) human spans.
@@ -585,8 +745,7 @@ fn make_contig(
     dir: Option<&'static str>,
 ) -> Option<Contig> {
     let (t, wall, after) = (&t, &wall, &after);
-    build_contig(&c.pile).map(|(seq, junction, depth, lo)| {
-        let left = c.pile.iter().map(|(_, j, _)| *j).max().unwrap_or(0);
+    contig_with_mates(&c.pile, &c.mates).map(|(seq, junction, depth, frags)| {
         let n = seq.len() as i64;
         let jn = junction as i64;
         let len = pos.lengths[*t as usize].max(1) as i64;
@@ -620,7 +779,7 @@ fn make_contig(
             depth,
             viral_span,
             human_span,
-            reads: pile_reads(&c.pile, left, lo),
+            frags,
             reads_kept: c.pile.len(),
         }
     })
@@ -1091,7 +1250,11 @@ mod tests {
             (c.junction, c.viral_left, c.viral_span),
             (50, true, (51, 100))
         );
-        assert_eq!(c.reads.len(), 2, "one read per molecule");
+        assert_eq!(c.frags.len(), 2, "one fragment per molecule");
+        assert!(
+            c.frags.iter().all(|f| f.mate == "missing"),
+            "no mate records given"
+        );
         assert!(c.depth.iter().all(|&d| d == 2));
         assert_eq!(c.human_span, None, "not placed without a positions file");
         // the - join at 41: one read, so the contig is that read
@@ -1109,16 +1272,63 @@ mod tests {
 
     #[test]
     fn the_contig_takes_the_majority_base_and_stops_where_coverage_ends() {
-        let pile = vec![
-            (b"AAACCCGGG".to_vec(), 3, b"q1".to_vec()),
-            (b"AAACCCGTG".to_vec(), 3, b"q2".to_vec()),
-            (b"TAAACCCGGGTT".to_vec(), 4, b"q3".to_vec()),
+        // the join at frame 0; q3 starts one base earlier and runs two later
+        let reads: Vec<(&[u8], i64)> = vec![
+            (b"AAACCCGGG", -3),
+            (b"AAACCCGTG", -3),
+            (b"TAAACCCGGGTT", -4),
         ];
-        let (seq, junction, depth, lo) = build_contig(&pile).unwrap();
-        // q3 starts one base earlier and runs two later: those three columns have one read
+        let (seq, junction, depth, lo) = consensus(&reads, 0, 2).unwrap();
+        // the columns only q3 covers have one read
         assert_eq!(seq, "AAACCCGGG", "majority G over one T at the 8th base");
-        assert_eq!((junction, lo), (3, 1));
+        assert_eq!((junction, lo), (3, -3));
         assert_eq!(depth, vec![3; 9]);
+    }
+
+    #[test]
+    fn a_mate_next_to_its_read_is_placed_and_extends_the_contig() {
+        let (idx, pos, v, h) = setup();
+        let s = JunctionSettings {
+            block: 5,
+            min_foreign: 30,
+            partner_prefix: 20,
+        };
+        let up = |b: &[u8]| String::from_utf8(b.to_vec()).unwrap();
+        let h = cat(&h, &seq(200, 123)); // longer human DNA
+        let read = cat(&v[40..100], &h[..40]);
+        // the mate, as sequenced: the other strand, further into the human DNA
+        let mate = revcomp(&h[10..70]);
+        for mate_first in [false, true] {
+            let mut acc = JunctionAcc::default();
+            if mate_first {
+                acc.observe(&idx, &pos, &s, b"m1", &mate);
+                acc.observe(&idx, &pos, &s, b"m1", &read);
+            } else {
+                acc.observe(&idx, &pos, &s, b"m1", &read);
+                acc.observe(&idx, &pos, &s, b"m1", &mate);
+            }
+            // another pair's record does not count as this read's mate
+            acc.observe(&idx, &pos, &s, b"m2", &h[100..160]);
+            let rows = junction_rows(&idx, &pos, &acc, 3, None, None, 1).unwrap();
+            let c = rows[0].contig.as_ref().unwrap();
+            assert_eq!(
+                c.seq,
+                up(&cat(&v[40..100], &h[..70])),
+                "extended by the mate"
+            );
+            let f = &c.frags[0];
+            assert_eq!((f.name.as_str(), f.mate), ("m1", "found"));
+            let starts: Vec<(i64, bool)> = f.mates.iter().map(|m| (m.start, m.junction)).collect();
+            assert_eq!(starts, vec![(0, true), (70, false)]);
+            assert_eq!(f.mates[1].seq, up(&h[10..70]), "on the contig's strand");
+        }
+        // a mate sharing nothing with the contig is found but not placed
+        let mut acc = JunctionAcc::default();
+        acc.observe(&idx, &pos, &s, b"m1", &read);
+        acc.observe(&idx, &pos, &s, b"m1", &h[200..260]);
+        let rows = junction_rows(&idx, &pos, &acc, 2, None, None, 1).unwrap();
+        let c = rows[0].contig.as_ref().unwrap();
+        assert_eq!((c.frags[0].mate, c.frags[0].mates.len()), ("off_contig", 1));
     }
 
     #[test]

@@ -12,12 +12,17 @@
     --bg:#ffffff; --fg:#1a1d21; --muted:#6b7280; --line:#e5e7eb; --card:#f8fafc;
     --good:#0f7b3f; --goodbg:#e7f6ec; --warn:#a15c00; --warnbg:#fff4e0;
     --accent:#1f6feb; --accentfill:rgba(31,111,235,.16); --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+    /* the fusion report's pileup colours */
+    --ink:#0b0b0b; --ink2:#52514e; --pmuted:#898781; --grid:#e1e0d9; --surface:#fcfcfb; --border:rgba(11,11,11,.10);
+    --chim:#eb6834; --armA:#dbe7fb; --armB:#fce4d4; --mm:#e34948; --olap:#e7e6e0;
   }
   @media (prefers-color-scheme: dark){
     :root{ color-scheme:dark;
       --bg:#0d1117; --fg:#e6edf3; --muted:#8b949e; --line:#30363d; --card:#161b22;
       --good:#3fb950; --goodbg:#12261a; --warn:#d29922; --warnbg:#2a2210;
-      --accent:#58a6ff; --accentfill:rgba(88,166,255,.18); }
+      --accent:#58a6ff; --accentfill:rgba(88,166,255,.18);
+      --ink:#fff; --ink2:#c3c2b7; --pmuted:#898781; --grid:#2c2c2a; --surface:#1a1a19; --border:rgba(255,255,255,.10);
+      --chim:#d95926; --armA:#16304d; --armB:#3a2416; --mm:#e66767; --olap:#2a2a24; }
   }
   *{box-sizing:border-box}
   body{background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;margin:0;padding:24px;max-width:1100px;margin-inline:auto}
@@ -53,6 +58,13 @@
   .ev .mm{color:var(--crit,#b3261e);font-weight:700} .ev .dot{color:var(--muted)}
   @media (prefers-color-scheme: dark){ .ev .cv{color:#a78bfa} .ev .ch{color:#22d3ee} .ev .mm{color:#f85149} }
   .legend{font-size:12px;color:var(--muted);margin:6px 0 0}
+  .pile-wrap{overflow:auto;max-height:540px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:8px}
+  .pile-wrap svg, .gp .pile-wrap svg{display:block;max-width:none;width:auto;height:auto;margin:0}
+  .refbase{font-family:ui-monospace,Menlo,monospace;font-size:11px;fill:var(--ink);font-weight:600}
+  .readbase{font-family:ui-monospace,Menlo,monospace;font-size:11px;fill:var(--ink2)}
+  .colhdr{fill:var(--pmuted);font-size:9.5px;font-family:ui-monospace,monospace}
+  .plegend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--muted);margin:6px 0 0}
+  .plegend .sw{display:inline-block;width:12px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px;border:1px solid var(--border)}
   .summary{border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:8px;padding:10px 14px;margin:12px 0;background:var(--card)}
   .summary p{margin:4px 0} .summary b{font-weight:600}
   .tag{font-size:12px;color:var(--muted)}
@@ -105,10 +117,11 @@ are shared with the human genome and are not in the index: a gap is a prompt to 
 <div id="morejoins"></div>
 <h3 style="font-size:14px;margin:20px 0 4px">The strongest joins, as junction contigs</h3>
 <p class="muted">For the joins with the most molecules: the <b>contig</b> is the sequence across the join, built from the
-reads (the most common base at each position). The bar shows its two parts, HPV (purple) and the other DNA (teal: human,
-placed; grey: not placed), with the coordinates of each end. Under the contig sequence, each line is one molecule's read:
-a dot where it agrees with the contig, a letter where it differs, blank where the read does not reach. A real junction
-shows many reads agreeing on both sides of the join; a library chimera shows few reads, or reads that disagree.</p>
+reads that cross it and their mates (the most common base at each position). The bar shows its two parts, HPV (purple)
+and the other DNA (teal: human, placed; grey: not placed). Below it, the reads drawn as the fusion report draws them: one
+row per fragment (read pair), a red block where a read differs from the contig, a grey line joining a pair's two reads or a
+beige block where they overlap, and the join as an orange line. A real junction shows many fragments agreeing on both sides
+of the join; a library chimera shows few, or fragments that disagree.</p>
 <div id="evidence"></div>
 <h2>Run</h2>
 <dl id="settings"></dl>
@@ -219,6 +232,62 @@ function joins(){
   el("evidence").innerHTML = ev.length ? ev.map(contigCard).join("") : `<p class="muted">No candidate join.</p>`;
 }
 
+/* The reads across a join, drawn as the fusion report draws its pileup: one row per fragment (read
+   pair), the reads placed on the contig, a mismatch as a red block under its base, a no-call (N)
+   as a grey block, the two reads of a pair joined by a grey line, or a beige block where they
+   overlap; the contig at the bottom over its two sides' colours, the join as an orange line. */
+const PB = 8, PROW = 13, PTOP = 18, PREF = 48;
+const pAttr = o => Object.entries(o).map(([k, v]) => `${k}="${v}"`).join(" ");
+function pileSVG(r){
+  const c = r.contig, seq = c.seq, L = seq.length, J = c.junction;
+  const UN = x => { const u = (x || "").toUpperCase(); return "ACGT".includes(u) && u ? u : null; };
+  const rowEnd = [], placed = [];
+  for (const f of c.frags){
+    const fs = Math.min(...f.mates.map(m => m.start)), fe = Math.max(...f.mates.map(m => m.start + m.seq.length));
+    let row = rowEnd.findIndex(e => e < fs - 1);
+    if (row < 0) { row = rowEnd.length; rowEnd.push(fe); } else rowEnd[row] = fe;
+    placed.push([f, row, fs, fe]);
+  }
+  const nRows = Math.max(1, rowEnd.length), W = L * PB, refTop = PTOP + nRows * PROW + 8, H = refTop + PREF;
+  let o = "";
+  for (let cc = 0; cc <= L; cc += 50){ const x = cc * PB;
+    o += `<line ${pAttr({x1: x, x2: x, y1: PTOP - 4, y2: refTop + 16, stroke: "var(--grid)"})}/><text class="colhdr" x="${x + 2}" y="12">${cc}</text>`; }
+  for (const [f, row, fs, fe] of placed){
+    const y = PTOP + row * PROW;
+    const ex = f.mates.map(m => [Math.max(0, m.start), Math.min(L, m.start + m.seq.length)]).sort((a, b) => a[0] - b[0]);
+    for (let i = 1; i < ex.length; i++){ const pe = ex[i - 1][1], cs = ex[i][0];
+      if (cs > pe) o += `<line ${pAttr({x1: pe * PB, x2: cs * PB, y1: y + PROW / 2 - 1, y2: y + PROW / 2 - 1, stroke: "var(--pmuted)"})}/>`;
+      else { const oe = Math.min(pe, ex[i][1]); if (oe > cs) o += `<rect ${pAttr({x: cs * PB, y, width: (oe - cs) * PB, height: PROW - 1, fill: "var(--olap)"})}/>`; } }
+    let mm = 0, nc = 0;
+    for (const m of f.mates){
+      for (let k = 0; k < m.seq.length; k++){ const col = m.start + k; if (col < 0 || col >= L) continue;
+        const a = UN(m.seq[k]), b = UN(seq[col]);
+        if (a === null || b === null){ nc++; o += `<rect ${pAttr({x: col * PB, y, width: PB, height: PROW - 2, fill: "var(--pmuted)", rx: 1})}/>`; }
+        else if (a !== b){ mm++; o += `<rect ${pAttr({x: col * PB, y, width: PB, height: PROW - 2, fill: "var(--mm)", rx: 1})}/>`; } }
+      const vs = Math.max(0, -m.start), ve = Math.min(m.seq.length, L - m.start);
+      if (ve > vs) o += `<text class="readbase" x="${(m.start + vs) * PB}" y="${y + PROW - 3}" textLength="${(ve - vs) * PB}" lengthAdjust="spacingAndGlyphs">${esc(m.seq.slice(vs, ve))}</text>`;
+    }
+    const mateTxt = {found: "both reads drawn", off_contig: "its mate shares too little with the contig to place", missing: "its mate was not next to it in the BAM"}[f.mate] || "";
+    const hx = Math.max(0, fs) * PB, hw = (Math.min(L, fe) - Math.max(0, fs)) * PB;
+    o += `<rect ${pAttr({x: hx, y, width: Math.max(PB, hw), height: PROW - 1, fill: "transparent"})}><title>${esc(f.name)}\n${f.mates.length} read(s) · ${mateTxt}\nmismatches ${mm}${nc ? " · no-calls " + nc : ""} · crosses the join</title></rect>`;
+  }
+  const vL = c.viral_left, vSide = `${r.type} side`;
+  const placedH = r.partner_class === "placed" && c.human_span;
+  const oSide = placedH ? `human ${c.human_span[0]} side` : "other DNA";
+  o += `<rect ${pAttr({x: 0, y: refTop, width: J * PB, height: 16, fill: "var(--armA)"})}/><rect ${pAttr({x: J * PB, y: refTop, width: (L - J) * PB, height: 16, fill: "var(--armB)"})}/>`;
+  o += `<text class="refbase" x="0" y="${refTop + 12}" textLength="${L * PB}" lengthAdjust="spacingAndGlyphs">${esc(seq)}</text>`;
+  o += `<text class="colhdr" text-anchor="middle" x="${J * PB / 2}" y="${refTop + 30}">${esc(vL ? vSide : oSide)}</text><text class="colhdr" text-anchor="middle" x="${J * PB + (L - J) * PB / 2}" y="${refTop + 30}">${esc(vL ? oSide : vSide)}</text>`;
+  o += `<line ${pAttr({x1: J * PB, x2: J * PB, y1: PTOP - 4, y2: refTop + 28, stroke: "var(--chim)", "stroke-width": 1.5})} style="pointer-events:none"/>`;
+  return `<div class="pile-wrap" data-jx="${J * PB}"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="reads across the join">${o}</svg></div>`;
+}
+// Scroll each pileup so the join is in view.
+function centerPiles(root){ (root || document).querySelectorAll(".pile-wrap[data-jx]").forEach(w => { if (w.clientWidth) w.scrollLeft = Math.max(0, +w.dataset.jx - w.clientWidth / 2); }); }
+function pileLegend(r){
+  const c = r.contig, vL = c.viral_left, placedH = r.partner_class === "placed" && c.human_span;
+  const oSide = placedH ? "human side" : "other DNA";
+  const it = [["var(--armA)", vL ? `${esc(r.type)} side` : oSide], ["var(--armB)", vL ? oSide : `${esc(r.type)} side`], ["var(--mm)", "mismatch"], ["var(--pmuted)", "mate-pair link / no-call block"], ["var(--olap)", "read-pair overlap"], ["var(--chim)", "the join"]];
+  return `<div class="plegend">${it.map(([col, l]) => `<span><span class="sw" style="background:${col}"></span>${l}</span>`).join("")}</div>`;
+}
 function contigCard(r){
   const c = r.contig, n = c.seq.length, J = c.junction;
   const vLen = c.viral_left ? J : n - J, oLen = n - vLen;
@@ -231,36 +300,14 @@ function contigCard(r){
   const vBlock = `<div class="v" style="flex:${vLen}">${vTxt}</div>`;
   const oBlock = `<div class="${placed ? "h" : "u"}" style="flex:${oLen}">${placed ? "human " + oTxt : oTxt}</div>`;
   const bar = `<div class="bar">${c.viral_left ? vBlock + oBlock : oBlock + vBlock}</div>`;
-  const leftEnd = c.viral_left ? `${esc(r.type)}:${fmt(c.viral_span[0])}` : (placed ? `${esc(c.human_span[0])}:${fmt(c.human_span[1])}` : "");
-  const rightEnd = c.viral_left ? (placed ? `${esc(c.human_span[0])}:${fmt(c.human_span[2])}` : "") : `${esc(r.type)}:${fmt(c.viral_span[1])}`;
-  const ends = `<div class="ends"><span>${leftEnd}</span><span>join at contig base ${fmt(J)}|${fmt(J+1)}</span><span>${rightEnd}</span></div>`;
-  const pile = (lo, hi) => {
-    const colour = (i, ch) => `<span class="${(i < J) === c.viral_left ? "cv" : "ch"}">${ch}</span>`;
-    let line = ""; for (let i = lo; i < hi; i++) { if (i === J) line += `<span class="j">|</span>`; line += colour(i, esc(c.seq[i])); }
-    const reads = c.reads.map(p => {
-      let out = "", any = false;
-      for (let i = lo; i < hi; i++) {
-        if (i === J) out += `<span class="j">|</span>`;
-        const k = i - p.offset;
-        if (k < 0 || k >= p.seq.length) { out += " "; continue; }
-        any = true;
-        const b = p.seq[k].toUpperCase();
-        out += b === c.seq[i] ? `<span class="dot">.</span>` : `<span class="mm">${esc(b)}</span>`;
-      }
-      return any ? out : null;
-    }).filter(x => x !== null);
-    return `${line}\n${reads.join("\n")}`;
-  };
-  const W = 60, lo = Math.max(0, J - W), hi = Math.min(n, J + W), whole = lo === 0 && hi === n;
-  const id = "ct" + Math.random().toString(36).slice(2);
-  const shown = c.reads.length < r.molecules ? ` (showing ${c.reads.length} of ${fmt(r.molecules)} molecules)` : "";
+  const F = c.frags, both = F.filter(f => f.mate === "found").length, off = F.filter(f => f.mate === "off_contig").length, miss = F.filter(f => f.mate === "missing").length;
+  const mates = `${fmt(both)} of ${fmt(F.length)} fragments drawn with both reads` + (off ? ` · ${fmt(off)} whose mate shares too little with the contig to place` : "") + (miss ? ` · ${fmt(miss)} whose mate was not found` : "");
+  const shown = F.length < r.molecules ? `Showing ${fmt(F.length)} of ${fmt(r.molecules)} molecules, those reaching furthest across the join. ` : "";
   return `<div class="ev"><h4>${title}</h4>` +
     `<div class="meta">${fmt(r.molecules)} molecules · ${fmt(r.reads)} reads · ${fmt(r.distinct_partners)} distinct partner starts` +
-    (placed ? ` · ${fmt(r.placed_kmers_agree)} of ${fmt(r.placed_kmers)} placed k-mers agree` : "") + ` · contig ${fmt(n)} bases</div>` +
-    bar + ends + `<pre id="${id}">${pile(lo, hi)}</pre>` +
-    `<div class="legend">dot: read agrees with the contig · letter: read differs · |: the join${shown}` +
-    (whole ? "" : ` · showing ${W} bases each side of the join · <button class="link" onclick="this.closest('.ev').querySelector('pre').innerHTML=this.dataset.full;this.remove()" data-full="${esc(pile(0, n))}">show the whole contig (${fmt(n)} bases)</button>`) +
-    `</div></div>`;
+    (placed ? ` · ${fmt(r.placed_kmers_agree)} of ${fmt(r.placed_kmers)} placed k-mers agree` : "") + ` · contig ${fmt(n)} bases · ${mates}</div>` +
+    bar + pileSVG(r) + pileLegend(r) +
+    `<div class="legend">${shown}Each row is a fragment (read pair); hover a row for its read name. The contig is built from the junction reads and the mates placed on it, so it reaches past one read length. Reads are placed without gaps: an insertion or deletion shows as a run of mismatches after it.</div></div>`;
 }
 
 function summary(){
@@ -459,10 +506,11 @@ function paths(){
     box.dataset.k = g.dataset.k;
     box.innerHTML = `<div class="gpchead"><span>Reads across the join at ${esc(v.type)} base ${fmt(+wk.slice(0, -1))} (click it again to hide)</span><button class="link" onclick="const b=this.closest('.gpc');b.innerHTML='';b.dataset.k='';b.closest('.gp').querySelectorAll('.hit.sel').forEach(x=>x.classList.remove('sel'))">close</button></div>` +
       (row && row.contig ? contigCard(row) : `<p class="muted">No contig could be built for this join (too few reads overlap at it).</p>`);
+    centerPiles(box);
   });
 }
 
-header(); summary(); types(); tracks(); sites(); paths(); joins(); settings();
+header(); summary(); types(); tracks(); sites(); paths(); joins(); settings(); centerPiles();
 </script>
 </body>
 </html>
