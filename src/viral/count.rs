@@ -271,27 +271,110 @@ pub(crate) fn call(molecules: u64, floor: u64) -> &'static str {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Molecule {
     viral: bool,
     typed: BTreeSet<u16>,
     kmers: BTreeMap<u16, BTreeSet<u64>>,
+    /// Reads of this molecule seen so far.
+    reads: u8,
 }
 
-/// Per-molecule typing evidence, accumulated read by read.
-#[derive(Default)]
+/// Running totals over finished molecules.
+#[derive(Clone)]
+struct Totals {
+    typed: Vec<u64>,
+    assigned: Vec<u64>,
+    seen: Vec<BTreeSet<u64>>,
+    viral: u64,
+    unassigned: u64,
+    multi: u64,
+    ambiguous: u64,
+}
+
+impl Totals {
+    fn new(nt: usize) -> Self {
+        Totals {
+            typed: vec![0; nt],
+            assigned: vec![0; nt],
+            seen: vec![BTreeSet::new(); nt],
+            viral: 0,
+            unassigned: 0,
+            multi: 0,
+            ambiguous: 0,
+        }
+    }
+
+    /// Fold in one finished molecule.
+    fn add(&mut self, m: &Molecule, ratio: f64) {
+        if !m.viral {
+            return;
+        }
+        self.viral += 1;
+        if m.typed.len() > 1 {
+            self.multi += 1;
+        }
+        for t in &m.typed {
+            self.typed[*t as usize] += 1;
+        }
+        let support: BTreeMap<u16, usize> = m.kmers.iter().map(|(t, k)| (*t, k.len())).collect();
+        match assign(&m.typed, &support, ratio) {
+            Assignment::Untyped => self.unassigned += 1,
+            Assignment::Ambiguous => self.ambiguous += 1,
+            Assignment::Type(t) => {
+                self.assigned[t as usize] += 1;
+                if let Some(ks) = m.kmers.get(&t) {
+                    self.seen[t as usize].extend(ks);
+                }
+            }
+        }
+    }
+}
+
+/// Per-molecule typing evidence. A molecule is finished, folded into the running totals and
+/// dropped as soon as its last read arrives (two for a paired read, one otherwise); only molecules
+/// still waiting for a mate are held. One still waiting at the end (its mate skipped, or never
+/// viral before the molecule was first seen) is finished then. Every molecule is assigned from the
+/// same reads either way, so the result does not depend on read order.
 pub(crate) struct TypingAcc {
-    mols: HashMap<Vec<u8>, Molecule>,
+    ratio: f64,
+    pending: HashMap<Vec<u8>, Molecule>,
+    done: Totals,
 }
 
 impl TypingAcc {
-    /// Add one calling read.
-    pub(crate) fn observe(&mut self, idx: &LoadedIndex, block: usize, qname: &[u8], seq: &[u8]) {
+    pub(crate) fn new(n_types: usize, ratio: f64) -> Self {
+        TypingAcc {
+            ratio,
+            pending: HashMap::new(),
+            done: Totals::new(n_types),
+        }
+    }
+
+    /// Add one calling read; `paired` says the molecule has two reads.
+    pub(crate) fn observe(
+        &mut self,
+        idx: &LoadedIndex,
+        block: usize,
+        qname: &[u8],
+        seq: &[u8],
+        paired: bool,
+    ) {
+        let want = if paired { 2 } else { 1 };
         let h = read_hits(idx, seq);
         if h.any_run == 0 {
+            // No viral k-mer: it can still be the last read of a pending molecule.
+            if let Some(m) = self.pending.get_mut(qname) {
+                m.reads += 1;
+                if m.reads >= want {
+                    let m = self.pending.remove(qname).unwrap_or_default();
+                    self.done.add(&m, self.ratio);
+                }
+            }
             return;
         }
-        let m = self.mols.entry(qname.to_vec()).or_default();
+        let m = self.pending.entry(qname.to_vec()).or_default();
+        m.reads += 1;
         m.viral |= h.any_run >= block;
         for (t, run) in &h.type_run {
             if *run >= block {
@@ -301,6 +384,19 @@ impl TypingAcc {
         for (t, ks) in h.type_kmers {
             m.kmers.entry(t).or_default().extend(ks);
         }
+        if m.reads >= want {
+            let m = self.pending.remove(qname).unwrap_or_default();
+            self.done.add(&m, self.ratio);
+        }
+    }
+
+    /// The totals over every molecule, finishing those still pending.
+    fn totals(&self) -> Totals {
+        let mut t = self.done.clone();
+        for m in self.pending.values() {
+            t.add(m, self.ratio);
+        }
+        t
     }
 }
 
@@ -350,30 +446,16 @@ pub(crate) fn tally(
     rules: &TypingRules,
 ) -> Typing {
     let nt = idx.types.len();
-    let mut typed = vec![0u64; nt]; // molecules typed by t at all, before assignment
-    let mut assigned = vec![0u64; nt];
-    let mut seen: Vec<BTreeSet<u64>> = vec![BTreeSet::new(); nt]; // from assigned molecules
-    let (mut viral, mut unassigned, mut multi, mut ambiguous) = (0u64, 0u64, 0u64, 0u64);
-    for m in acc.mols.values().filter(|m| m.viral) {
-        viral += 1;
-        if m.typed.len() > 1 {
-            multi += 1;
-        }
-        for t in &m.typed {
-            typed[*t as usize] += 1;
-        }
-        let support: BTreeMap<u16, usize> = m.kmers.iter().map(|(t, k)| (*t, k.len())).collect();
-        match assign(&m.typed, &support, rules.ratio) {
-            Assignment::Untyped => unassigned += 1,
-            Assignment::Ambiguous => ambiguous += 1,
-            Assignment::Type(t) => {
-                assigned[t as usize] += 1;
-                if let Some(ks) = m.kmers.get(&t) {
-                    seen[t as usize].extend(ks);
-                }
-            }
-        }
-    }
+    debug_assert_eq!(acc.ratio, rules.ratio);
+    let Totals {
+        typed,
+        assigned,
+        seen,
+        viral,
+        unassigned,
+        multi,
+        ambiguous,
+    } = acc.totals();
     let mut order: Vec<usize> = (0..nt).collect();
     order.sort_by(|&a, &b| {
         assigned[b]
@@ -514,9 +596,9 @@ pub fn run_viral_count(args: &ViralCountArgs) -> Result<()> {
         min_type_molecules: args.min_type_molecules,
         min_lineage_molecules: args.min_lineage_molecules,
     };
-    let mut acc = TypingAcc::default();
-    let totals = super::scan_bam(&args.bam, args.reference.as_deref(), |q, s| {
-        acc.observe(&idx, rules.block, q, s)
+    let mut acc = TypingAcc::new(idx.types.len(), rules.ratio);
+    let totals = super::scan_bam(&args.bam, args.reference.as_deref(), |q, s, paired| {
+        acc.observe(&idx, rules.block, q, s, paired)
     })?;
     write_typing(&idx, &acc, &totals, &args.sample_id, &rules, &args.output)
 }
@@ -622,6 +704,60 @@ mod tests {
             None,
             "nothing seen, no record"
         );
+    }
+
+    #[test]
+    fn molecules_finished_as_they_complete_give_the_same_typing_in_any_read_order() {
+        let k = 5;
+        let viral = "ACCAGTCGATGGC";
+        let rows: Vec<(String, Vec<u16>)> = windows(viral, k)
+            .into_iter()
+            .map(|w| (w, vec![0]))
+            .collect();
+        let rows: Vec<(&str, &[u16])> = rows
+            .iter()
+            .map(|(s, v)| (s.as_str(), v.as_slice()))
+            .collect();
+        let idx = index(k, &rows, &["V1"]);
+        let rules = TypingRules {
+            block: 5,
+            ratio: 2.0,
+            min_type_molecules: 2,
+            min_lineage_molecules: 10,
+        };
+        // (name, seq, paired): a viral pair, a pair whose viral read comes second, a pair
+        // whose mate never arrives, an unpaired viral read, a non-viral pair
+        let reads: Vec<(&[u8], &[u8], bool)> = vec![
+            (b"a", viral.as_bytes(), true),
+            (b"a", &viral.as_bytes()[2..], true),
+            (b"b", b"TTTTTTTTTTTTTT", true),
+            (b"b", viral.as_bytes(), true),
+            (b"c", viral.as_bytes(), true),
+            (b"d", viral.as_bytes(), false),
+            (b"e", b"GGGGGGGGGGGG", true),
+            (b"e", b"GGGGGGGGGGGG", true),
+        ];
+        let run = |order: &[usize]| {
+            let mut acc = TypingAcc::new(1, rules.ratio);
+            for &i in order {
+                let (q, sq, p) = reads[i];
+                acc.observe(&idx, rules.block, q, sq, p);
+            }
+            let t = tally(&idx, &acc, 4, &rules);
+            (
+                t.viral_molecules,
+                t.rows[0].molecules,
+                t.rows[0].molecules_typed,
+                t.rows[0].type_kmers_seen,
+            )
+        };
+        let forward: Vec<usize> = (0..reads.len()).collect();
+        let backward: Vec<usize> = forward.iter().rev().copied().collect();
+        let interleaved = vec![0, 2, 4, 6, 1, 3, 5, 7];
+        let want = run(&forward);
+        assert_eq!(want.0, 4, "a, b, c and d are viral molecules");
+        assert_eq!(run(&backward), want);
+        assert_eq!(run(&interleaved), want);
     }
 
     #[test]

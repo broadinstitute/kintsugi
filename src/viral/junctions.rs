@@ -721,7 +721,7 @@ pub fn run_viral_junctions(args: &ViralJunctionsArgs) -> Result<()> {
         partner_prefix: args.partner_prefix,
     };
     let mut acc = JunctionAcc::default();
-    let totals = super::scan_bam(&args.bam, args.reference.as_deref(), |q, sq| {
+    let totals = super::scan_bam(&args.bam, args.reference.as_deref(), |q, sq, _| {
         acc.observe(&idx, &pos, &s, q, sq)
     })?;
     write_junctions(

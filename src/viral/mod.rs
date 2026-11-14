@@ -209,14 +209,15 @@ pub(crate) struct ReadTotals {
     pub skipped: u64,
 }
 
-/// One pass over a BAM/CRAM: every calling record's name and sequence go to `f`. Secondary and
+/// One pass over a BAM/CRAM: every calling record's name, sequence and whether it is paired go
+/// to `f`. Secondary and
 /// supplementary records are the aligner's copies and are skipped silently; duplicate-flagged
 /// and QC-fail records are skipped and counted. Shared by every viral command, so a combined run
 /// sees exactly the reads each separate command sees.
 pub(crate) fn scan_bam(
     bam: &Path,
     reference: Option<&Path>,
-    mut f: impl FnMut(&[u8], &[u8]),
+    mut f: impl FnMut(&[u8], &[u8], bool),
 ) -> Result<ReadTotals> {
     use rust_htslib::bam::Read as _;
     crate::input_check::require_complete(bam, "--bam")?;
@@ -238,7 +239,7 @@ pub(crate) fn scan_bam(
         if flags & 0x1 == 0 || flags & 0x40 != 0 {
             t.fragments += 1;
         }
-        f(rec.qname(), &rec.seq().as_bytes());
+        f(rec.qname(), &rec.seq().as_bytes(), flags & 0x1 != 0);
     }
     Ok(t)
 }
@@ -261,14 +262,14 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
         min_foreign: args.min_foreign,
         partner_prefix: args.partner_prefix,
     };
-    let mut typing = count::TypingAcc::default();
+    let mut typing = count::TypingAcc::new(idx.types.len(), rules.ratio);
     let mut joins = junctions::JunctionAcc::default();
     let mut cov = args
         .html_report
         .as_ref()
         .map(|_| report::CoverageAcc::new(&pos));
-    let totals = scan_bam(&args.bam, args.reference.as_deref(), |q, s| {
-        typing.observe(&idx, rules.block, q, s);
+    let totals = scan_bam(&args.bam, args.reference.as_deref(), |q, s, paired| {
+        typing.observe(&idx, rules.block, q, s, paired);
         joins.observe(&idx, &pos, &js, q, s);
         if let Some(c) = cov.as_mut() {
             c.observe(&idx, &pos, s);
