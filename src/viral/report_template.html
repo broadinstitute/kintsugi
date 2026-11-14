@@ -67,6 +67,10 @@
   .gp .zoom{fill:var(--accentfill);stroke:none} .gp .mark{fill:#b3261e}
   .strip{display:grid;grid-template-columns:1fr 2fr 1fr;border-radius:4px;overflow:hidden;font-size:12px;font-weight:600;color:#fff}
   .strip div{padding:4px 8px;text-align:center;line-height:1.3} .strip .v{background:#7c3aed} .strip .h{background:#0e7490} .strip .u{background:#6b7280}
+  .gp .hit{cursor:pointer} .gp .hit:hover .thread, .gp .hit.sel .thread{stroke-opacity:1;stroke:#f59e0b}
+  .gp .hit.sel .hj, .gp .hit:hover .hj{stroke:#f59e0b} .gp .hit.sel text, .gp .hit:hover text{fill:#d97706}
+  .gpchead{display:flex;justify-content:space-between;gap:12px;font-size:12px;color:var(--muted);margin-top:10px}
+  .gpc .ev{background:var(--bg)}
   .gp .story{margin:8px 0 0;font-size:13px} .gp .story b{font-weight:600}
   @media (prefers-color-scheme: dark){ .gp .hj{stroke:#22d3ee} .gp .kept{fill:#a78bfa} .gp .thread{stroke:#a78bfa} .gp .mark{fill:#f85149} }
 </style>
@@ -323,10 +327,11 @@ function humanContext(v){
   if (left || right) return `${fmt(Math.round(Math.abs((left ? v.start - left.end : right.start - v.end)) / 1000))} kb from ${esc((left || right).name)}`;
   return "no protein-coding gene within 1 Mb";
 }
-function pathCard(v){
+function pathCard(v, vi){
+  const key = j => `${vi}:${j.viral_wall}${j.partner_side}`;
   const L = v.viral_len, Lf = v.left, Rt = v.right;
   const isEnd = j => [Lf, Rt].some(e => e && e.viral_wall === j.viral_wall && e.human_pos === j.human_pos);
-  const maxM = Math.max(...v.joins.map(j => j.molecules)), floor = Math.max(2, Math.ceil(0.02 * maxM));
+  const maxM = Math.max(...v.joins.map(j => j.molecules)), floor = v.draw_floor;
   const shown = v.joins.filter(j => j.molecules >= floor || isEnd(j));
   const W = 1000, x0 = 70, x1 = 980, span = x1 - x0;
   let svg = "", y = 0;
@@ -368,7 +373,8 @@ function pathCard(v){
   const humanY = y + 64;
   for (const j of shown){
     const hx = lx(j.human_pos), d = j.human_direction === "+" ? 1 : -1;
-    svg += `<g><title>human ${esc(v.chrom)}:${fmt(j.human_pos)}, sequence continues toward ${d > 0 ? "higher" : "lower"} coordinates</title>` +
+    svg += `<g class="hit" data-k="${key(j)}"><title>human ${esc(v.chrom)}:${fmt(j.human_pos)}, sequence continues toward ${d > 0 ? "higher" : "lower"} coordinates. Click to show the reads across this join.</title>` +
+      `<rect x="${hx - 6}" y="${humanY - 16}" width="12" height="22" fill="transparent"/>` +
       `<line class="hj" x1="${hx}" x2="${hx}" y1="${humanY - 12}" y2="${humanY + 2}"/>` +
       `<line class="hj" x1="${hx}" x2="${hx + 8 * d}" y1="${humanY - 12}" y2="${humanY - 12}"/></g>`;
   }
@@ -395,8 +401,10 @@ function pathCard(v){
   for (const j of [...shown].sort((a, b) => a.molecules - b.molecules)){
     const hx = lx(j.human_pos), wx = vx(j.viral_wall), sw = 1 + 4 * Math.sqrt(j.molecules / maxM);
     const end = isEnd(j);
-    svg += `<path class="thread" stroke-width="${sw}" d="M${hx},${humanY + 4} C${hx},${humanY + 55} ${wx},${vy - 55} ${wx},${vy - 4}"><title>${esc(v.type)} base ${fmt(j.viral_wall)} (human DNA ${j.partner_side === "+" ? "after" : "before"} it) joined to ${esc(v.chrom)}:${fmt(j.human_pos)}, ${fmt(j.molecules)} molecules</title></path>`;
-    labels.push({x: wx, t: `${fmt(j.viral_wall)} · ${fmt(j.molecules)}`, strong: j.molecules === maxM || end, m: j.molecules});
+    const dpath = `M${hx},${humanY + 4} C${hx},${humanY + 55} ${wx},${vy - 55} ${wx},${vy - 4}`;
+    svg += `<g class="hit" data-k="${key(j)}"><title>${esc(v.type)} base ${fmt(j.viral_wall)} (human DNA ${j.partner_side === "+" ? "after" : "before"} it) joined to ${esc(v.chrom)}:${fmt(j.human_pos)}, ${fmt(j.molecules)} molecules. Click to show the reads across this join.</title>` +
+      `<path class="thread" stroke-width="${sw}" d="${dpath}"/><path d="${dpath}" fill="none" stroke="transparent" stroke-width="14"/></g>`;
+    labels.push({k: key(j), x: wx, t: `${fmt(j.viral_wall)} · ${fmt(j.molecules)}`, strong: j.molecules === maxM || end, m: j.molecules});
   }
   // wall labels above the viral bar, staggered
   labels.sort((a, b) => b.m - a.m); const placedL = [];
@@ -404,7 +412,7 @@ function pathCard(v){
     let row = [0, 1, 2].find(r => !placedL.some(p => p.row === r && Math.abs(p.x - l.x) < 80));
     if (row === undefined) continue;
     placedL.push({x: l.x, row});
-    svg += `<text x="${l.x}" y="${vy - 8 - row * 17}" text-anchor="middle"${l.strong ? ' class="lab"' : ""}>${l.t}</text>`;
+    svg += `<g class="hit" data-k="${l.k}"><text x="${l.x}" y="${vy - 8 - row * 17}" text-anchor="middle"${l.strong ? ' class="lab"' : ""}>${l.t}</text></g>`;
   }
   const H = vy + 40 + glanes.length * 18;
   // the path strip and the plain-words story
@@ -431,14 +439,27 @@ function pathCard(v){
     `<div class="meta">${fmt(v.molecules)} molecules · ${v.joins.length} join${v.joins.length > 1 ? "s" : ""} · human ${esc(v.chrom)}:${fmt(v.start)}${v.end !== v.start ? "–" + fmt(v.end) : ""}</div>` +
     bar + warn + `<p class="story">Read along ${esc(v.type)}'s forward strand: human DNA, then the viral piece, then human DNA. ${story}${moreJoins}</p>` +
     `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(v.id)}: where the ${esc(v.type)} piece sits in ${esc(v.chrom)} and which part of the ${esc(v.type)} genome it is">${svg}</svg>` +
-    `<div class="legend">Top: the chromosome, the site marked. Middle: the human region around the site, genes (boxes are exons, the arrow the direction), and each join's human end (the tick points the way the human DNA continues). Bottom: the ${esc(v.type)} genome; purple is the piece between the two strongest ends, dashed genes are broken by it. Lines join each human end to its ${esc(v.type)} base; thicker means more molecules; labels are ${esc(v.type)} base · molecules.</div></div>`;
+    `<div class="legend">Top: the chromosome, the site marked. Middle: the human region around the site, genes (boxes are exons, the arrow the direction), and each join's human end (the tick points the way the human DNA continues). Bottom: the ${esc(v.type)} genome; purple is the piece between the two strongest ends, dashed genes are broken by it. Lines join each human end to its ${esc(v.type)} base; thicker means more molecules; labels are ${esc(v.type)} base · molecules. <b>Click a line, label or tick</b> to show the reads across that join.</div><div class="gpc" id="gpc${vi}"></div></div>`;
 }
 function paths(){
   const V = R.views || [];
   el("pathsintro").innerHTML = V.length ?
     `For each site with 10 or more molecules (at most 10): the inserted HPV piece read as a path from human DNA through HPV and back. The piece's ends are the site's strongest join with human DNA before the HPV wall and the strongest with human DNA after it. This is a reading of the joins, not an assembly: a site's other joins are shown but not put in the path.` :
     (R.placement ? "No site has 10 or more molecules." : "Integration sites were not looked for (no --reference-positions).");
-  el("paths").innerHTML = V.map(pathCard).join("");
+  el("paths").innerHTML = V.map((v, i) => pathCard(v, i)).join("");
+  el("paths").addEventListener("click", ev => {
+    const g = ev.target.closest(".hit"); if (!g) return;
+    const [vi, wk] = g.dataset.k.split(":"), v = V[+vi];
+    const row = (v.drawn || []).find(r => `${r.viral_wall}${r.partner_side}` === wk);
+    const box = el("gpc" + vi);
+    const card = box.closest(".gp");
+    card.querySelectorAll(".hit.sel").forEach(x => x.classList.remove("sel"));
+    if (box.dataset.k === g.dataset.k) { box.innerHTML = ""; box.dataset.k = ""; return; }
+    card.querySelectorAll(`.hit[data-k="${g.dataset.k}"]`).forEach(x => x.classList.add("sel"));
+    box.dataset.k = g.dataset.k;
+    box.innerHTML = `<div class="gpchead"><span>Reads across the join at ${esc(v.type)} base ${fmt(+wk.slice(0, -1))} (click it again to hide)</span><button class="link" onclick="const b=this.closest('.gpc');b.innerHTML='';b.dataset.k='';b.closest('.gp').querySelectorAll('.hit.sel').forEach(x=>x.classList.remove('sel'))">close</button></div>` +
+      (row && row.contig ? contigCard(row) : `<p class="muted">No contig could be built for this join (too few reads overlap at it).</p>`);
+  });
 }
 
 header(); summary(); types(); tracks(); sites(); paths(); joins(); settings();

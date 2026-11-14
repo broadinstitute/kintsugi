@@ -333,6 +333,20 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
             report::VIEW_MIN_MOLECULES,
             report::VIEW_SITES,
         )?;
+        // each drawn join's contig, built here for joins past the evidence rows
+        let mut views = views;
+        for v in &mut views {
+            let drawn: Vec<(u32, &'static str)> = v
+                .drawn_joins()
+                .map(|j| (j.viral_wall, j.partner_side))
+                .collect();
+            v.drawn = drawn
+                .into_iter()
+                .filter_map(|(w, side)| {
+                    junctions::row_with_contig(&jrows, &idx, &pos, &joins, &v.ty, w, side)
+                })
+                .collect();
+        }
         report::write_report(
             path,
             &args.sample_id,

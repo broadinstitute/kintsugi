@@ -572,6 +572,93 @@ fn pile_reads(pile: &[(Vec<u8>, usize, Vec<u8>)], left: usize, lo: i64) -> Vec<P
     v
 }
 
+/// The junction contig of one cluster, with its viral and (when placed) human spans.
+#[allow(clippy::too_many_arguments)]
+fn make_contig(
+    c: &Cluster,
+    pos: &Positions,
+    t: u16,
+    wall: u32,
+    after: bool,
+    chrom: Option<&str>,
+    hpos: Option<u32>,
+    dir: Option<&'static str>,
+) -> Option<Contig> {
+    let (t, wall, after) = (&t, &wall, &after);
+    build_contig(&c.pile).map(|(seq, junction, depth, lo)| {
+        let left = c.pile.iter().map(|(_, j, _)| *j).max().unwrap_or(0);
+        let n = seq.len() as i64;
+        let jn = junction as i64;
+        let len = pos.lengths[*t as usize].max(1) as i64;
+        let wrap = |p: i64| ((p - 1).rem_euclid(len) + 1) as u32;
+        let w = *wall as i64;
+        // viral part: left of the junction when the other DNA is after the wall
+        let viral_span = if *after {
+            (wrap(w - (jn - 1)), wrap(w))
+        } else {
+            (wrap(w), wrap(w + (n - jn - 1)))
+        };
+        let human_span = match (chrom, hpos, dir) {
+            (Some(ch), Some(p), Some(d)) => {
+                let p = p as i64;
+                let step = if d == "+" { 1 } else { -1 };
+                // human bases: right of the junction (after) or left of it (before);
+                // the junction base is the one next to the wall, then away from it
+                let (first, last) = if *after {
+                    (p, p + step * (n - jn - 1))
+                } else {
+                    (p + step * (jn - 1), p)
+                };
+                Some((ch.to_string(), first.max(1) as u32, last.max(1) as u32))
+            }
+            _ => None,
+        };
+        Contig {
+            seq,
+            junction,
+            viral_left: *after,
+            depth,
+            viral_span,
+            human_span,
+            reads: pile_reads(&c.pile, left, lo),
+            reads_kept: c.pile.len(),
+        }
+    })
+}
+
+/// The row of the join (type, viral wall, side), with its contig built if the row has none yet
+/// (rows past the evidence rows carry none). `None` if no such join.
+pub(crate) fn row_with_contig(
+    rows: &[JunctionRow],
+    idx: &LoadedIndex,
+    pos: &Positions,
+    acc: &JunctionAcc,
+    ty: &str,
+    wall: u32,
+    side: &str,
+) -> Option<JunctionRow> {
+    let mut row = rows
+        .iter()
+        .find(|r| r.ty == ty && r.viral_wall == wall && r.partner_side == side)?
+        .clone();
+    if row.contig.is_none() {
+        let t = idx.types.iter().position(|x| x == ty)? as u16;
+        let after = side == "+";
+        let c = acc.clusters.get(&(t, wall, after))?;
+        row.contig = make_contig(
+            c,
+            pos,
+            t,
+            wall,
+            after,
+            row.human_chrom.as_deref(),
+            row.human_pos,
+            row.human_direction,
+        );
+    }
+    Some(row)
+}
+
 /// One row of the junctions table.
 #[derive(Debug, Clone, serde::Serialize)]
 pub(crate) struct JunctionRow {
@@ -662,45 +749,7 @@ pub(crate) fn junction_rows(
         };
         let share = human_share.and_then(|(h, n)| (n > 0).then(|| h as f64 / n as f64));
         let contig = if i < evidence_rows {
-            build_contig(&c.pile).map(|(seq, junction, depth, lo)| {
-                let left = c.pile.iter().map(|(_, j, _)| *j).max().unwrap_or(0);
-                let n = seq.len() as i64;
-                let jn = junction as i64;
-                let len = pos.lengths[*t as usize].max(1) as i64;
-                let wrap = |p: i64| ((p - 1).rem_euclid(len) + 1) as u32;
-                let w = *wall as i64;
-                // viral part: left of the junction when the other DNA is after the wall
-                let viral_span = if *after {
-                    (wrap(w - (jn - 1)), wrap(w))
-                } else {
-                    (wrap(w), wrap(w + (n - jn - 1)))
-                };
-                let human_span = match (&chrom, hpos, dir) {
-                    (Some(ch), Some(p), Some(d)) => {
-                        let p = p as i64;
-                        let step = if d == "+" { 1 } else { -1 };
-                        // human bases: right of the junction (after) or left of it (before);
-                        // the junction base is the one next to the wall, then away from it
-                        let (first, last) = if *after {
-                            (p, p + step * (n - jn - 1))
-                        } else {
-                            (p + step * (jn - 1), p)
-                        };
-                        Some((ch.clone(), first.max(1) as u32, last.max(1) as u32))
-                    }
-                    _ => None,
-                };
-                Contig {
-                    seq,
-                    junction,
-                    viral_left: *after,
-                    depth,
-                    viral_span,
-                    human_span,
-                    reads: pile_reads(&c.pile, left, lo),
-                    reads_kept: c.pile.len(),
-                }
-            })
+            make_contig(c, pos, *t, *wall, *after, chrom.as_deref(), hpos, dir)
         } else {
             None
         };

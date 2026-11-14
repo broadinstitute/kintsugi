@@ -200,6 +200,10 @@ pub(crate) struct SiteView {
     pub left: Option<SiteEnd>,
     pub right: Option<SiteEnd>,
     pub joins: Vec<SiteJoin>,
+    /// Joins with fewer molecules than this are not drawn (the two ends always are).
+    pub draw_floor: usize,
+    /// The drawn joins' rows, each with its junction contig, for the page's click-to-show view.
+    pub drawn: Vec<super::junctions::JunctionRow>,
     pub viral_genes: Vec<(String, u32, u32)>,
     /// The chromosome's bands (0-based start, end, name, stain) and the band at the site.
     pub bands: Vec<(i64, i64, String, String)>,
@@ -248,6 +252,26 @@ pub(crate) fn read_viral_genes(
         v.sort_by_key(|g| (g.1, g.2));
     }
     Ok(out)
+}
+
+/// A site's joins are drawn from 2% of its strongest join's molecules (at least 2).
+fn draw_floor(max_molecules: usize) -> usize {
+    max_molecules.div_ceil(50).max(2)
+}
+
+impl SiteView {
+    /// The joins the page draws: at the floor or above, and the two ends.
+    pub(crate) fn drawn_joins(&self) -> impl Iterator<Item = &SiteJoin> {
+        let is_end = |j: &SiteJoin| {
+            [&self.left, &self.right]
+                .into_iter()
+                .flatten()
+                .any(|e| e.viral_wall == j.viral_wall && e.human_pos == j.human_pos)
+        };
+        self.joins
+            .iter()
+            .filter(move |j| j.molecules >= self.draw_floor || is_end(j))
+    }
 }
 
 /// Genes this far either side of a site are sent for naming its neighbours.
@@ -356,6 +380,7 @@ pub(crate) fn views(
             .then(|| crate::fusions::path_plot::band_at(&cb, mid).to_string())
             .filter(|b| !b.is_empty());
         let (record, len) = records.get(&s.ty).cloned().unwrap_or_default();
+        let max_m = s.joins.iter().map(|j| j.molecules).max().unwrap_or(0);
         out.push(SiteView {
             id: s.id.clone(),
             ty: s.ty.clone(),
@@ -369,6 +394,8 @@ pub(crate) fn views(
             left: end_of("-"),
             right: end_of("+"),
             joins: s.joins.clone(),
+            draw_floor: draw_floor(max_m),
+            drawn: Vec::new(),
             bands: cb,
             band,
             window: (wa, wb),
@@ -486,6 +513,10 @@ mod tests {
         // no annotation or bands given: none drawn, the window still padded around the site
         assert!(v.genes.is_empty() && v.bands.is_empty() && v.band.is_none());
         assert!(v.window.0 < v.start && v.window.1 > v.end);
+        // floor: 2% of 300 is 6, so the 4-molecule join is not drawn
+        assert_eq!(v.draw_floor, 6);
+        let drawn: Vec<u32> = v.drawn_joins().map(|j| j.viral_wall).collect();
+        assert_eq!(drawn, vec![880, 3385]);
     }
 
     #[test]
