@@ -303,6 +303,8 @@ function sites(){
 const STAIN = {gneg:"#f3f4f6", gpos25:"#c8c8c8", gpos50:"#9a9a9a", gpos75:"#6b6b6b", gpos100:"#3a3a3a",
   acen:"#c0504d", gvar:"#b8c4d6", stalk:"#8aa1c1"};
 // Bases of the viral piece, read along the viral forward strand from `a` to `b` (1-based, may wrap).
+// Ends whose molecules differ by this factor or more get a warning.
+const ENDS_RATIO = 5;
 const segParts = (a, b, L) => a <= b ? [[a, b]] : [[a, L], [1, b]];
 const segLen = (a, b, L) => a <= b ? b - a + 1 : L - a + 1 + b;
 function geneFate(g, parts){
@@ -419,12 +421,15 @@ function pathCard(v){
       (b.length ? `; it breaks <b>${b.join(", ")}</b>` : "") + (l.length ? `; it lacks ${l.join(", ")}` : "") + ".";
   } else if (!parts) story = "Only one end of the piece was seen, so what it keeps is not known.";
   const ctx = v.genes.length || v.window ? humanContext(v) : "";
+  // ends this unequal are unlikely to be the two ends of one copy
+  const lopsided = Lf && Rt && Math.max(Lf.molecules, Rt.molecules) >= ENDS_RATIO * Math.min(Lf.molecules, Rt.molecules);
+  const warn = lopsided ? `<div class="notice" style="font-weight:400;margin:8px 0 0">The two ends are unequal: ${fmt(Lf.molecules)} molecules at the start of the piece, ${fmt(Rt.molecules)} at its end. The two ends of one inserted copy should have similar support, so these may belong to different copies (for example a run of HPV copies joined head to tail, whose inner HPV–HPV joins are not drawn). Read the piece drawn here as where HPV meets human DNA at this site, not as the inserted sequence.</div>` : "";
   const hidden = v.joins.length - shown.length;
   const moreJoins = (shown.length > 2 ? ` The site's other joins (thinner lines) may be a rearranged locus, a second copy, or chimeras.` : "") +
     (hidden > 0 ? ` ${hidden} join${hidden > 1 ? "s" : ""} with fewer than ${floor} molecules ${hidden > 1 ? "are" : "is"} not drawn.` : "");
   return `<div class="gp"><h4>${esc(v.id)}: ${esc(v.type)} in ${esc(v.chrom)}${v.band ? esc(v.band) : ""}${ctx ? ", " + ctx : ""}</h4>` +
     `<div class="meta">${fmt(v.molecules)} molecules · ${v.joins.length} join${v.joins.length > 1 ? "s" : ""} · human ${esc(v.chrom)}:${fmt(v.start)}${v.end !== v.start ? "–" + fmt(v.end) : ""}</div>` +
-    bar + `<p class="story">Read along ${esc(v.type)}'s forward strand: human DNA, then the viral piece, then human DNA. ${story}${moreJoins}</p>` +
+    bar + warn + `<p class="story">Read along ${esc(v.type)}'s forward strand: human DNA, then the viral piece, then human DNA. ${story}${moreJoins}</p>` +
     `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(v.id)}: where the ${esc(v.type)} piece sits in ${esc(v.chrom)} and which part of the ${esc(v.type)} genome it is">${svg}</svg>` +
     `<div class="legend">Top: the chromosome, the site marked. Middle: the human region around the site, genes (boxes are exons, the arrow the direction), and each join's human end (the tick points the way the human DNA continues). Bottom: the ${esc(v.type)} genome; purple is the piece between the two strongest ends, dashed genes are broken by it. Lines join each human end to its ${esc(v.type)} base; thicker means more molecules; labels are ${esc(v.type)} base · molecules.</div></div>`;
 }
