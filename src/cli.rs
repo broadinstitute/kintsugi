@@ -252,6 +252,15 @@ pub struct ViralArgs {
     #[arg(long, default_value_t = 500_000)]
     pub site_window: u32,
 
+    /// Sites with at least this many molecules get a genome-path diagram in the report (the page
+    /// shows those with 10 or more first and the rest behind a button).
+    #[arg(long, default_value_t = 2)]
+    pub site_view_min_molecules: usize,
+
+    /// At most this many site diagrams, strongest first.
+    #[arg(long, default_value_t = 50)]
+    pub site_views: usize,
+
     /// Optional viral gene table for the report's site diagrams: TSV `record gene start end`
     /// (1-based, inclusive, in --viral-fasta coordinates).
     #[arg(long)]

@@ -572,11 +572,16 @@ function pathCard(v, vi){
     `<div class="legend">Top: the chromosome, the site marked. Middle: the human region around the site, genes (boxes are exons, the arrow the direction), and each join's human end (the tick points the way the human DNA continues). Bottom: the ${esc(v.type)} genome; purple is the piece between the two strongest ends, dashed genes are broken by it. Lines join each human end to its ${esc(v.type)} base; thicker means more molecules; labels are ${esc(v.type)} base · molecules. <b>Click a line, label or tick</b> to show the reads across that join.</div><div class="gpc" id="gpc${vi}"></div></div>`;
 }
 function paths(){
-  const V = R.views || [];
+  const V = R.views || [], STRONG = 10;
+  const strong = V.filter(v => v.molecules >= STRONG).length, weak = V.length - strong;
   el("pathsintro").innerHTML = V.length ?
-    `For each site with 10 or more molecules (at most 10): the inserted HPV piece read as a path from human DNA through HPV and back. The piece's ends are the site's strongest join with human DNA before the HPV wall and the strongest with human DNA after it. This is a reading of the joins, not an assembly: a site's other joins are shown but not put in the path.` :
-    (R.placement ? "No site has 10 or more molecules." : "Integration sites were not looked for (no --reference-positions).");
-  el("paths").innerHTML = V.map((v, i) => pathCard(v, i)).join("");
+    `The inserted HPV piece at each site, read as a path from human DNA through HPV and back: the piece's ends are the site's strongest join with human DNA before the HPV wall and the strongest with human DNA after it. This is a reading of the joins, not an assembly: a site's other joins are shown but not put in the path. Sites with ${STRONG} or more molecules are drawn first` +
+    (weak ? `; ${weak} weaker site${weak > 1 ? "s" : ""} (fewer than ${STRONG} molecules) are behind the button below. Weak sites are mostly one join with a few molecules, the pattern of a library chimera, not an insert.` : ".") :
+    (R.placement ? "No site reaches the diagram floor." : "Integration sites were not looked for (no --reference-positions).");
+  const card = i => pathCard(V[i], i);
+  el("paths").innerHTML = V.map((v, i) => i).filter(i => V[i].molecules >= STRONG).map(card).join("") +
+    (weak ? `<div id="weakpaths"><button class="link" id="showweak">Show ${weak} weaker site${weak > 1 ? "s" : ""} (fewer than ${STRONG} molecules)</button></div>` : "");
+  if (weak) el("showweak").onclick = () => { el("weakpaths").innerHTML = V.map((v, i) => i).filter(i => V[i].molecules < STRONG).map(card).join(""); };
   el("paths").addEventListener("click", ev => {
     const g = ev.target.closest(".hit"); if (!g) return;
     const [vi, wk] = g.dataset.k.split(":"), v = V[+vi];

@@ -330,8 +330,8 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
             &viral_genes,
             args.cytobands.as_deref(),
             args.gene_annotation.as_deref(),
-            report::VIEW_MIN_MOLECULES,
-            report::VIEW_SITES,
+            args.site_view_min_molecules,
+            args.site_views,
         )?;
         // each drawn join's contig, built here for joins past the evidence rows
         let mut views = views;

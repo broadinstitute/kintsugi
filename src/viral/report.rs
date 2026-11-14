@@ -7,7 +7,7 @@
 //! the candidate joins: a table of every join (up to TABLE_ROWS), and for the top EVIDENCE_ROWS
 //! the viral reference beside the wall with each distinct partner sequence aligned at it.
 //!
-//! **Genome paths**: for the strongest sites (VIEW_SITES, each with at least VIEW_MIN_MOLECULES), the
+//! **Genome paths**: for the strongest sites (--site-views, each with --site-view-min-molecules), the
 //! inserted viral piece read as human, viral piece, human: the chromosome (--cytobands), the human
 //! genes around the site (--gene-annotation), and the viral genome with its genes (--viral-genes),
 //! with each join drawn from its human end to its viral wall. Each input is optional.
@@ -32,9 +32,6 @@ use super::{ReadTotals, RESEARCH_NOTICE};
 /// (the TSV has all of them).
 pub(crate) const EVIDENCE_ROWS: usize = 20;
 pub(crate) const TABLE_ROWS: usize = 500;
-/// Sites the page draws as a genome path: the strongest, with at least this many molecules.
-pub(crate) const VIEW_SITES: usize = 10;
-pub(crate) const VIEW_MIN_MOLECULES: usize = 10;
 
 /// The joins section's input.
 pub(crate) struct Joins<'a> {
