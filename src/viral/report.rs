@@ -244,7 +244,6 @@ mod tests {
                 .collect(),
             records: vec!["V1_Ref".into()],
             lengths: vec![len],
-            seqs: vec![Vec::new()],
         }
     }
 

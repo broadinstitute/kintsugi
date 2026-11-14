@@ -42,11 +42,17 @@
   .tip{position:fixed;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:12px;display:none}
   button.link{background:none;border:none;color:var(--accent);cursor:pointer;padding:0;font:inherit}
   dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0} dt{color:var(--muted)} dd{margin:0;word-break:break-all}
-  .ev{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:10px 0}
-  .ev pre{font-family:var(--mono);font-size:12px;line-height:1.35;margin:6px 0 0;overflow-x:auto}
-  .ev .vf{color:var(--muted)} .ev .wall{color:var(--fg);font-weight:700}
-  .bA{color:#1a8f3c} .bC{color:#2a6fd6} .bG{color:#b07700} .bT{color:#c8322b} .bN{color:var(--muted)}
-  @media (prefers-color-scheme: dark){ .bA{color:#3fb950} .bC{color:#58a6ff} .bG{color:#d29922} .bT{color:#f85149} }
+  .ev{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:12px 0}
+  .ev h4{margin:0 0 2px;font-size:14px} .ev .meta{color:var(--muted);font-size:12px;margin-bottom:8px}
+  .bar{display:flex;height:22px;border-radius:4px;overflow:hidden;font-size:11px;font-weight:600;color:#fff}
+  .bar div{display:flex;align-items:center;justify-content:center;white-space:nowrap;overflow:hidden;padding:0 6px}
+  .bar .v{background:#7c3aed} .bar .h{background:#0e7490} .bar .u{background:#6b7280}
+  .ends{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin:2px 0 6px;font-family:var(--mono)}
+  .ev pre{font-family:var(--mono);font-size:12px;line-height:1.3;margin:6px 0 0;overflow-x:auto;padding-bottom:4px}
+  .ev .cv{color:#7c3aed;font-weight:600} .ev .ch{color:#0e7490;font-weight:600} .ev .j{color:var(--fg);font-weight:700}
+  .ev .mm{color:var(--crit,#b3261e);font-weight:700} .ev .dot{color:var(--muted)}
+  @media (prefers-color-scheme: dark){ .ev .cv{color:#a78bfa} .ev .ch{color:#22d3ee} .ev .mm{color:#f85149} }
+  .legend{font-size:12px;color:var(--muted);margin:6px 0 0}
   .tag{font-size:12px;color:var(--muted)}
 </style>
 </head>
@@ -70,10 +76,12 @@ are shared with the human genome and are not in the index: a gap is a prompt to 
 <p class="muted" id="joinsintro"></p>
 <div class="tablewrap"><table id="joins"></table></div>
 <div id="morejoins"></div>
-<h3 style="font-size:14px;margin:20px 0 4px">Reads at the wall</h3>
-<p class="muted">For the joins with the most molecules: the viral reference beside the wall (grey), the wall (<b>|</b>), and each
-distinct partner sequence as the reads have it, on the viral forward strand, with the molecules that carry it. One partner on
-many molecules looks like a single junction; many different partners on one wall look like library chimeras.</p>
+<h3 style="font-size:14px;margin:20px 0 4px">The strongest joins, as junction contigs</h3>
+<p class="muted">For the joins with the most molecules: the <b>contig</b> is the sequence across the join, built from the
+reads (the most common base at each position). The bar shows its two parts, HPV (purple) and the other DNA (teal: human,
+placed; grey: not placed), with the coordinates of each end. Under the contig sequence, each line is one molecule's read:
+a dot where it agrees with the contig, a letter where it differs, blank where the read does not reach. A real junction
+shows many reads agreeing on both sides of the join; a library chimera shows few reads, or reads that disagree.</p>
 <div id="evidence"></div>
 <h2>Run</h2>
 <dl id="settings"></dl>
@@ -180,23 +188,52 @@ function joins(){
     el("morejoins").innerHTML = `<button class="link" id="mj">Show all ${fmt(J.length)} rows</button>`;
     el("mj").onclick = () => { render(J); el("morejoins").innerHTML = ""; };
   }
-  const bases = s => esc(s).replace(/[ACGTN]/g, b => `<span class="b${b}">${b}</span>`);
-  const SHOW = 60;
-  const ev = J.filter(r => r.viral_flank != null);
-  el("evidence").innerHTML = ev.length ? ev.map(r => {
-    const flank = r.viral_flank, F = flank.length, after = r.partner_side === "+";
-    const site = r.human_chrom && r.partner_class === "placed" ? ` → ${esc(r.human_chrom)}:${fmt(r.human_pos)} ${r.human_direction}` : "";
-    let lines;
-    if (after) {
-      const ruler = `<span class="vf">${esc(flank)}</span><span class="wall">|</span>  <span class="tag">viral ${fmt(r.viral_wall - F + 1)}–${fmt(r.viral_wall)}</span>`;
-      lines = [ruler].concat(r.partners.map(p => " ".repeat(F) + `<span class="wall">|</span>` + bases(p.seq.slice(0, SHOW)) + `  <span class="tag">${fmt(p.molecules)} mol</span>`));
-    } else {
-      const ruler = " ".repeat(SHOW) + `<span class="wall">|</span><span class="vf">${esc(flank)}</span>  <span class="tag">viral ${fmt(r.viral_wall)}–${fmt(r.viral_wall + F - 1)}</span>`;
-      lines = [ruler].concat(r.partners.map(p => { const q = p.seq.slice(-SHOW); return " ".repeat(SHOW - q.length) + bases(q) + `<span class="wall">|</span>` + " ".repeat(F) + `  <span class="tag">${fmt(p.molecules)} mol</span>`; }));
-    }
-    const more = r.distinct_partners > r.partners.length ? ` · showing ${r.partners.length} of ${fmt(r.distinct_partners)} partners` : "";
-    return `<div class="ev"><b>${esc(r.type)} ${fmt(r.viral_wall)}${r.partner_side}</b> <span class="muted">${fmt(r.molecules)} molecules · ${r.partner_class.replace("_"," ")}${site}${more}</span><pre>${lines.join("\n")}</pre></div>`;
-  }).join("") : `<p class="muted">No candidate join.</p>`;
+  const ev = J.filter(r => r.contig);
+  el("evidence").innerHTML = ev.length ? ev.map(contigCard).join("") : `<p class="muted">No candidate join.</p>`;
+}
+
+function contigCard(r){
+  const c = r.contig, n = c.seq.length, J = c.junction;
+  const vLen = c.viral_left ? J : n - J, oLen = n - vLen;
+  const placed = r.partner_class === "placed" && c.human_span;
+  const vTxt = `${esc(r.type)} ${fmt(c.viral_span[0])}–${fmt(c.viral_span[1])}`;
+  const oTxt = placed ? `${esc(c.human_span[0])}:${fmt(c.human_span[1])}–${fmt(c.human_span[2])}` :
+    ({not_human:"not human", human_unplaced:"human, not placeable (repeat)", too_short:"too short to place", unplaced:"not placed"}[r.partner_class] || r.partner_class);
+  const title = placed ? `${esc(r.type)} bases ${fmt(Math.min(...c.viral_span))}–${fmt(Math.max(...c.viral_span))} joined to human ${esc(c.human_span[0])}:${fmt(Math.min(c.human_span[1],c.human_span[2]))}–${fmt(Math.max(c.human_span[1],c.human_span[2]))}` :
+    `${esc(r.type)} bases ${fmt(Math.min(...c.viral_span))}–${fmt(Math.max(...c.viral_span))} joined to sequence that is ${oTxt}`;
+  const vBlock = `<div class="v" style="flex:${vLen}">${vTxt}</div>`;
+  const oBlock = `<div class="${placed ? "h" : "u"}" style="flex:${oLen}">${placed ? "human " + oTxt : oTxt}</div>`;
+  const bar = `<div class="bar">${c.viral_left ? vBlock + oBlock : oBlock + vBlock}</div>`;
+  const leftEnd = c.viral_left ? `${esc(r.type)}:${fmt(c.viral_span[0])}` : (placed ? `${esc(c.human_span[0])}:${fmt(c.human_span[1])}` : "");
+  const rightEnd = c.viral_left ? (placed ? `${esc(c.human_span[0])}:${fmt(c.human_span[2])}` : "") : `${esc(r.type)}:${fmt(c.viral_span[1])}`;
+  const ends = `<div class="ends"><span>${leftEnd}</span><span>join at contig base ${fmt(J)}|${fmt(J+1)}</span><span>${rightEnd}</span></div>`;
+  const pile = (lo, hi) => {
+    const colour = (i, ch) => `<span class="${(i < J) === c.viral_left ? "cv" : "ch"}">${ch}</span>`;
+    let line = ""; for (let i = lo; i < hi; i++) { if (i === J) line += `<span class="j">|</span>`; line += colour(i, esc(c.seq[i])); }
+    const reads = c.reads.map(p => {
+      let out = "", any = false;
+      for (let i = lo; i < hi; i++) {
+        if (i === J) out += `<span class="j">|</span>`;
+        const k = i - p.offset;
+        if (k < 0 || k >= p.seq.length) { out += " "; continue; }
+        any = true;
+        const b = p.seq[k].toUpperCase();
+        out += b === c.seq[i] ? `<span class="dot">.</span>` : `<span class="mm">${esc(b)}</span>`;
+      }
+      return any ? out : null;
+    }).filter(x => x !== null);
+    return `${line}\n${reads.join("\n")}`;
+  };
+  const W = 60, lo = Math.max(0, J - W), hi = Math.min(n, J + W), whole = lo === 0 && hi === n;
+  const id = "ct" + Math.random().toString(36).slice(2);
+  const shown = c.reads.length < r.molecules ? ` (showing ${c.reads.length} of ${fmt(r.molecules)} molecules)` : "";
+  return `<div class="ev"><h4>${title}</h4>` +
+    `<div class="meta">${fmt(r.molecules)} molecules · ${fmt(r.reads)} reads · ${fmt(r.distinct_partners)} distinct partner starts` +
+    (placed ? ` · ${fmt(r.placed_kmers_agree)} of ${fmt(r.placed_kmers)} placed k-mers agree` : "") + ` · contig ${fmt(n)} bases</div>` +
+    bar + ends + `<pre id="${id}">${pile(lo, hi)}</pre>` +
+    `<div class="legend">dot: read agrees with the contig · letter: read differs · |: the join${shown}` +
+    (whole ? "" : ` · showing ${W} bases each side of the join · <button class="link" onclick="this.closest('.ev').querySelector('pre').innerHTML=this.dataset.full;this.remove()" data-full="${esc(pile(0, n))}">show the whole contig (${fmt(n)} bases)</button>`) +
+    `</div></div>`;
 }
 
 header(); types(); tracks(); joins(); settings();

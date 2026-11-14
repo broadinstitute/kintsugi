@@ -61,7 +61,6 @@ pub(crate) struct Positions {
     pub map: HashMap<u64, (u16, u32, u32, bool)>,
     pub records: Vec<String>, // position record name per type id
     pub lengths: Vec<u32>,    // position record length per type id (0 = none)
-    pub seqs: Vec<Vec<u8>>,   // position record sequence per type id (upper case)
 }
 
 pub(crate) fn positions(
@@ -78,13 +77,11 @@ pub(crate) fn positions(
     }
     let mut names = vec![String::new(); idx.types.len()];
     let mut lengths = vec![0u32; idx.types.len()];
-    let mut seqs = vec![Vec::new(); idx.types.len()];
     let mut seen: HashMap<u64, Option<(u16, u32, u32, bool)>> = HashMap::new();
     for (t, r) in &first {
         names[*t as usize] = r.name.clone();
         let len = r.seq.len();
         lengths[*t as usize] = len as u32;
-        seqs[*t as usize] = r.seq.to_ascii_uppercase();
         let mut seq = r.seq.clone();
         if len >= idx.k {
             seq.extend_from_slice(&r.seq[..idx.k - 1]); // circular join, as the index
@@ -105,7 +102,6 @@ pub(crate) fn positions(
             .collect(),
         records: names,
         lengths,
-        seqs,
     }
 }
 
@@ -119,6 +115,10 @@ pub(crate) struct Join {
     pub after: bool,
     /// The other DNA as it lies on the viral genome's forward strand.
     pub partner: Vec<u8>,
+    /// The whole read turned to the viral forward strand, and the index in it where the join
+    /// falls: the first base after the viral segment (`after`) or its first base (`!after`).
+    pub read: Vec<u8>,
+    pub junction_at: usize,
 }
 
 impl Join {
@@ -227,6 +227,13 @@ pub(crate) fn read_joins(
             (clean_left, a, revcomp(&seq[..a])),
         )
     };
+    // The read on the viral forward strand, and its viral segment's first and last index there.
+    let vread = if read_fwd { seq.to_vec() } else { revcomp(seq) };
+    let (va, vb) = if read_fwd {
+        (a, b)
+    } else {
+        (n - 1 - b, n - 1 - a)
+    };
     let mut out = Vec::new();
     for (is_after, (ok, wall_base, partner)) in [(false, before), (true, after)] {
         if ok {
@@ -236,6 +243,8 @@ pub(crate) fn read_joins(
                     wall: (c + 1) as u32,
                     after: is_after,
                     partner,
+                    read: vread.clone(),
+                    junction_at: if is_after { vb + 1 } else { va },
                 });
             }
         }
@@ -348,8 +357,9 @@ pub(crate) struct Cluster {
     molecules: BTreeSet<Vec<u8>>,
     reads: u64,
     partners: BTreeMap<Vec<u8>, BTreeSet<Vec<u8>>>,
-    /// Per partner prefix, its longest partner sequence (the evidence view's representative).
-    rep: BTreeMap<Vec<u8>, Vec<u8>>,
+    /// Up to PILE_CAP reads (turned to the viral forward strand) with the join's index in each and
+    /// the read name, for the contig view.
+    pile: Vec<(Vec<u8>, usize, Vec<u8>)>,
     longest: Vec<u8>,
     all: Vec<(Vec<u8>, bool)>,
 }
@@ -421,13 +431,12 @@ impl JunctionAcc {
                     .entry(pre.to_vec())
                     .or_default()
                     .insert(qname.to_vec());
-                let r = c.rep.entry(pre.to_vec()).or_default();
-                if j.partner.len() > r.len() {
-                    *r = j.partner.clone();
-                }
             }
             if j.partner.len() > c.longest.len() {
                 c.longest = j.partner.clone();
+            }
+            if c.pile.len() < PILE_CAP {
+                c.pile.push((j.read, j.junction_at, qname.to_vec()));
             }
             c.all.push((j.partner, j.after));
         }
@@ -450,12 +459,117 @@ pub(crate) fn load_positions(
     Ok(pos)
 }
 
-/// One partner sequence of a join and the molecules that carry it.
-#[derive(Debug, Clone, serde::Serialize)]
-pub(crate) struct PartnerSeq {
+/// Reads kept per join for the contig view.
+pub(crate) const PILE_CAP: usize = 400;
+/// Reads drawn under a contig (one per molecule, most central first).
+pub(crate) const SHOW_READS: usize = 40;
+
+/// One read under a contig: where it starts in the contig (may be negative: it starts before
+/// the contig) and its bases.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub(crate) struct PileRead {
+    pub offset: i64,
+    pub seq: String,
+}
+
+/// The junction contig: the majority base at each position across a join's reads, lined up at
+/// the join, kept while at least two reads cover it (one, when the join has a single read).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub(crate) struct Contig {
     /// On the viral forward strand.
     pub seq: String,
-    pub molecules: usize,
+    /// Index in `seq` where the join falls: bases before it are one side, from it the other.
+    pub junction: usize,
+    /// `true`: the viral part is left of the junction (the other DNA is after the wall).
+    pub viral_left: bool,
+    /// Reads covering each contig base.
+    pub depth: Vec<u32>,
+    /// Viral positions (1-based, the position record's) of the viral part's first and last base
+    /// as drawn, left to right.
+    pub viral_span: (u32, u32),
+    /// Human coordinates of the other part's first and last base as drawn, left to right, when
+    /// the join is placed.
+    pub human_span: Option<(String, u32, u32)>,
+    pub reads: Vec<PileRead>,
+    pub reads_kept: usize,
+}
+
+/// Build the contig from a join's reads (each turned to the viral forward strand, with the
+/// join's index in it).
+pub(crate) fn build_contig(
+    pile: &[(Vec<u8>, usize, Vec<u8>)],
+) -> Option<(String, usize, Vec<u32>, i64)> {
+    if pile.is_empty() {
+        return None;
+    }
+    let left = pile.iter().map(|(_, j, _)| *j).max()?;
+    let right = pile.iter().map(|(r, j, _)| r.len() - j).max()?;
+    let width = left + right;
+    let mut counts = vec![[0u32; 4]; width];
+    for (r, j, _) in pile {
+        let off = left - j;
+        for (i, b) in r.iter().enumerate() {
+            let k = match b.to_ascii_uppercase() {
+                b'A' => 0,
+                b'C' => 1,
+                b'G' => 2,
+                b'T' => 3,
+                _ => continue,
+            };
+            counts[off + i][k] += 1;
+        }
+    }
+    let depth: Vec<u32> = counts.iter().map(|c| c.iter().sum()).collect();
+    let floor = if pile.len() > 1 { 2 } else { 1 };
+    // Extend outward from the junction while coverage holds.
+    let mut lo = left;
+    while lo > 0 && depth[lo - 1] >= floor {
+        lo -= 1;
+    }
+    let mut hi = left;
+    while hi < width && depth[hi] >= floor {
+        hi += 1;
+    }
+    if lo == hi {
+        return None;
+    }
+    let seq: String = counts[lo..hi]
+        .iter()
+        .map(|c| {
+            let (k, n) = c
+                .iter()
+                .enumerate()
+                .max_by_key(|(k, n)| (**n, std::cmp::Reverse(*k)))?;
+            Some(if *n == 0 { 'N' } else { b"ACGT"[k] as char })
+        })
+        .map(|c| c.unwrap_or('N'))
+        .collect();
+    Some((seq, left - lo, depth[lo..hi].to_vec(), lo as i64))
+}
+
+/// The reads drawn under the contig: one per molecule, those reaching furthest across the
+/// junction first; offsets relative to the contig's first base.
+fn pile_reads(pile: &[(Vec<u8>, usize, Vec<u8>)], left: usize, lo: i64) -> Vec<PileRead> {
+    let mut seen = BTreeSet::new();
+    let mut out: Vec<(usize, PileRead)> = Vec::new();
+    for (r, j, q) in pile {
+        if !seen.insert(q.clone()) {
+            continue;
+        }
+        let span = (*j).min(r.len() - j); // bases on the shorter side of the junction
+        out.push((
+            span,
+            PileRead {
+                offset: (left - j) as i64 - lo,
+                seq: String::from_utf8_lossy(r).into_owned(),
+            },
+        ));
+    }
+    out.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.offset.cmp(&b.1.offset)));
+    out.truncate(SHOW_READS);
+    let mut v: Vec<PileRead> = out.into_iter().map(|(_, p)| p).collect();
+    v.sort_by_key(|p| p.offset);
+    v
 }
 
 /// One row of the junctions table.
@@ -479,19 +593,10 @@ pub(crate) struct JunctionRow {
     pub placed_kmers: Option<usize>,
     pub partner_human_kmer_share: Option<f64>,
     pub partner_seq: String,
-    /// Evidence view (filled for the report's top rows only): viral reference bases next to the
-    /// wall on the viral side (on the forward strand, ending or starting at the wall), and the
-    /// distinct partners, most molecules first.
+    /// The junction contig (filled for the report's top rows only).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub viral_flank: Option<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub partners: Vec<PartnerSeq>,
+    pub contig: Option<Contig>,
 }
-
-/// Bases of viral reference shown beside the wall, and partners shown per join, in the evidence
-/// view.
-pub(crate) const FLANK: usize = 40;
-pub(crate) const MAX_PARTNERS: usize = 12;
 
 /// Place, classify and build the junctions table, most molecules first. Evidence is filled for
 /// the first `evidence_rows` rows.
@@ -556,35 +661,48 @@ pub(crate) fn junction_rows(
             _ => (None, None, None, None, None),
         };
         let share = human_share.and_then(|(h, n)| (n > 0).then(|| h as f64 / n as f64));
-        let (viral_flank, partners) = if i < evidence_rows {
-            let rec = &pos.seqs[*t as usize];
-            let w = *wall as usize; // 1-based last viral base
-            let flank = if rec.is_empty() {
-                String::new()
-            } else if *after {
-                let lo = w.saturating_sub(FLANK);
-                String::from_utf8_lossy(&rec[lo..w.min(rec.len())]).into_owned()
-            } else {
-                let lo = w.saturating_sub(1);
-                String::from_utf8_lossy(&rec[lo.min(rec.len())..(lo + FLANK).min(rec.len())])
-                    .into_owned()
-            };
-            let mut ps: Vec<PartnerSeq> = c
-                .partners
-                .iter()
-                .map(|(pre, mols)| PartnerSeq {
-                    seq: String::from_utf8_lossy(
-                        c.rep.get(pre).map(|v| v.as_slice()).unwrap_or(pre),
-                    )
-                    .into_owned(),
-                    molecules: mols.len(),
-                })
-                .collect();
-            ps.sort_by(|a, b| b.molecules.cmp(&a.molecules).then(a.seq.cmp(&b.seq)));
-            ps.truncate(MAX_PARTNERS);
-            (Some(flank), ps)
+        let contig = if i < evidence_rows {
+            build_contig(&c.pile).map(|(seq, junction, depth, lo)| {
+                let left = c.pile.iter().map(|(_, j, _)| *j).max().unwrap_or(0);
+                let n = seq.len() as i64;
+                let jn = junction as i64;
+                let len = pos.lengths[*t as usize].max(1) as i64;
+                let wrap = |p: i64| ((p - 1).rem_euclid(len) + 1) as u32;
+                let w = *wall as i64;
+                // viral part: left of the junction when the other DNA is after the wall
+                let viral_span = if *after {
+                    (wrap(w - (jn - 1)), wrap(w))
+                } else {
+                    (wrap(w), wrap(w + (n - jn - 1)))
+                };
+                let human_span = match (&chrom, hpos, dir) {
+                    (Some(ch), Some(p), Some(d)) => {
+                        let p = p as i64;
+                        let step = if d == "+" { 1 } else { -1 };
+                        // human bases: right of the junction (after) or left of it (before);
+                        // the junction base is the one next to the wall, then away from it
+                        let (first, last) = if *after {
+                            (p, p + step * (n - jn - 1))
+                        } else {
+                            (p + step * (jn - 1), p)
+                        };
+                        Some((ch.clone(), first.max(1) as u32, last.max(1) as u32))
+                    }
+                    _ => None,
+                };
+                Contig {
+                    seq,
+                    junction,
+                    viral_left: *after,
+                    depth,
+                    viral_span,
+                    human_span,
+                    reads: pile_reads(&c.pile, left, lo),
+                    reads_kept: c.pile.len(),
+                }
+            })
         } else {
-            (None, Vec::new())
+            None
         };
         rows.push(JunctionRow {
             ty: idx.types[*t as usize].clone(),
@@ -603,8 +721,7 @@ pub(crate) fn junction_rows(
             placed_kmers: placed,
             partner_human_kmer_share: share,
             partner_seq: String::from_utf8_lossy(&c.longest).into_owned(),
-            viral_flank,
-            partners,
+            contig,
         });
     }
     Ok(rows)
@@ -804,6 +921,8 @@ mod tests {
             wall: 100,
             after: true,
             partner: h[..40].to_vec(),
+            read: read.clone(),
+            junction_at: 60,
         }];
         assert_eq!(read_joins(&idx, &pos, &read, 5, 30), want);
         assert_eq!(read_joins(&idx, &pos, &revcomp(&read), 5, 30), want);
@@ -818,6 +937,8 @@ mod tests {
             wall: 41,
             after: false,
             partner: h[..40].to_vec(),
+            read: read.clone(),
+            junction_at: 40,
         }];
         assert_eq!(read_joins(&idx, &pos, &read, 5, 30), want);
         assert_eq!(read_joins(&idx, &pos, &revcomp(&read), 5, 30), want);
@@ -898,7 +1019,7 @@ mod tests {
     }
 
     #[test]
-    fn the_evidence_view_shows_the_viral_flank_on_the_right_side_of_the_wall() {
+    fn the_contig_spans_both_sides_of_the_join_with_viral_coordinates() {
         let (idx, pos, v, h) = setup();
         let s = JunctionSettings {
             block: 5,
@@ -906,41 +1027,49 @@ mod tests {
             partner_prefix: 20,
         };
         let mut acc = JunctionAcc::default();
-        // two molecules joined after base 100, one before base 41
+        // two molecules joined after viral base 100 (one read reverse), one before base 41
         acc.observe(&idx, &pos, &s, b"m1", &cat(&v[40..100], &h[..40]));
         acc.observe(&idx, &pos, &s, b"m2", &revcomp(&cat(&v[50..100], &h[..40])));
         acc.observe(&idx, &pos, &s, b"m3", &cat(&h[..40], &v[40..100]));
         let rows = junction_rows(&idx, &pos, &acc, 3, None, None, 2).unwrap();
         assert_eq!(rows.len(), 2);
-        let up = std::str::from_utf8;
-        // most molecules first: the + join at 100, flank = the 40 viral bases ending at the wall
+        let up = |b: &[u8]| String::from_utf8(b.to_vec()).unwrap();
+        // the + join at 100: two reads; the contig keeps where both cover it (viral 51..100)
+        let c = rows[0].contig.as_ref().unwrap();
+        assert_eq!((rows[0].viral_wall, rows[0].partner_side), (100, "+"));
+        assert_eq!(c.seq, up(&cat(&v[50..100], &h[..40])));
         assert_eq!(
-            (rows[0].viral_wall, rows[0].partner_side, rows[0].molecules),
-            (100, "+", 2)
+            (c.junction, c.viral_left, c.viral_span),
+            (50, true, (51, 100))
         );
-        assert_eq!(
-            rows[0].viral_flank.as_deref(),
-            Some(up(&v[60..100]).unwrap())
-        );
-        assert_eq!(
-            rows[0].partners.len(),
-            1,
-            "both molecules carry one partner"
-        );
-        assert_eq!(rows[0].partners[0].seq, up(&h[..40]).unwrap());
-        assert_eq!(rows[0].partners[0].molecules, 2);
-        // the - join at 41: flank = the 40 viral bases starting at the wall
+        assert_eq!(c.reads.len(), 2, "one read per molecule");
+        assert!(c.depth.iter().all(|&d| d == 2));
+        assert_eq!(c.human_span, None, "not placed without a positions file");
+        // the - join at 41: one read, so the contig is that read
+        let c = rows[1].contig.as_ref().unwrap();
         assert_eq!((rows[1].viral_wall, rows[1].partner_side), (41, "-"));
+        assert_eq!(c.seq, up(&cat(&h[..40], &v[40..100])));
         assert_eq!(
-            rows[1].viral_flank.as_deref(),
-            Some(up(&v[40..80]).unwrap())
+            (c.junction, c.viral_left, c.viral_span),
+            (40, false, (41, 100))
         );
-        assert_eq!(rows[1].partners[0].seq, up(&h[..40]).unwrap());
-        // without evidence rows the view is empty
+        // without evidence rows no contig is built
         let bare = junction_rows(&idx, &pos, &acc, 3, None, None, 0).unwrap();
-        assert!(bare
-            .iter()
-            .all(|r| r.viral_flank.is_none() && r.partners.is_empty()));
+        assert!(bare.iter().all(|r| r.contig.is_none()));
+    }
+
+    #[test]
+    fn the_contig_takes_the_majority_base_and_stops_where_coverage_ends() {
+        let pile = vec![
+            (b"AAACCCGGG".to_vec(), 3, b"q1".to_vec()),
+            (b"AAACCCGTG".to_vec(), 3, b"q2".to_vec()),
+            (b"TAAACCCGGGTT".to_vec(), 4, b"q3".to_vec()),
+        ];
+        let (seq, junction, depth, lo) = build_contig(&pile).unwrap();
+        // q3 starts one base earlier and runs two later: those three columns have one read
+        assert_eq!(seq, "AAACCCGGG", "majority G over one T at the 8th base");
+        assert_eq!((junction, lo), (3, 1));
+        assert_eq!(depth, vec![3; 9]);
     }
 
     #[test]
