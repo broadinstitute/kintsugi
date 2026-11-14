@@ -347,6 +347,37 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
                 })
                 .collect();
         }
+        // joins that could not be placed (no site), strongest first, each with its contig
+        let unplaced: Vec<junctions::JunctionRow> = jrows
+            .iter()
+            .filter(|r| r.partner_class != "placed" && r.molecules >= args.site_view_min_molecules)
+            .take(args.site_views)
+            .filter_map(|r| {
+                junctions::row_with_contig(
+                    &jrows,
+                    &idx,
+                    &pos,
+                    &joins,
+                    &r.ty,
+                    r.viral_wall,
+                    r.partner_side,
+                )
+            })
+            .collect();
+        // each type's position record, length and genes, for drawing the viral genome
+        let genomes: std::collections::BTreeMap<String, report::Genome> = records
+            .iter()
+            .map(|(ty, (rec, len))| {
+                (
+                    ty.clone(),
+                    report::Genome {
+                        record: rec.clone(),
+                        length: *len,
+                        genes: viral_genes.get(rec).cloned().unwrap_or_default(),
+                    },
+                )
+            })
+            .collect();
         report::write_report(
             path,
             &args.sample_id,
@@ -362,6 +393,8 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
                 sites: &sites,
                 site_window: args.site_window,
                 views: &views,
+                unplaced: &unplaced,
+                genomes: &genomes,
             },
             &args.index,
             &args.viral_fasta,

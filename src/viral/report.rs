@@ -43,6 +43,17 @@ pub(crate) struct Joins<'a> {
     pub sites: &'a [Site],
     pub site_window: u32,
     pub views: &'a [SiteView],
+    /// Joins not placed in the human genome (no site), strongest first, with contigs.
+    pub unplaced: &'a [JunctionRow],
+    pub genomes: &'a std::collections::BTreeMap<String, Genome>,
+}
+
+/// A viral type's position record, its length and genes, for drawing its genome.
+#[derive(Debug, Serialize)]
+pub(crate) struct Genome {
+    pub record: String,
+    pub length: u32,
+    pub genes: Vec<(String, u32, u32)>,
 }
 
 /// Depth per type along its position record, accumulated read by read as a difference array.
@@ -174,6 +185,8 @@ struct Report<'a> {
     sites_total: usize,
     site_window: u32,
     views: &'a [SiteView],
+    unplaced: &'a [JunctionRow],
+    genomes: &'a std::collections::BTreeMap<String, Genome>,
 }
 
 /// The coverage tracks shown: every type called `detected`, in table order.
@@ -238,6 +251,8 @@ pub(crate) fn write_report(
         sites_total: joins.sites.len(),
         site_window: joins.site_window,
         views: joins.views,
+        unplaced: joins.unplaced,
+        genomes: joins.genomes,
     };
     const TEMPLATE: &str = include_str!("report_template.html");
     let json = serde_json::to_string(&rep).context("failed to serialise viral report")?;
@@ -332,6 +347,8 @@ mod tests {
                 sites: &[],
                 site_window: 500_000,
                 views: &[],
+                unplaced: &[],
+                genomes: &Default::default(),
             },
             Path::new("i.tsv"),
             Path::new("v.fa"),
