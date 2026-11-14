@@ -518,6 +518,8 @@ pub(crate) struct PileFrag {
     /// sequence with the contig to place (the insert is longer than the contig reaches);
     /// `missing`: the BAM did not hold it next to this read (or the read is unpaired).
     pub mate: &'static str,
+    /// The mate as sequenced, when found but not placed (`off_contig`).
+    pub unplaced_mate: Option<String>,
 }
 
 /// The junction contig: the majority base at each position across a join's reads, lined up at
@@ -700,6 +702,7 @@ fn contig_with_mates(
             seq: String::from_utf8_lossy(r).into_owned(),
             junction: true,
         }];
+        let mut unplaced_mate = None;
         let mate = match (&mates[i], &mate_at[i]) {
             (_, Some((st, mr))) => {
                 ms.push(PileMate {
@@ -709,7 +712,10 @@ fn contig_with_mates(
                 });
                 "found"
             }
-            (Some(_), None) => "off_contig",
+            (Some(m), None) => {
+                unplaced_mate = Some(String::from_utf8_lossy(m).into_owned());
+                "off_contig"
+            }
             (None, None) => "missing",
         };
         ms.sort_by_key(|m| m.start);
@@ -719,6 +725,7 @@ fn contig_with_mates(
                 name: String::from_utf8_lossy(q).into_owned(),
                 mates: ms,
                 mate,
+                unplaced_mate,
             },
         ));
     }
@@ -1329,6 +1336,10 @@ mod tests {
         let rows = junction_rows(&idx, &pos, &acc, 2, None, None, 1).unwrap();
         let c = rows[0].contig.as_ref().unwrap();
         assert_eq!((c.frags[0].mate, c.frags[0].mates.len()), ("off_contig", 1));
+        assert_eq!(
+            c.frags[0].unplaced_mate.as_deref(),
+            Some(up(&h[200..260]).as_str())
+        );
     }
 
     #[test]

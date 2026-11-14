@@ -14,7 +14,7 @@
     --accent:#1f6feb; --accentfill:rgba(31,111,235,.16); --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
     /* the fusion report's pileup colours */
     --ink:#0b0b0b; --ink2:#52514e; --pmuted:#898781; --grid:#e1e0d9; --surface:#fcfcfb; --border:rgba(11,11,11,.10);
-    --chim:#eb6834; --armA:#dbe7fb; --armB:#fce4d4; --mm:#e34948; --olap:#e7e6e0;
+    --pass:#2a78d6; --chim:#eb6834; --armA:#dbe7fb; --armB:#fce4d4; --mm:#e34948; --olap:#e7e6e0;
   }
   @media (prefers-color-scheme: dark){
     :root{ color-scheme:dark;
@@ -22,7 +22,7 @@
       --good:#3fb950; --goodbg:#12261a; --warn:#d29922; --warnbg:#2a2210;
       --accent:#58a6ff; --accentfill:rgba(88,166,255,.18);
       --ink:#fff; --ink2:#c3c2b7; --pmuted:#898781; --grid:#2c2c2a; --surface:#1a1a19; --border:rgba(255,255,255,.10);
-      --chim:#d95926; --armA:#16304d; --armB:#3a2416; --mm:#e66767; --olap:#2a2a24; }
+      --pass:#3987e5; --chim:#d95926; --armA:#16304d; --armB:#3a2416; --mm:#e66767; --olap:#2a2a24; }
   }
   *{box-sizing:border-box}
   body{background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;margin:0;padding:24px;max-width:1100px;margin-inline:auto}
@@ -63,6 +63,13 @@
   .refbase{font-family:ui-monospace,Menlo,monospace;font-size:11px;fill:var(--ink);font-weight:600}
   .readbase{font-family:ui-monospace,Menlo,monospace;font-size:11px;fill:var(--ink2)}
   .colhdr{fill:var(--pmuted);font-size:9.5px;font-family:ui-monospace,monospace}
+  .fragdetail{margin-top:10px;border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-size:12.5px;background:var(--surface);user-select:text}
+  .fragdetail .fname{font-family:ui-monospace,monospace;font-weight:700;font-size:12px;word-break:break-all}
+  .fragdetail .meta{color:var(--ink2);margin:3px 0 7px;font-size:12.5px}
+  .fragdetail .seq{font-family:ui-monospace,monospace;font-size:11.5px;word-break:break-all;background:color-mix(in srgb,var(--pmuted) 13%,transparent);border-radius:4px;padding:4px 6px;margin:2px 0 7px}
+  .fragdetail .cap{color:var(--ink2);margin-top:6px}
+  .cpy{font:inherit;font-size:11px;padding:1px 8px;border-radius:6px;border:1px solid var(--border);background:transparent;color:var(--ink2);cursor:pointer;margin-left:6px}
+  .pile-wrap rect[data-f]{cursor:pointer}
   .plegend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--muted);margin:6px 0 0}
   .plegend .sw{display:inline-block;width:12px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px;border:1px solid var(--border)}
   .summary{border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:8px;padding:10px 14px;margin:12px 0;background:var(--card)}
@@ -238,7 +245,7 @@ function joins(){
    overlap; the contig at the bottom over its two sides' colours, the join as an orange line. */
 const PB = 8, PROW = 13, PTOP = 18, PREF = 48;
 const pAttr = o => Object.entries(o).map(([k, v]) => `${k}="${v}"`).join(" ");
-function pileSVG(r){
+function pileSVG(r, pid){
   const c = r.contig, seq = c.seq, L = seq.length, J = c.junction;
   const UN = x => { const u = (x || "").toUpperCase(); return "ACGT".includes(u) && u ? u : null; };
   const rowEnd = [], placed = [];
@@ -253,7 +260,7 @@ function pileSVG(r){
   for (let cc = 0; cc <= L; cc += 50){ const x = cc * PB;
     o += `<line ${pAttr({x1: x, x2: x, y1: PTOP - 4, y2: refTop + 16, stroke: "var(--grid)"})}/><text class="colhdr" x="${x + 2}" y="12">${cc}</text>`; }
   for (const [f, row, fs, fe] of placed){
-    const y = PTOP + row * PROW;
+    const y = PTOP + row * PROW, fi = c.frags.indexOf(f);
     const ex = f.mates.map(m => [Math.max(0, m.start), Math.min(L, m.start + m.seq.length)]).sort((a, b) => a[0] - b[0]);
     for (let i = 1; i < ex.length; i++){ const pe = ex[i - 1][1], cs = ex[i][0];
       if (cs > pe) o += `<line ${pAttr({x1: pe * PB, x2: cs * PB, y1: y + PROW / 2 - 1, y2: y + PROW / 2 - 1, stroke: "var(--pmuted)"})}/>`;
@@ -269,7 +276,7 @@ function pileSVG(r){
     }
     const mateTxt = {found: "both reads drawn", off_contig: "its mate shares too little with the contig to place", missing: "its mate was not next to it in the BAM"}[f.mate] || "";
     const hx = Math.max(0, fs) * PB, hw = (Math.min(L, fe) - Math.max(0, fs)) * PB;
-    o += `<rect ${pAttr({x: hx, y, width: Math.max(PB, hw), height: PROW - 1, fill: "transparent"})}><title>${esc(f.name)}\n${f.mates.length} read(s) · ${mateTxt}\nmismatches ${mm}${nc ? " · no-calls " + nc : ""} · crosses the join</title></rect>`;
+    o += `<rect ${pAttr({x: hx, y, width: Math.max(PB, hw), height: PROW - 1, fill: "transparent", "data-f": fi})}><title>${esc(f.name)}\n${f.mates.length} read(s) · ${mateTxt}\nmismatches ${mm}${nc ? " · no-calls " + nc : ""} · crosses the join\nclick to pin its reads below</title></rect>`;
   }
   const vL = c.viral_left, vSide = `${r.type} side`;
   const placedH = r.partner_class === "placed" && c.human_span;
@@ -278,7 +285,7 @@ function pileSVG(r){
   o += `<text class="refbase" x="0" y="${refTop + 12}" textLength="${L * PB}" lengthAdjust="spacingAndGlyphs">${esc(seq)}</text>`;
   o += `<text class="colhdr" text-anchor="middle" x="${J * PB / 2}" y="${refTop + 30}">${esc(vL ? vSide : oSide)}</text><text class="colhdr" text-anchor="middle" x="${J * PB + (L - J) * PB / 2}" y="${refTop + 30}">${esc(vL ? oSide : vSide)}</text>`;
   o += `<line ${pAttr({x1: J * PB, x2: J * PB, y1: PTOP - 4, y2: refTop + 28, stroke: "var(--chim)", "stroke-width": 1.5})} style="pointer-events:none"/>`;
-  return `<div class="pile-wrap" data-jx="${J * PB}"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="reads across the join">${o}</svg></div>`;
+  return `<div class="pile-wrap" data-pid="${pid}" data-jx="${J * PB}"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="reads across the join">${o}</svg></div>`;
 }
 // Scroll each pileup so the join is in view.
 function centerPiles(root){ (root || document).querySelectorAll(".pile-wrap[data-jx]").forEach(w => { if (w.clientWidth) w.scrollLeft = Math.max(0, +w.dataset.jx - w.clientWidth / 2); }); }
@@ -288,6 +295,81 @@ function pileLegend(r){
   const it = [["var(--armA)", vL ? `${esc(r.type)} side` : oSide], ["var(--armB)", vL ? oSide : `${esc(r.type)} side`], ["var(--mm)", "mismatch"], ["var(--pmuted)", "mate-pair link / no-call block"], ["var(--olap)", "read-pair overlap"], ["var(--chim)", "the join"]];
   return `<div class="plegend">${it.map(([col, l]) => `<span><span class="sw" style="background:${col}"></span>${l}</span>`).join("")}</div>`;
 }
+const PILES = [];
+function copyText(t){ try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(t); return true; } } catch (e) {}
+  const ta = document.createElement("textarea"); ta.value = t; ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.appendChild(ta); ta.select();
+  let ok = false; try { ok = document.execCommand("copy"); } catch (e) {} document.body.removeChild(ta); return ok; }
+function cpyBtn(label, get){ const b = document.createElement("button"); b.className = "cpy"; b.textContent = label;
+  b.onclick = () => { copyText(get()); b.textContent = "copied"; setTimeout(() => b.textContent = label, 900); }; return b; }
+/* One fragment's reads, as the fusion report's fragment panel shows them: the read with the bases
+   the contig accounts for in bold, bases past a contig end in grey, bases both reads cover
+   underlined, a mismatch in red; under it the contig at the same columns, and the side track
+   (which side of the join each base is on, in the gene-track colours). */
+function showFrag(host, r, f){
+  const c = r.contig, seq = c.seq, L = seq.length, J = c.junction, vL = c.viral_left;
+  const placedH = r.partner_class === "placed" && c.human_span;
+  const sideCh = col => (col < J) === vL ? "V" : (placedH ? "H" : "o");
+  const sideCol = col => col < J ? "var(--pass)" : "var(--chim)";
+  const cover = f.mates.map(m => { const s = new Set(); for (let k = 0; k < m.seq.length; k++){ const col = m.start + k; if (col >= 0 && col < L) s.add(col); } return s; });
+  const ov = new Set(); if (cover.length > 1) for (const x of cover[0]) if (cover[1].has(x)) ov.add(x);
+  const UN = x => "ACGT".includes((x || "").toUpperCase()) && x ? x.toUpperCase() : null;
+  const GUT = s => `<span style="color:var(--pmuted);user-select:none">${s.padEnd(5, " ")}</span>`;
+  const join = `${r.type}:${r.viral_wall}${r.partner_side}`;
+  const fasta = [], tsv = [["sample", R.sample_id], ["fragment", f.name], ["join", join], ["contig_length", L], ["contig_junction", J], ["mate", f.mate]];
+  host.innerHTML = "";
+  const add = (cls, html, style) => { const d = document.createElement("div"); d.className = cls; d.innerHTML = html; if (style) d.style.cssText = style; host.appendChild(d); return d; };
+  add("fname", esc(f.name));
+  let mmAll = 0;
+  const per = f.mates.map((m, i) => {
+    let mm = 0, nc = 0, rd = "", cg = "", sd = "";
+    for (let k = 0; k < m.seq.length; k++){
+      const col = m.start + k, inC = col >= 0 && col < L, b = m.seq[k];
+      const a = UN(b), q = inC ? UN(seq[col]) : null;
+      const isMM = inC && a !== null && q !== null && a !== q;
+      if (inC && (a === null || q === null)) nc++;
+      if (isMM) mm++;
+      const st = (isMM ? "color:var(--mm);font-weight:700;" : inC ? "font-weight:700;" : "color:var(--pmuted);") + (ov.has(col) ? "text-decoration:underline;text-underline-offset:2px;" : "");
+      rd += `<span style="${st}">${esc(b)}</span>`;
+      cg += inC ? `<span style="color:${isMM ? "var(--mm)" : "var(--ink2)"}">${esc(seq[col])}</span>` : "<span>&nbsp;</span>";
+      sd += inC ? `<span style="color:${sideCol(col)}">${sideCh(col)}</span>` : "<span>&nbsp;</span>";
+    }
+    mmAll += mm;
+    return {m, i, mm, nc, rd, cg, sd, a: Math.max(0, m.start), b: Math.min(L, m.start + m.seq.length)};
+  });
+  const crosses = f.mates.filter(m => m.junction).length;
+  const span = [Math.min(...per.map(p => p.a)), Math.max(...per.map(p => p.b))];
+  const mateTxt = {found: "both reads placed on the contig", off_contig: "the mate was found but shares too little sequence with the contig to place", missing: "the mate was not next to this read in the BAM (or the read is unpaired)"}[f.mate];
+  add("meta", `${esc(join)} · ${f.mates.length + (f.unplaced_mate ? 1 : 0)} read(s) · contig ${fmt(span[0])}–${fmt(span[1])} · mismatch ${mmAll} · ${crosses} read${crosses === 1 ? "" : "s"} cross${crosses === 1 ? "es" : ""} the join · ${mateTxt}`);
+  const bar = add("meta", "", "margin:6px 0 10px");
+  const b1 = cpyBtn("copy fragment as FASTA", () => fasta.join("\n") + "\n"); b1.style.marginLeft = "0"; bar.appendChild(b1);
+  bar.appendChild(cpyBtn("copy metrics", () => tsv.map(x => x.join("\t")).join("\n") + "\n"));
+  add("meta", `<b>bold</b> = base the contig accounts for · <span style="color:var(--pmuted)">grey</span> = past a contig end · <span style="text-decoration:underline;text-underline-offset:2px">underlined</span> = covered by both reads · <span style="color:var(--mm);font-weight:700">red</span> = differs from the contig. Rows: the read, the contig at the same columns, and the side of the join (<span style="color:var(--pass)">left</span> / <span style="color:var(--chim)">right</span>: V = ${esc(r.type)}, ${placedH ? "H = human" : "o = other DNA"}). Reads are shown on the contig's strand (${esc(r.type)} forward), not necessarily as sequenced.`);
+  per.forEach(p => {
+    const lab = `read ${p.i + 1}`;
+    fasta.push(`>${R.sample_id} ${join} ${f.name}/${lab}${p.m.junction ? " crosses_join" : " mate"} contig_strand\n${p.m.seq}`);
+    tsv.push([`${lab}.role`, p.m.junction ? "crosses the join" : "mate"], [`${lab}.length`, p.m.seq.length], [`${lab}.contig_start`, p.m.start], [`${lab}.mismatches`, p.mm], [`${lab}.no_calls`, p.nc], [`${lab}.seq`, p.m.seq]);
+    const cap = add("cap", `${lab} · ${p.m.junction ? "crosses the join" : "mate"} · ${p.m.seq.length} bp · contig ${fmt(p.a)}–${fmt(p.b)} · mismatch ${p.mm}${p.nc ? " · no-call " + p.nc : ""} `);
+    cap.appendChild(cpyBtn("copy", () => p.m.seq));
+    add("seq", GUT("read") + p.rd);
+    add("seq", GUT("ctg") + p.cg, "margin:-6px 0 2px");
+    add("seq", GUT("side") + p.sd, "margin:-2px 0 8px;opacity:.85");
+  });
+  if (f.unplaced_mate){
+    const u = f.unplaced_mate;
+    fasta.push(`>${R.sample_id} ${join} ${f.name}/mate OFF-CONTIG as_sequenced\n${u}`);
+    tsv.push(["mate.off_contig_seq", u]);
+    const cap = add("cap", `mate · NOT on this contig · ${u.length} bp · as sequenced (the insert reaches past the contig, or the mate differs from it) `, "color:var(--mm)");
+    cap.appendChild(cpyBtn("copy", () => u));
+    add("seq", esc(u), "color:var(--pmuted)");
+  }
+  add("meta", "The input BAM is unaligned, so there is no alignment record (position, MAPQ, CIGAR) to show.", "color:var(--pmuted)");
+}
+document.addEventListener("click", ev => {
+  const t = ev.target.closest && ev.target.closest(".pile-wrap rect[data-f]"); if (!t) return;
+  const wrap = t.closest(".pile-wrap"), r = PILES[+wrap.dataset.pid], f = r && r.contig.frags[+t.dataset.f];
+  const host = wrap.closest(".ev") && wrap.closest(".ev").querySelector(".fragdetail");
+  if (f && host) showFrag(host, r, f);
+});
 function contigCard(r){
   const c = r.contig, n = c.seq.length, J = c.junction;
   const vLen = c.viral_left ? J : n - J, oLen = n - vLen;
@@ -306,7 +388,8 @@ function contigCard(r){
   return `<div class="ev"><h4>${title}</h4>` +
     `<div class="meta">${fmt(r.molecules)} molecules · ${fmt(r.reads)} reads · ${fmt(r.distinct_partners)} distinct partner starts` +
     (placed ? ` · ${fmt(r.placed_kmers_agree)} of ${fmt(r.placed_kmers)} placed k-mers agree` : "") + ` · contig ${fmt(n)} bases · ${mates}</div>` +
-    bar + pileSVG(r) + pileLegend(r) +
+    bar + pileSVG(r, PILES.push(r) - 1) + pileLegend(r) +
+    `<div class="fragdetail"><span class="muted">Click a read pair in the pileup to pin its reads here (selectable, with copy).</span></div>` +
     `<div class="legend">${shown}Each row is a fragment (read pair); hover a row for its read name. The contig is built from the junction reads and the mates placed on it, so it reaches past one read length. Reads are placed without gaps: an insertion or deletion shows as a run of mismatches after it.</div></div>`;
 }
 
