@@ -26,6 +26,7 @@
 pub mod count;
 pub mod junctions;
 pub mod report;
+pub mod sites;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Write};
@@ -306,6 +307,10 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
         &js,
         &args.junctions_output,
     )?;
+    let sites = sites::group_sites(&jrows, args.site_window);
+    if let Some(p) = &args.sites_output {
+        sites::write_sites_table(&sites, &args.sample_id, args.site_window, p)?;
+    }
     if let (Some(path), Some(cov)) = (&args.html_report, &cov) {
         let tracks = report::tracks(&table, cov, &pos);
         report::write_report(
@@ -320,6 +325,8 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
                 adapter_trimmed: joins.adapter_trimmed(),
                 rows: &jrows,
                 placement: args.reference_positions.is_some(),
+                sites: &sites,
+                site_window: args.site_window,
             },
             &args.index,
             &args.viral_fasta,

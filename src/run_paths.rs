@@ -244,6 +244,7 @@ pub(crate) fn viral(a: &ViralArgs) -> RunPaths {
         .output("--typing-output", &a.typing_output)
         .output("--junctions-output", &a.junctions_output)
         .output_opt("--html-report", a.html_report.as_ref())
+        .output_opt("--sites-output", a.sites_output.as_ref())
 }
 
 /// `p` with `suffix` appended to its file name (`r.bam` + `.bai` = `r.bam.bai`).

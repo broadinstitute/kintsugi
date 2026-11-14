@@ -243,6 +243,15 @@ pub struct ViralArgs {
     #[arg(long)]
     pub html_report: Option<PathBuf>,
 
+    /// Optional sites TSV: placed joins grouped into candidate integration sites (one viral type,
+    /// one chromosome, junction bases within --site-window of one another, chained).
+    #[arg(long)]
+    pub sites_output: Option<PathBuf>,
+
+    /// Bases between neighbouring placed joins that still group them into one site.
+    #[arg(long, default_value_t = 500_000)]
+    pub site_window: u32,
+
     /// Consecutive viral k-mers a read needs (typing and joins alike).
     #[arg(long, default_value_t = 5)]
     pub min_kmer_block: usize,

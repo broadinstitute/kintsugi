@@ -20,6 +20,7 @@ use serde::Serialize;
 
 use super::count::{LoadedIndex, Typing, TypingRules};
 use super::junctions::{JunctionRow, Positions};
+use super::sites::Site;
 use super::{ReadTotals, RESEARCH_NOTICE};
 
 /// Joins whose evidence (reads at the wall) the page shows, and rows the page's table carries
@@ -34,6 +35,8 @@ pub(crate) struct Joins<'a> {
     pub rows: &'a [JunctionRow],
     /// Placement was attempted (--reference-positions given).
     pub placement: bool,
+    pub sites: &'a [Site],
+    pub site_window: u32,
 }
 
 /// Depth per type along its position record, accumulated read by read as a difference array.
@@ -161,6 +164,9 @@ struct Report<'a> {
     junctions_total: usize,
     placement: bool,
     junctions: &'a [JunctionRow],
+    sites: &'a [Site],
+    sites_total: usize,
+    site_window: u32,
 }
 
 /// The coverage tracks shown: every type called `detected`, in table order.
@@ -221,6 +227,9 @@ pub(crate) fn write_report(
         junctions_total: joins.rows.len(),
         placement: joins.placement,
         junctions: &joins.rows[..joins.rows.len().min(TABLE_ROWS)],
+        sites: &joins.sites[..joins.sites.len().min(TABLE_ROWS)],
+        sites_total: joins.sites.len(),
+        site_window: joins.site_window,
     };
     const TEMPLATE: &str = include_str!("report_template.html");
     let json = serde_json::to_string(&rep).context("failed to serialise viral report")?;
@@ -312,6 +321,8 @@ mod tests {
                 adapter_trimmed: 0,
                 rows: &[],
                 placement: false,
+                sites: &[],
+                site_window: 500_000,
             },
             Path::new("i.tsv"),
             Path::new("v.fa"),

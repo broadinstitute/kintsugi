@@ -53,12 +53,15 @@
   .ev .mm{color:var(--crit,#b3261e);font-weight:700} .ev .dot{color:var(--muted)}
   @media (prefers-color-scheme: dark){ .ev .cv{color:#a78bfa} .ev .ch{color:#22d3ee} .ev .mm{color:#f85149} }
   .legend{font-size:12px;color:var(--muted);margin:6px 0 0}
+  .summary{border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:8px;padding:10px 14px;margin:12px 0;background:var(--card)}
+  .summary p{margin:4px 0} .summary b{font-weight:600}
   .tag{font-size:12px;color:var(--muted)}
 </style>
 </head>
 <body>
 <header><div><h1 id="title">kintsugi viral</h1><div class="muted" id="sub"></div></div></header>
 <div class="notice" id="notice"></div>
+<div class="summary" id="summary"></div>
 <div class="cards" id="cards"></div>
 <h2>HPV types</h2>
 <p class="muted">One row per type with any typed molecule. <b>call</b>: <i>detected</i> at the molecule floor or above,
@@ -72,6 +75,10 @@ of the type's own k-mers before assignment. <b>breadth</b>: share of the best-ma
 base). Zero depth can mean the sample lacks that stretch, or that its lineage differs there, or that the stretch's k-mers
 are shared with the human genome and are not in the index: a gap is a prompt to look, not a finding.</p>
 <div id="tracks"></div>
+<h2>Candidate integration sites</h2>
+<p class="muted" id="sitesintro"></p>
+<div class="tablewrap"><table id="sites"></table></div>
+<div id="moresites"></div>
 <h2>Candidate joins</h2>
 <p class="muted" id="joinsintro"></p>
 <div class="tablewrap"><table id="joins"></table></div>
@@ -236,7 +243,47 @@ function contigCard(r){
     `</div></div>`;
 }
 
-header(); types(); tracks(); joins(); settings();
+function summary(){
+  const t = R.typing, det = t.rows.filter(r => r.call === "detected");
+  const tot = det.reduce((a, r) => a + r.molecules, 0) || 1;
+  const typeLine = det.length ? det.map(r => {
+    const share = r.molecules / tot;
+    const lin = r.lineage ? `, lineage ${esc(r.lineage.replace(/^[^_]+_/, ""))}` : "";
+    const cov = r.breadth == null ? "" : `, ${(100*r.breadth).toFixed(1)}% of its genome's own k-mers seen`;
+    const note = det.length > 1 && share < 0.001 ? ` <span class="muted">(${(100*share).toFixed(3)}% of HPV molecules: consistent with carryover, not infection)</span>` : "";
+    return `<b>${esc(r.type)}</b>: ${fmt(r.molecules)} molecules${lin}${cov}${note}`;
+  }).join("<br>") : "No HPV type detected.";
+  const S = R.sites, strong = S.filter(x => x.molecules >= 10), mid = S.filter(x => x.molecules >= 2 && x.molecules < 10), one = S.filter(x => x.molecules < 2);
+  const place = x => `${esc(x.chrom)}:${fmt(x.start)}${x.end !== x.start ? "–" + fmt(x.end) : ""}`;
+  let siteLine;
+  if (!R.placement) siteLine = "Integration sites were not looked for (no --reference-positions).";
+  else if (!S.length) siteLine = "No placed HPV–human join, so no candidate integration site.";
+  else {
+    const top = strong.slice(0, 3).map(x => `${esc(x.type)} at <b>${place(x)}</b> (${fmt(x.molecules)} molecules, ${x.joins.length} join${x.joins.length > 1 ? "s" : ""})`);
+    siteLine = (strong.length ? `<b>${strong.length}</b> candidate integration site${strong.length > 1 ? "s" : ""} with 10 or more molecules` + (top.length ? `: ${top.join("; ")}${strong.length > 3 ? "; …" : ""}.` : ".") : "No candidate site reaches 10 molecules.") +
+      ` <span class="muted">${fmt(mid.length)} more with 2–9 molecules and ${fmt(one.length)} with a single molecule (single-molecule joins are mostly library chimeras).</span>`;
+  }
+  el("summary").innerHTML = `<p>${typeLine}</p><p>${siteLine}</p><p class="muted">Candidates only: nothing on this page is a call. Molecules here are read names (one per read pair in data without UMIs).</p>`;
+}
+
+function sites(){
+  const S = R.sites;
+  el("sitesintro").innerHTML = `Placed joins of one HPV type whose human ends lie on one chromosome within ${fmt(R.site_window)} bases of each other, grouped: an integrated piece of HPV usually shows as a join at each of its ends. ${fmt(R.sites_total)} sites; joins that could not be placed are not grouped.` +
+    (R.sites_total > S.length ? ` The page carries the first ${fmt(S.length)}.` : "");
+  const head = "<tr><th>site</th><th>type</th><th>human location</th><th>span</th><th>molecules</th><th>joins (HPV end · molecules)</th></tr>";
+  const row = x => `<tr><td>${esc(x.id)}</td><td>${esc(x.type)}</td><td class="mono">${esc(x.chrom)}:${fmt(x.start)}${x.end !== x.start ? "–" + fmt(x.end) : ""}</td>` +
+    `<td class="n">${x.end === x.start ? "1 base" : fmt(x.end - x.start + 1) + " bases"}</td><td class="n">${fmt(x.molecules)}</td>` +
+    `<td>${x.joins.slice(0, 6).map(j => `${fmt(j.viral_wall)}${j.partner_side} · ${fmt(j.molecules)}`).join(", ")}${x.joins.length > 6 ? `, +${x.joins.length - 6} more` : ""}</td></tr>`;
+  const render = list => { el("sites").innerHTML = head + (list.length ? list.map(row).join("") : `<tr><td colspan="6" class="muted">No candidate site.</td></tr>`); };
+  const multi = S.filter(x => x.molecules >= 2);
+  render(multi.slice(0, 20));
+  if (S.length > Math.min(20, multi.length)) {
+    el("moresites").innerHTML = `<button class="link" id="ms">Show all ${fmt(S.length)} sites, including single-molecule ones</button>`;
+    el("ms").onclick = () => { render(S); el("moresites").innerHTML = ""; };
+  }
+}
+
+header(); summary(); types(); tracks(); sites(); joins(); settings();
 </script>
 </body>
 </html>
