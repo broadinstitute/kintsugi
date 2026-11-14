@@ -158,6 +158,226 @@ pub(crate) fn write_sites_table(
     Ok(())
 }
 
+/// One end of a site's integrated viral piece: the strongest join on that side.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct SiteEnd {
+    pub viral_wall: u32,
+    pub molecules: usize,
+    pub human_pos: u32,
+    /// The human sequence runs from `human_pos` toward higher (`+`) or lower coordinates, away
+    /// from the viral piece.
+    pub human_direction: &'static str,
+}
+
+/// A human gene near a site (one transcript per gene: MANE Select, else the longest).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct NearGene {
+    pub name: String,
+    /// 1-based, inclusive.
+    pub start: u32,
+    pub end: u32,
+    pub strand: char,
+    /// Protein-coding (the chosen transcript has a CDS).
+    pub coding: bool,
+    pub exons: Vec<(u32, u32)>,
+}
+
+/// What the genome-path view draws for one site.
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct SiteView {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub ty: String,
+    pub record: String,
+    pub viral_len: u32,
+    pub chrom: String,
+    pub start: u32,
+    pub end: u32,
+    pub molecules: usize,
+    /// Read along the viral forward strand: human, then the viral piece from `left.viral_wall`
+    /// (the strongest `-` join), ... to `right.viral_wall` (the strongest `+` join), then human.
+    /// An end not seen is `None`.
+    pub left: Option<SiteEnd>,
+    pub right: Option<SiteEnd>,
+    pub joins: Vec<SiteJoin>,
+    pub viral_genes: Vec<(String, u32, u32)>,
+    /// The chromosome's bands (0-based start, end, name, stain) and the band at the site.
+    pub bands: Vec<(i64, i64, String, String)>,
+    pub band: Option<String>,
+    /// The human window drawn, and the genes within CONTEXT_PAD of the site (the page draws those
+    /// in the window and names the nearest coding genes from all of them).
+    pub window: (u32, u32),
+    pub genes: Vec<NearGene>,
+}
+
+/// The viral genes of each record from a TSV `record gene start end` (1-based, inclusive).
+pub(crate) fn read_viral_genes(
+    path: &std::path::Path,
+) -> anyhow::Result<BTreeMap<String, Vec<(String, u32, u32)>>> {
+    use anyhow::Context;
+    let mut out: BTreeMap<String, Vec<(String, u32, u32)>> = BTreeMap::new();
+    let text =
+        std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+    for (i, line) in text.lines().enumerate() {
+        if line.starts_with('#') || line.trim().is_empty() {
+            continue;
+        }
+        let f: Vec<&str> = line.split('\t').collect();
+        let parsed = (f.len() == 4)
+            .then(|| {
+                Some((
+                    f[0],
+                    f[1],
+                    f[2].parse::<u32>().ok()?,
+                    f[3].parse::<u32>().ok()?,
+                ))
+            })
+            .flatten();
+        let Some((rec, gene, a, b)) = parsed else {
+            anyhow::bail!(
+                "{} line {}: expected record, gene, start, end",
+                path.display(),
+                i + 1
+            );
+        };
+        out.entry(rec.to_string())
+            .or_default()
+            .push((gene.to_string(), a, b));
+    }
+    for v in out.values_mut() {
+        v.sort_by_key(|g| (g.1, g.2));
+    }
+    Ok(out)
+}
+
+/// Genes this far either side of a site are sent for naming its neighbours.
+const CONTEXT_PAD: u32 = 1_000_000;
+
+/// The views for the sites with at least `min_molecules` (at most `max` of them, in site order).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn views(
+    sites: &[Site],
+    records: &BTreeMap<String, (String, u32)>,
+    viral_genes: &BTreeMap<String, Vec<(String, u32, u32)>>,
+    cytobands: Option<&std::path::Path>,
+    gene_annotation: Option<&std::path::Path>,
+    min_molecules: usize,
+    max: usize,
+) -> anyhow::Result<Vec<SiteView>> {
+    let chosen: Vec<&Site> = sites
+        .iter()
+        .filter(|s| s.molecules >= min_molecules)
+        .take(max)
+        .collect();
+    if chosen.is_empty() {
+        return Ok(Vec::new());
+    }
+    let chroms: std::collections::HashSet<String> =
+        chosen.iter().map(|s| s.chrom.clone()).collect();
+    let bands = match cytobands {
+        Some(p) => crate::fusions::path_plot::load_cytobands(p, &chroms)?,
+        None => Default::default(),
+    };
+    let win = |s: &Site| {
+        let pad = ((s.end - s.start) / 2).max(25_000);
+        (
+            s.start.saturating_sub(pad).max(1),
+            s.end.saturating_add(pad),
+        )
+    };
+    let ctx = |s: &Site| {
+        let (a, b) = win(s);
+        (
+            a.min(s.start.saturating_sub(CONTEXT_PAD)).max(1),
+            b.max(s.end.saturating_add(CONTEXT_PAD)),
+        )
+    };
+    let windows: Vec<(String, u32, u32)> = chosen
+        .iter()
+        .map(|s| {
+            let (a, b) = ctx(s);
+            (s.chrom.clone(), a, b)
+        })
+        .collect();
+    let transcripts = match gene_annotation {
+        Some(p) => crate::build_fusion_index::parse_transcripts(p, &|_, c, st, en| {
+            windows
+                .iter()
+                .any(|(wc, a, b)| wc == c && (st as u64) < *b as u64 && (en as u64) >= *a as u64)
+        })?,
+        None => Vec::new(),
+    };
+    let mut out = Vec::new();
+    for s in chosen {
+        let (wa, wb) = win(s);
+        let (ca, cb) = ctx(s);
+        // one transcript per gene: MANE Select, else the longest
+        let mut best: BTreeMap<&str, &crate::build_fusion_index::Transcript> = BTreeMap::new();
+        for t in transcripts.iter().filter(|t| {
+            t.chrom == s.chrom && (t.start as u64) < cb as u64 && (t.end as u64) >= ca as u64
+        }) {
+            let e = best.entry(t.gene.as_str()).or_insert(t);
+            let key = |x: &crate::build_fusion_index::Transcript| (x.mane, x.end - x.start);
+            if key(t) > key(e) {
+                *e = t;
+            }
+        }
+        let mut genes: Vec<NearGene> = best
+            .values()
+            .map(|t| NearGene {
+                name: t.gene.clone(),
+                start: t.start as u32 + 1,
+                end: t.end as u32,
+                strand: t.strand,
+                coding: t.cds.is_some(),
+                exons: t
+                    .exons
+                    .iter()
+                    .map(|&(a, b)| (a as u32 + 1, b as u32))
+                    .collect(),
+            })
+            .collect();
+        genes.sort_by_key(|g| (g.start, g.end));
+        let end_of = |side: &str| {
+            s.joins
+                .iter()
+                .filter(|j| j.partner_side == side)
+                .max_by_key(|j| (j.molecules, std::cmp::Reverse(j.human_pos)))
+                .map(|j| SiteEnd {
+                    viral_wall: j.viral_wall,
+                    molecules: j.molecules,
+                    human_pos: j.human_pos,
+                    human_direction: j.human_direction,
+                })
+        };
+        let cb = bands.get(&s.chrom).cloned().unwrap_or_default();
+        let mid = (s.start as i64 + s.end as i64) / 2;
+        let band = (!cb.is_empty())
+            .then(|| crate::fusions::path_plot::band_at(&cb, mid).to_string())
+            .filter(|b| !b.is_empty());
+        let (record, len) = records.get(&s.ty).cloned().unwrap_or_default();
+        out.push(SiteView {
+            id: s.id.clone(),
+            ty: s.ty.clone(),
+            viral_genes: viral_genes.get(&record).cloned().unwrap_or_default(),
+            record,
+            viral_len: len,
+            chrom: s.chrom.clone(),
+            start: s.start,
+            end: s.end,
+            molecules: s.molecules,
+            left: end_of("-"),
+            right: end_of("+"),
+            joins: s.joins.clone(),
+            bands: cb,
+            band,
+            window: (wa, wb),
+            genes,
+        });
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -229,5 +449,80 @@ mod tests {
         );
         // a smaller window splits the chained site
         assert_eq!(group_sites(&rows, 300_000).len(), 5);
+    }
+
+    #[test]
+    fn a_site_view_reads_human_then_the_viral_piece_then_human() {
+        let rows = vec![
+            row("HPV16", 880, "+", 300, Some(("chr13", 73_456_962))),
+            row("HPV16", 3385, "-", 250, Some(("chr13", 73_214_733))),
+            row("HPV16", 2000, "-", 4, Some(("chr13", 73_300_000))),
+            row("HPV16", 100, "+", 3, Some(("chr2", 5_000))),
+        ];
+        let sites = group_sites(&rows, 500_000);
+        let records: BTreeMap<String, (String, u32)> =
+            [("HPV16".to_string(), ("HPV16_Ref".to_string(), 7906))].into();
+        let genes: BTreeMap<String, Vec<(String, u32, u32)>> = [(
+            "HPV16_Ref".to_string(),
+            vec![("E2".to_string(), 2756, 3853)],
+        )]
+        .into();
+        let v = views(&sites, &records, &genes, None, None, 10, 10).unwrap();
+        // the chr2 site has 3 molecules, under the floor
+        assert_eq!(v.len(), 1);
+        let v = &v[0];
+        assert_eq!((v.record.as_str(), v.viral_len), ("HPV16_Ref", 7906));
+        // the strongest `-` join starts the piece; the strongest `+` join ends it
+        assert_eq!(
+            v.left.as_ref().map(|e| (e.viral_wall, e.molecules)),
+            Some((3385, 250))
+        );
+        assert_eq!(
+            v.right.as_ref().map(|e| (e.viral_wall, e.molecules)),
+            Some((880, 300))
+        );
+        assert_eq!(v.joins.len(), 3);
+        assert_eq!(v.viral_genes, vec![("E2".to_string(), 2756, 3853)]);
+        // no annotation or bands given: none drawn, the window still padded around the site
+        assert!(v.genes.is_empty() && v.bands.is_empty() && v.band.is_none());
+        assert!(v.window.0 < v.start && v.window.1 > v.end);
+    }
+
+    #[test]
+    fn a_site_seen_from_one_end_has_no_other_end() {
+        let rows = vec![row("HPV16", 880, "+", 30, Some(("chr6", 1_000_000)))];
+        let sites = group_sites(&rows, 500_000);
+        let v = views(
+            &sites,
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            None,
+            None,
+            10,
+            10,
+        )
+        .unwrap();
+        assert!(v[0].left.is_none() && v[0].right.is_some());
+    }
+
+    #[test]
+    fn viral_genes_are_read_per_record_in_order() {
+        let dir = std::env::temp_dir().join(format!("viral_genes_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("g.tsv");
+        std::fs::write(
+            &p,
+            "# record gene start end\nV1_Ref\tE2\t50\t90\nV1_Ref\tE1\t10\t60\nV2_Ref\tL1\t5\t9\n",
+        )
+        .unwrap();
+        let g = read_viral_genes(&p).unwrap();
+        assert_eq!(
+            g["V1_Ref"],
+            vec![("E1".to_string(), 10, 60), ("E2".to_string(), 50, 90)]
+        );
+        assert_eq!(g["V2_Ref"].len(), 1);
+        std::fs::write(&p, "V1_Ref\tE2\tfifty\t90\n").unwrap();
+        assert!(read_viral_genes(&p).is_err(), "a bad line is an error");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

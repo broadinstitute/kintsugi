@@ -313,6 +313,26 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
     }
     if let (Some(path), Some(cov)) = (&args.html_report, &cov) {
         let tracks = report::tracks(&table, cov, &pos);
+        let records: std::collections::BTreeMap<String, (String, u32)> = idx
+            .types
+            .iter()
+            .enumerate()
+            .filter(|&(t, _)| pos.lengths[t] > 0)
+            .map(|(t, ty)| (ty.clone(), (pos.records[t].clone(), pos.lengths[t])))
+            .collect();
+        let viral_genes = match &args.viral_genes {
+            Some(p) => sites::read_viral_genes(p)?,
+            None => Default::default(),
+        };
+        let views = sites::views(
+            &sites,
+            &records,
+            &viral_genes,
+            args.cytobands.as_deref(),
+            args.gene_annotation.as_deref(),
+            report::VIEW_MIN_MOLECULES,
+            report::VIEW_SITES,
+        )?;
         report::write_report(
             path,
             &args.sample_id,
@@ -327,6 +347,7 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
                 placement: args.reference_positions.is_some(),
                 sites: &sites,
                 site_window: args.site_window,
+                views: &views,
             },
             &args.index,
             &args.viral_fasta,

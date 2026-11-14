@@ -7,6 +7,11 @@
 //! the candidate joins: a table of every join (up to TABLE_ROWS), and for the top EVIDENCE_ROWS
 //! the viral reference beside the wall with each distinct partner sequence aligned at it.
 //!
+//! **Genome paths**: for the strongest sites (VIEW_SITES, each with at least VIEW_MIN_MOLECULES), the
+//! inserted viral piece read as human, viral piece, human: the chromosome (--cytobands), the human
+//! genes around the site (--gene-annotation), and the viral genome with its genes (--viral-genes),
+//! with each join drawn from its human end to its viral wall. Each input is optional.
+//!
 //! **Depth**: for every calling read, the bases of a type's position record (its first record in
 //! --viral-fasta, normally its reference genome) that the read's mapped viral k-mers cover, each
 //! base counted once per read. A stretch the sample lacks shows as zero depth; so does a stretch
@@ -20,13 +25,16 @@ use serde::Serialize;
 
 use super::count::{LoadedIndex, Typing, TypingRules};
 use super::junctions::{JunctionRow, Positions};
-use super::sites::Site;
+use super::sites::{Site, SiteView};
 use super::{ReadTotals, RESEARCH_NOTICE};
 
 /// Joins whose evidence (reads at the wall) the page shows, and rows the page's table carries
 /// (the TSV has all of them).
 pub(crate) const EVIDENCE_ROWS: usize = 20;
 pub(crate) const TABLE_ROWS: usize = 500;
+/// Sites the page draws as a genome path: the strongest, with at least this many molecules.
+pub(crate) const VIEW_SITES: usize = 10;
+pub(crate) const VIEW_MIN_MOLECULES: usize = 10;
 
 /// The joins section's input.
 pub(crate) struct Joins<'a> {
@@ -37,6 +45,7 @@ pub(crate) struct Joins<'a> {
     pub placement: bool,
     pub sites: &'a [Site],
     pub site_window: u32,
+    pub views: &'a [SiteView],
 }
 
 /// Depth per type along its position record, accumulated read by read as a difference array.
@@ -167,6 +176,7 @@ struct Report<'a> {
     sites: &'a [Site],
     sites_total: usize,
     site_window: u32,
+    views: &'a [SiteView],
 }
 
 /// The coverage tracks shown: every type called `detected`, in table order.
@@ -230,6 +240,7 @@ pub(crate) fn write_report(
         sites: &joins.sites[..joins.sites.len().min(TABLE_ROWS)],
         sites_total: joins.sites.len(),
         site_window: joins.site_window,
+        views: joins.views,
     };
     const TEMPLATE: &str = include_str!("report_template.html");
     let json = serde_json::to_string(&rep).context("failed to serialise viral report")?;
@@ -323,6 +334,7 @@ mod tests {
                 placement: false,
                 sites: &[],
                 site_window: 500_000,
+                views: &[],
             },
             Path::new("i.tsv"),
             Path::new("v.fa"),

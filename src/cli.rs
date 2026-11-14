@@ -252,6 +252,20 @@ pub struct ViralArgs {
     #[arg(long, default_value_t = 500_000)]
     pub site_window: u32,
 
+    /// Optional viral gene table for the report's site diagrams: TSV `record gene start end`
+    /// (1-based, inclusive, in --viral-fasta coordinates).
+    #[arg(long)]
+    pub viral_genes: Option<PathBuf>,
+
+    /// Optional gene annotation (UCSC refGene/ncbiRefSeq table) for human genes near each site in
+    /// the report's site diagrams.
+    #[arg(long)]
+    pub gene_annotation: Option<PathBuf>,
+
+    /// Optional UCSC cytoBand table for the chromosome drawing in the report's site diagrams.
+    #[arg(long)]
+    pub cytobands: Option<PathBuf>,
+
     /// Consecutive viral k-mers a read needs (typing and joins alike).
     #[arg(long, default_value_t = 5)]
     pub min_kmer_block: usize,
