@@ -444,6 +444,8 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
                 unplaced: &unplaced,
                 genomes: &genomes,
                 input_filters: &filters,
+                event_min_molecules: args.event_min_molecules,
+                listing_min_molecules: args.site_view_min_molecules,
             },
             &args.index,
             &args.viral_fasta,

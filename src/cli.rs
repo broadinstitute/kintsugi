@@ -257,6 +257,11 @@ pub struct ViralArgs {
     #[arg(long, default_value_t = 2)]
     pub site_view_min_molecules: usize,
 
+    /// Events (placed sites and joins that could not be placed) with at least this many molecules
+    /// are listed as passing in the report; the rest are listed as filtered.
+    #[arg(long, default_value_t = 10)]
+    pub event_min_molecules: usize,
+
     /// At most this many site diagrams, strongest first.
     #[arg(long, default_value_t = 50)]
     pub site_views: usize,

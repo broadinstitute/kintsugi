@@ -48,6 +48,10 @@ pub(crate) struct Joins<'a> {
     pub genomes: &'a std::collections::BTreeMap<String, Genome>,
     /// Read filters recorded in the input's header (`input_filters`).
     pub input_filters: &'a [String],
+    /// The events rule: events with at least this many molecules pass.
+    pub event_min_molecules: usize,
+    /// Events with fewer molecules than this are not listed at all (counted only).
+    pub listing_min_molecules: usize,
 }
 
 /// A viral type's position record, its length and genes, for drawing its genome.
@@ -190,6 +194,8 @@ struct Report<'a> {
     unplaced: &'a [JunctionRow],
     genomes: &'a std::collections::BTreeMap<String, Genome>,
     input_filters: &'a [String],
+    event_min_molecules: usize,
+    listing_min_molecules: usize,
 }
 
 /// The coverage tracks shown: every type called `detected`, in table order.
@@ -257,6 +263,8 @@ pub(crate) fn write_report(
         unplaced: joins.unplaced,
         genomes: joins.genomes,
         input_filters: joins.input_filters,
+        event_min_molecules: joins.event_min_molecules,
+        listing_min_molecules: joins.listing_min_molecules,
     };
     const TEMPLATE: &str = include_str!("report_template.html");
     let json = serde_json::to_string(&rep).context("failed to serialise viral report")?;
@@ -354,6 +362,8 @@ mod tests {
                 unplaced: &[],
                 genomes: &Default::default(),
                 input_filters: &[],
+                event_min_molecules: 10,
+                listing_min_molecules: 2,
             },
             Path::new("i.tsv"),
             Path::new("v.fa"),

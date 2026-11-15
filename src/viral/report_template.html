@@ -91,6 +91,17 @@
   .gpchead{display:flex;justify-content:space-between;gap:12px;font-size:12px;color:var(--muted);margin-top:10px}
   .gpc .ev{background:var(--bg)}
   .hood{margin:8px 0} .hood summary{cursor:pointer;font-weight:600;font-size:13px}
+  .evtab{table-layout:fixed;width:100%} .evtab th, .evtab td{white-space:normal;overflow-wrap:anywhere;vertical-align:top}
+  .evtab td.det > .gp{max-width:100%;overflow:hidden}
+  @media (max-width:700px){ .evtab th:nth-child(4), .evtab td:nth-child(4), .evtab th:nth-child(7), .evtab td:nth-child(7),
+    .evtab th:nth-child(8), .evtab td:nth-child(8), .evtab th:nth-child(9), .evtab td:nth-child(9){display:none} .evtab td.det{display:table-cell} }
+  .evtab tr.ev{cursor:pointer} .evtab tr.ev:hover{background:var(--card)} .evtab tr.ev.open{background:var(--card)}
+  .evtab tr.filt td{color:var(--muted)} .evtab td.det{white-space:normal;padding:0 0 12px}
+  .evtab .caret{display:inline-block;width:12px;color:var(--muted)}
+  details.more{margin:8px 0;border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+  details.more summary, details.lvl summary{cursor:pointer;font-weight:600}
+  details.lvl{margin:10px 0}
+  .joinlist{margin:8px 0 0;padding:0;list-style:none} .joinlist li{margin:2px 0}
   .gp .story{margin:8px 0 0;font-size:13px} .gp .story b{font-weight:600}
   @media (prefers-color-scheme: dark){ .gp .hj{stroke:#22d3ee} .gp .kept{fill:#a78bfa} .gp .thread{stroke:#a78bfa} .gp .mark{fill:#f85149} }
 </style>
@@ -99,42 +110,30 @@
 <header><div><h1 id="title">kintsugi viral</h1><div class="muted" id="sub"></div></div></header>
 <div class="notice" id="notice"></div>
 <div class="summary" id="summary"></div>
+<h2>Events</h2>
+<p class="muted" id="evintro"></p>
+<label class="muted" style="font-size:13px"><input type="checkbox" id="showfilt" style="vertical-align:-2px"> Show filtered events</label>
+<table id="events" class="evtab"></table>
+<h2>More detail</h2>
+<details class="more"><summary>HPV types</summary>
 <div class="cards" id="cards"></div>
-<h2>HPV types</h2>
 <p class="muted">One row per type with any typed molecule. <b>call</b>: <i>detected</i> at the molecule floor or above,
 <i>below_floor</i> under it. <b>molecules</b> counts molecules assigned to the type; <b>typed</b>, molecules carrying a run
 of the type's own k-mers before assignment. <b>breadth</b>: share of the best-matching record's own k-mers seen;
 <b>lineage</b> is named only at the lineage floor.</p>
 <div class="tablewrap"><table id="types"></table></div>
-<div id="moretypes"></div>
-<h2>Read depth along each detected type's genome</h2>
+<div id="moretypes"></div></details>
+<details class="more"><summary>Read depth along each detected type's genome</summary>
 <p class="muted">Reads covering each base of the type's reference record, from their viral k-mers (each read counts once per
-base). Zero depth can mean the sample lacks that stretch, or that its lineage differs there, or that the stretch's k-mers
-are shared with the human genome and are not in the index: a gap is a prompt to look, not a finding.</p>
-<div id="tracks"></div>
-<h2>Candidate integration sites</h2>
-<p class="muted" id="sitesintro"></p>
-<div class="tablewrap"><table id="sites"></table></div>
-<div id="moresites"></div>
-<h3 style="font-size:14px;margin:20px 0 4px">Genome paths of the sites, most molecules first</h3>
-<p class="muted" id="pathsintro"></p>
-<div id="paths"></div>
-<h3 style="font-size:14px;margin:20px 0 4px">Joins that could not be placed</h3>
-<p class="muted" id="unplintro"></p>
-<div id="unpl"></div>
-<h2>Candidate joins</h2>
+base). Zero depth means one of: the sample lacks that stretch, its lineage differs there, or the stretch's k-mers are
+shared with the human genome and are not in the index.</p>
+<div id="tracks"></div></details>
+<details class="more"><summary>All joins (table)</summary>
 <p class="muted" id="joinsintro"></p>
 <div class="tablewrap"><table id="joins"></table></div>
-<div id="morejoins"></div>
-<h3 style="font-size:14px;margin:20px 0 4px">The joins with the most molecules, as junction contigs</h3>
-<p class="muted">For the joins with the most molecules: the <b>contig</b> is the sequence across the join, built from the
-reads that cross it and their mates (the most common base at each position). The bar shows its two parts, HPV (purple)
-and the other DNA (teal: human, placed; grey: not placed). Below it, the reads drawn as the fusion report draws them: one
-row per fragment (read pair), a red block where a read differs from the contig, a grey line joining a pair's two reads or a
-beige block where they overlap, and the join as an orange line.</p>
-<div id="evidence"></div>
-<h2>Run</h2>
-<dl id="settings"></dl>
+<div id="morejoins"></div></details>
+<details class="more"><summary>Run settings</summary>
+<dl id="settings"></dl></details>
 <div class="tip" id="tip"></div>
 <script>
 const R = /*__REPORT_JSON__*/null;
@@ -238,8 +237,6 @@ function joins(){
     el("morejoins").innerHTML = `<button class="link" id="mj">Show all ${fmt(J.length)} rows</button>`;
     el("mj").onclick = () => { render(J); el("morejoins").innerHTML = ""; };
   }
-  const ev = J.filter(r => r.contig);
-  el("evidence").innerHTML = ev.length ? ev.map(contigCard).join("") : `<p class="muted">No candidate join.</p>`;
 }
 
 /* The reads across a join, drawn as the fusion report draws its pileup: one row per fragment (read
@@ -417,60 +414,21 @@ function summary(){
     return `<b>${esc(r.type)}</b>: ${fmt(r.molecules)} molecules (${pct(r.molecules / tot)} of HPV molecules)${lin}${cov}`;
   }).join("<br>") : "No HPV type at the molecule floor.";
   const belowLine = below.length ? `<br><span class="muted">Below the molecule floor: ${below.map(r => `${esc(r.type)} (${fmt(r.molecules)})`).join(", ")}.</span>` : "";
-  let siteHtml;
-  if (!R.placement) siteHtml = "<p>Integration sites were not looked for (no --reference-positions).</p>";
+  let siteHtml = "";
+  if (!R.placement) siteHtml = "<p>Integration was not looked for (no --reference-positions).</p>";
   else {
-    const S = R.sites, big = S.filter(x => x.molecules >= 10), mid = S.filter(x => x.molecules >= 2 && x.molecules < 10), one = S.filter(x => x.molecules < 2);
-    const V = R.views || [];
-    const item = x => {
-      const v = V.find(w => w.id === x.id);
-      if (!v) return `<li>${esc(x.type)} at ${esc(x.chrom)}:${fmt(x.start)}: ${fmt(x.molecules)} molecules, ${x.joins.length} join${x.joins.length > 1 ? "s" : ""}.</li>`;
-      const F = hoodFacts(v);
-      const where = `${esc(v.chrom)}:${fmt(F.p)}${v.band ? ` (${esc(v.chrom.replace(/^chr/, ""))}${esc(v.band)})` : ""}`;
-      const genes = (F.inside.length ? `inside ${F.inside.map(g => `${esc(g.name)}${g.coding ? "" : " (non-coding)"}${geneSpot(g, F.p) ? ", " + geneSpot(g, F.p) : ""}`).join("; ")}` : "between genes") +
-        `; nearest protein-coding genes: ${F.left ? `${esc(F.left.name)} ${kb(F.dl)}` : "none within 1 Mb"} toward lower coordinates, ${F.right ? `${esc(F.right.name)} ${kb(F.dr)}` : "none within 1 Mb"} toward higher`;
-      const endTxt = (e, label) => {
-        if (!e) return `${label}: no join drawn`;
-        const r = (v.drawn || []).find(d => d.viral_wall === e.viral_wall && d.human_pos === e.human_pos);
-        const c = r && r.contig;
-        return `${label} (${esc(v.type)} base ${fmt(e.viral_wall)}, human ${esc(v.chrom)}:${fmt(e.human_pos)}): ${nm(e.molecules, "molecule")}` +
-          (c ? `, ${nm(c.distinct_spans, "distinct fragment span")} among ${nm(c.molecules_kept, "molecule")} examined` : "") +
-          (r && r.placed_kmers != null ? `, ${fmt(r.placed_kmers_agree)} of ${fmt(r.placed_kmers)} placed k-mers give this position` : "");
-      };
-      return `<li><b>${esc(v.id)}</b> ${esc(v.type)} at <b>${where}</b>: ${genes}.<br>${endTxt(v.left, "Start of the piece")}.<br>${endTxt(v.right, "End of the piece")}. ` +
-        `<span class="muted">${nm(v.molecules, "molecule")} over ${v.joins.length} join${v.joins.length > 1 ? "s" : ""} at the site.</span></li>`;
-    };
-    siteHtml = `<p><b>Placed sites with 10 or more molecules: ${big.length}</b>${big.length ? "" : "."}</p>` +
-      (big.length ? `<ul>${big.slice(0, 5).map(item).join("")}</ul>` + (big.length > 5 ? `<p class="muted">${big.length - 5} more in the sites table.</p>` : "") : "") +
-      `<p class="muted">Placed sites with 2–9 molecules: ${fmt(mid.length)}; with 1 molecule: ${fmt(one.length)}.</p>`;
-    const U = (R.junctions || []).filter(r => r.partner_class !== "placed" && r.molecules >= 10);
-    const byClass = {};
-    for (const r of U) (byClass[r.partner_class] = byClass[r.partner_class] || []).push(r);
-    const names = {human_unplaced: "human repeat DNA (no genome-unique k-mer)", not_human: "DNA with fewer than half its k-mers human", too_short: "too few bases to test", unplaced: "not placed"};
-    siteHtml += `<p><b>Joins with 10 or more molecules that could not be placed: ${U.length}</b>${U.length ? "" : "."}</p>` +
-      (U.length ? `<ul>${Object.entries(byClass).map(([k, rs]) => `<li>${names[k] || esc(k)}: ${rs.length} join${rs.length > 1 ? "s" : ""} (${rs.slice(0, 6).map(r => `${esc(r.type)} base ${fmt(r.viral_wall)}, ${fmt(r.molecules)} molecules`).join("; ")}${rs.length > 6 ? "; …" : ""})</li>`).join("")}</ul>` : "");
+    const MIN = R.event_min_molecules ?? 10;
+    const V = (R.views || []).filter(v => v.molecules >= MIN), U = (R.unplaced || []).filter(r => r.molecules >= MIN);
+    const places = V.map(v => { const F = hoodFacts(v); return `${esc(v.type)} at ${esc(v.chrom)}:${fmt(F.p)}${v.genes ? " (" + humanContext(v) + ")" : ""}, ${nm(v.molecules, "molecule")}`; });
+    siteHtml = `<p><b>Events with ${MIN} or more molecules: ${V.length + U.length}</b>` +
+      ` (placed sites: ${V.length}; joins with no single human position: ${U.length}).` +
+      (places.length ? `<br>${places.slice(0, 5).join("<br>")}${places.length > 5 ? "<br>…" : ""}` : "") + `</p>`;
   }
   const inLine = `<p class="muted">Input: ${fmt(R.records)} reads (${fmt(R.fragments)} fragments). ` +
     ((R.input_filters || []).length ? `The input's header records read filters applied before this run: ${R.input_filters.map(f => `<code>${esc(f)}</code> (${FILTER_MEANING(f)})`).join("; ")}.` : "The input's header records no samtools read filter.") + `</p>`;
   el("summary").innerHTML = `<p>${typeLine}${belowLine}</p>${siteHtml}${inLine}<p class="muted">No call is made on this page; it reports measurements. Molecules are read names (one per read pair in data without UMIs).</p>`;
 }
 
-function sites(){
-  const S = R.sites;
-  el("sitesintro").innerHTML = `Placed joins of one HPV type whose human ends lie on one chromosome within ${fmt(R.site_window)} bases of each other, grouped: an integrated piece of HPV usually shows as a join at each of its ends. ${fmt(R.sites_total)} sites; joins that could not be placed are not grouped.` +
-    (R.sites_total > S.length ? ` The page carries the first ${fmt(S.length)}.` : "");
-  const head = "<tr><th>site</th><th>type</th><th>human location</th><th>span</th><th>molecules</th><th>joins (HPV end · molecules)</th></tr>";
-  const row = x => `<tr><td>${esc(x.id)}</td><td>${esc(x.type)}</td><td class="mono">${esc(x.chrom)}:${fmt(x.start)}${x.end !== x.start ? "–" + fmt(x.end) : ""}</td>` +
-    `<td class="n">${x.end === x.start ? "1 base" : fmt(x.end - x.start + 1) + " bases"}</td><td class="n">${fmt(x.molecules)}</td>` +
-    `<td>${x.joins.slice(0, 6).map(j => `${fmt(j.viral_wall)}${j.partner_side} · ${fmt(j.molecules)}`).join(", ")}${x.joins.length > 6 ? `, +${x.joins.length - 6} more` : ""}</td></tr>`;
-  const render = list => { el("sites").innerHTML = head + (list.length ? list.map(row).join("") : `<tr><td colspan="6" class="muted">No candidate site.</td></tr>`); };
-  const multi = S.filter(x => x.molecules >= 2);
-  render(multi.slice(0, 20));
-  if (S.length > Math.min(20, multi.length)) {
-    el("moresites").innerHTML = `<button class="link" id="ms">Show all ${fmt(S.length)} sites, including single-molecule ones</button>`;
-    el("ms").onclick = () => { render(S); el("moresites").innerHTML = ""; };
-  }
-}
 
 // ---- genome paths ---------------------------------------------------------------------------
 const STAIN = {gneg:"#f3f4f6", gpos25:"#c8c8c8", gpos50:"#9a9a9a", gpos75:"#6b6b6b", gpos100:"#3a3a3a",
@@ -562,7 +520,7 @@ function geneHood(v){
   const side = (g, d, w) => g ? `<b>${esc(g.name)}</b>, ${kb(d)} ${w}` : `none within 1 Mb ${w}`;
   const lowerUpper = `Nearest protein-coding genes: ${side(F.left, F.dl, "toward lower coordinates")}; ${side(F.right, F.dr, "toward higher coordinates")}.`;
   const facts = (inTxt ? `The site falls inside ${inTxt}. ` : "The site falls between genes. ") + lowerUpper;
-  return `<details class="hood" open><summary>Genes around the site</summary><p class="story">${facts} <span class="muted">Positions from the annotation's chosen transcript per gene (MANE Select where available).</span></p>` +
+  return `<details class="hood lvl"><summary>Genes around the site</summary><p class="story">${facts} <span class="muted">Positions from the annotation's chosen transcript per gene (MANE Select where available).</span></p>` +
     `<svg viewBox="0 0 ${W} ${h2}" role="img" aria-label="genes around ${esc(v.id)}">${o1}${o2}</svg>` +
     `<div class="legend">Top: every gene within 500 kb, protein-coding solid and named, non-coding faint (named where there is room; hover for the rest); arrows give each gene's direction. Bottom: ${host ? `${esc(host.name)} close up, exons as boxes, introns as the line` : "the site and 50 kb either side"}. Red lines: the human ends of the site's joins.</div></details>`;
 }
@@ -668,44 +626,30 @@ function pathCard(v, vi){
       (b.length ? `; its ends fall inside <b>${b.join(", ")}</b>` : "") + (l.length ? `; it does not contain ${l.join(", ")}` : "") + ".";
   } else if (!parts) story = "Only one end of the piece was seen, so what it keeps is not known.";
   const ctx = v.genes.length || v.window ? humanContext(v) : "";
-  // the molecules at each end of the piece, stated for every site with both ends
-  const warn = Lf && Rt ? `<p class="meta" style="margin:6px 0 0">Molecules at the two ends: ${fmt(Lf.molecules)} at the start of the piece (${esc(v.type)} base ${fmt(Lf.viral_wall)}), ${fmt(Rt.molecules)} at its end (${esc(v.type)} base ${fmt(Rt.viral_wall)}).</p>` :
-    `<p class="meta" style="margin:6px 0 0">Only one end of the piece has a join drawn here: ${esc(v.type)} base ${fmt((Lf || Rt).viral_wall)}, ${fmt((Lf || Rt).molecules)} molecules.</p>`;
   const hidden = v.joins.length - shown.length;
   const moreJoins = (shown.length > 2 ? ` ${shown.length - 2} more join${shown.length > 3 ? "s" : ""} at this site ${shown.length > 3 ? "are" : "is"} drawn as thinner lines and not put in the path.` : "") +
     (hidden > 0 ? ` ${hidden} join${hidden > 1 ? "s" : ""} with fewer than ${floor} molecules ${hidden > 1 ? "are" : "is"} not drawn.` : "");
-  return `<div class="gp"><h4>${esc(v.id)}: ${esc(v.type)} in ${esc(v.chrom)}${v.band ? esc(v.band) : ""}${ctx ? ", " + ctx : ""}</h4>` +
-    `<div class="meta">${fmt(v.molecules)} molecules · ${v.joins.length} join${v.joins.length > 1 ? "s" : ""} · human ${esc(v.chrom)}:${fmt(v.start)}${v.end !== v.start ? "–" + fmt(v.end) : ""}</div>` +
-    bar + warn + `<p class="story">Read along ${esc(v.type)}'s forward strand: human DNA, then the viral piece, then human DNA. ${story}${moreJoins}</p>` +
+  const endTxt = (e, label) => {
+    if (!e) return `${label}: no join drawn.`;
+    const r = (v.drawn || []).find(d => d.viral_wall === e.viral_wall && d.human_pos === e.human_pos);
+    const c = r && r.contig;
+    return `${label} (${esc(v.type)} base ${fmt(e.viral_wall)}, human ${esc(v.chrom)}:${fmt(e.human_pos)}): ${nm(e.molecules, "molecule")}` +
+      (c ? `, ${nm(c.distinct_spans, "distinct fragment span")} among ${nm(c.molecules_kept, "molecule")} examined` : "") +
+      (r && r.placed_kmers != null ? `, ${fmt(r.placed_kmers_agree)} of ${fmt(r.placed_kmers)} placed k-mers give this position` : "") + ".";
+  };
+  const F = hoodFacts(v);
+  const geneLine = (F.inside.length ? `Inside ${F.inside.map(g => `${esc(g.name)}${g.coding ? "" : " (non-coding)"}${geneSpot(g, F.p) ? ", " + geneSpot(g, F.p) : ""}`).join("; ")}` : "Between genes") +
+    `; nearest protein-coding genes: ${F.left ? `${esc(F.left.name)} ${kb(F.dl)}` : "none within 1 Mb"} toward lower coordinates, ${F.right ? `${esc(F.right.name)} ${kb(F.dr)}` : "none within 1 Mb"} toward higher.`;
+  const joinList = shown.map(j => `<li><button class="link hit" data-k="${key(j)}">Reads across the join at ${esc(v.type)} base ${fmt(j.viral_wall)} (human DNA ${j.partner_side === "+" ? "after" : "before"} it, ${esc(v.chrom)}:${fmt(j.human_pos)}): ${nm(j.molecules, "molecule")}</button></li>`).join("");
+  return `<div class="gp">` +
+    `<p class="story">${geneLine}<br>${endTxt(Lf, "Start of the piece")}<br>${endTxt(Rt, "End of the piece")}<br><span class="muted">${nm(v.molecules, "molecule")} over ${v.joins.length} join${v.joins.length > 1 ? "s" : ""} at the site, human ${esc(v.chrom)}:${fmt(v.start)}${v.end !== v.start ? "–" + fmt(v.end) : ""}.</span></p>` +
+    bar + `<p class="story">Read along ${esc(v.type)}'s forward strand: human DNA, then the viral piece, then human DNA. ${story}${moreJoins}</p>` +
     geneHood(v) +
+    `<details class="lvl"><summary>Genome path: chromosome, human region, ${esc(v.type)} genome</summary>` +
     `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(v.id)}: where the ${esc(v.type)} piece sits in ${esc(v.chrom)} and which part of the ${esc(v.type)} genome it is">${svg}</svg>` +
-    `<div class="legend">Top: the chromosome, the site marked. Middle: the human region around the site, genes (boxes are exons, the arrow the direction), and each join's human end (the tick points the way the human DNA continues). Bottom: the ${esc(v.type)} genome; purple is the piece between the two ends with the most molecules, dashed genes have a piece end inside them. Lines join each human end to its ${esc(v.type)} base; thicker means more molecules; labels are ${esc(v.type)} base · molecules. <b>Click a line, label or tick</b> to show the reads across that join.</div><div class="gpc" id="gpc${vi}"></div></div>`;
-}
-function paths(){
-  const V = R.views || [], STRONG = 10;
-  const strong = V.filter(v => v.molecules >= STRONG).length, weak = V.length - strong;
-  el("pathsintro").innerHTML = V.length ?
-    `The inserted HPV piece at each site, read as a path from human DNA through HPV and back: the piece's ends are the site's join with the most molecules that has human DNA before the HPV wall, and the one with the most molecules that has human DNA after it. This is a reading of the joins, not an assembly: a site's other joins are shown but not put in the path. Sites with ${STRONG} or more molecules are drawn first` +
-    (weak ? `; ${weak} site${weak > 1 ? "s" : ""} with fewer than ${STRONG} molecules ${weak > 1 ? "are" : "is"} behind the button below.` : ".") :
-    (R.placement ? "No site reaches the diagram floor." : "Integration sites were not looked for (no --reference-positions).");
-  const card = i => pathCard(V[i], i);
-  el("paths").innerHTML = V.map((v, i) => i).filter(i => V[i].molecules >= STRONG).map(card).join("") +
-    (weak ? `<div id="weakpaths"><button class="link" id="showweak">Show ${weak} site${weak > 1 ? "s" : ""} with fewer than ${STRONG} molecules</button></div>` : "");
-  if (weak) el("showweak").onclick = () => { el("weakpaths").innerHTML = V.map((v, i) => i).filter(i => V[i].molecules < STRONG).map(card).join(""); };
-  el("paths").addEventListener("click", ev => {
-    const g = ev.target.closest(".hit"); if (!g) return;
-    const [vi, wk] = g.dataset.k.split(":"), v = V[+vi];
-    const row = (v.drawn || []).find(r => `${r.viral_wall}${r.partner_side}` === wk);
-    const box = el("gpc" + vi);
-    const card = box.closest(".gp");
-    card.querySelectorAll(".hit.sel").forEach(x => x.classList.remove("sel"));
-    if (box.dataset.k === g.dataset.k) { box.innerHTML = ""; box.dataset.k = ""; return; }
-    card.querySelectorAll(`.hit[data-k="${g.dataset.k}"]`).forEach(x => x.classList.add("sel"));
-    box.dataset.k = g.dataset.k;
-    box.innerHTML = `<div class="gpchead"><span>Reads across the join at ${esc(v.type)} base ${fmt(+wk.slice(0, -1))} (click it again to hide)</span><button class="link" onclick="const b=this.closest('.gpc');b.innerHTML='';b.dataset.k='';b.closest('.gp').querySelectorAll('.hit.sel').forEach(x=>x.classList.remove('sel'))">close</button></div>` +
-      (row && row.contig ? contigCard(row) : `<p class="muted">No contig could be built for this join (too few reads overlap at it).</p>`);
-    centerPiles(box);
-  });
+    `<div class="legend">Top: the chromosome, the site marked. Middle: the human region around the site, genes (boxes are exons, the arrow the direction), and each join's human end (the tick points the way the human DNA continues). Bottom: the ${esc(v.type)} genome; purple is the piece between the two ends with the most molecules, dashed genes have a piece end inside them. Lines join each human end to its ${esc(v.type)} base; thicker means more molecules; labels are ${esc(v.type)} base · molecules. <b>Click a line, label or tick</b> to show the reads across that join.</div></details>` +
+    `<details class="lvl" open><summary>Reads across each join</summary><ul class="joinlist">${joinList}</ul></details>` +
+    `<div class="gpc" id="gpc${vi}"></div></div>`;
 }
 
 // ---- joins that could not be placed ---------------------------------------------------------
@@ -736,31 +680,85 @@ function genomeStrip(r){
 }
 function unplCard(r, i){
   const share = r.partner_human_kmer_share == null ? "" : ` · ${(100 * r.partner_human_kmer_share).toFixed(0)}% of the other DNA's k-mers are human`;
-  return `<div class="gp"><h4>${esc(r.type)} base ${fmt(r.viral_wall)} joined to ${esc(UNPL_SHORT[r.partner_class] || r.partner_class)} DNA</h4>` +
-    `<div class="meta">${fmt(r.molecules)} molecules · ${fmt(r.reads)} reads · ${fmt(r.distinct_partners)} distinct partner starts${share}</div>` +
+  const c = r.contig;
+  return `<div class="gp">` +
+    `<div class="meta">${fmt(r.molecules)} molecules${c ? ` · ${nm(c.distinct_spans, "distinct fragment span")} among ${nm(c.molecules_kept, "molecule")} examined` : ""} · ${fmt(r.reads)} reads · ${fmt(r.distinct_partners)} distinct partner starts${share}</div>` +
     `<p class="story">The other DNA is ${UNPL_WHY[r.partner_class] || esc(r.partner_class)}. It lies ${r.partner_side === "+" ? "after" : "before"} ${esc(r.type)} base ${fmt(r.viral_wall)} (the arrow).</p>` +
     genomeStrip(r) +
     `<div><button class="link" data-u="${i}">Show the reads across this join</button></div><div class="gpc" id="upc${i}"></div></div>`;
 }
-function unplaced(){
-  const U = R.unplaced || [], STRONG = 10, strong = U.filter(r => r.molecules >= STRONG).length, weak = U.length - strong;
-  el("unplintro").innerHTML = U.length ?
-    `Joins whose other DNA has no single place in the human genome, so they belong to no site: human DNA with no genome-unique k-mer (a repeat), DNA of which fewer than half the k-mers are human, or too few bases to test. Joins with ${STRONG} or more molecules first` + (weak ? `; ${weak} with fewer than ${STRONG} behind the button below.` : ".") :
-    "Every join with enough molecules was placed.";
-  const card = i => unplCard(U[i], i), idx = U.map((r, i) => i);
-  el("unpl").innerHTML = idx.filter(i => U[i].molecules >= STRONG).map(card).join("") +
-    (weak ? `<div id="weakunpl"><button class="link" id="showweakunpl">Show ${weak} join${weak > 1 ? "s" : ""} with fewer than ${STRONG} molecules</button></div>` : "");
-  if (weak) el("showweakunpl").onclick = () => { el("weakunpl").innerHTML = idx.filter(i => U[i].molecules < STRONG).map(card).join(""); };
-  el("unpl").addEventListener("click", ev => {
-    const b = ev.target.closest("button[data-u]"); if (!b) return;
-    const i = +b.dataset.u, box = el("upc" + i), r = U[i];
-    if (box.innerHTML) { box.innerHTML = ""; b.textContent = "Show the reads across this join"; return; }
-    box.innerHTML = r.contig ? contigCard(r) : `<p class="muted">No contig could be built for this join.</p>`;
-    b.textContent = "Hide the reads"; centerPiles(box);
+function events(){
+  const V = R.views || [], U = R.unplaced || [], MIN = R.event_min_molecules ?? 10, LIST = R.listing_min_molecules ?? 2;
+  const E = V.map((v, i) => ({kind: "site", i, m: v.molecules, v})).concat(U.map((r, i) => ({kind: "join", i, m: r.molecules, r})))
+    .sort((a, b) => b.m - a.m);
+  const pass = E.filter(e => e.m >= MIN).length, filt = E.length - pass;
+  const notListed = (R.sites || []).filter(x => x.molecules < LIST).length;
+  el("evintro").innerHTML = `An event is a placed site (joins of one HPV type whose human ends lie on one chromosome within ${fmt(R.site_window)} bases) or a join whose other DNA has no single human position. ` +
+    `<b>Rule:</b> an event with ${MIN} or more molecules is listed; ${filt ? `${nm(filt, "event")} with ${LIST}–${MIN - 1} molecules ${filt === 1 ? "is" : "are"} filtered (shown with the switch below)` : `no event with ${LIST}–${MIN - 1} molecules`}` +
+    (notListed ? `; ${nm(notListed, "placed site")} with fewer than ${LIST} molecules ${notListed === 1 ? "is" : "are"} not listed (sites TSV)` : "") + `. Click an event to open it.`;
+  const head = `<tr><th style="width:18px"></th><th style="width:62px">type</th><th style="width:20%">where</th><th style="width:22%">genes</th><th style="width:12%">HPV base(s)</th><th style="width:9%">molecules</th><th style="width:10%">ends</th><th style="width:11%">distinct fragment spans</th><th>rule</th></tr>`;
+  const row = (e, k) => {
+    let where, genes, walls, ends, spans;
+    if (e.kind === "site"){
+      const v = e.v, F = hoodFacts(v);
+      where = `${esc(v.chrom)}:${fmt(F.p)}${v.band ? ` (${esc(v.chrom.replace(/^chr/, ""))}${esc(v.band)})` : ""}`;
+      genes = v.genes ? humanContext(v) : "—";
+      walls = [v.left, v.right].filter(Boolean).map(x => fmt(x.viral_wall)).join(", ");
+      ends = v.left && v.right ? `both (${fmt(v.left.molecules)}, ${fmt(v.right.molecules)})` : "one";
+      const best = (v.drawn || []).filter(r => r.contig).sort((a, b) => b.molecules - a.molecules)[0];
+      spans = best ? `${fmt(best.contig.distinct_spans)} / ${fmt(best.contig.molecules_kept)}` : "—";
+    } else {
+      const r = e.r;
+      where = UNPL_SHORT[r.partner_class] || esc(r.partner_class);
+      genes = "—"; walls = `${fmt(r.viral_wall)} (${r.partner_side === "+" ? "other DNA after" : "other DNA before"})`; ends = "one join";
+      spans = r.contig ? `${fmt(r.contig.distinct_spans)} / ${fmt(r.contig.molecules_kept)}` : "—";
+    }
+    const ok = e.m >= MIN;
+    return `<tr class="ev${ok ? "" : " filt"}" data-e="${k}"><td><span class="caret">▸</span></td><td>${esc(e.kind === "site" ? e.v.type : e.r.type)}</td><td class="mono">${where}</td><td>${genes}</td><td class="n">${walls}</td><td class="n">${fmt(e.m)}</td><td>${ends}</td><td class="n">${spans}</td>` +
+      `<td>${ok ? "listed" : `filtered: fewer than ${MIN} molecules`}</td></tr>`;
+  };
+  const render = () => {
+    const all = el("showfilt").checked;
+    const rows = E.map((e, k) => [e, k]).filter(([e]) => all || e.m >= MIN);
+    el("events").innerHTML = head + (rows.length ? rows.map(([e, k]) => row(e, k)).join("") :
+      `<tr><td colspan="9" class="muted">${R.placement ? (E.length ? `No event with ${MIN} or more molecules. Use the switch to show filtered events.` : "No event.") : "Integration was not looked for (no --reference-positions)."}</td></tr>`);
+  };
+  el("showfilt").onchange = render;
+  render();
+  el("events").addEventListener("click", ev => {
+    // the reads across a join (from the path diagram or the join list)
+    const g = ev.target.closest(".hit");
+    if (g){
+      const [vi, wk] = g.dataset.k.split(":"), v = V[+vi];
+      const r = (v.drawn || []).find(x => `${x.viral_wall}${x.partner_side}` === wk);
+      const box = el("gpc" + vi), card = box.closest(".gp");
+      card.querySelectorAll(".hit.sel").forEach(x => x.classList.remove("sel"));
+      if (box.dataset.k === g.dataset.k) { box.innerHTML = ""; box.dataset.k = ""; return; }
+      card.querySelectorAll(`.hit[data-k="${g.dataset.k}"]`).forEach(x => x.classList.add("sel"));
+      box.dataset.k = g.dataset.k;
+      box.innerHTML = `<div class="gpchead"><span>Reads across the join at ${esc(v.type)} base ${fmt(+wk.slice(0, -1))} (click it again to hide)</span></div>` +
+        (r && r.contig ? contigCard(r) : `<p class="muted">No contig could be built for this join.</p>`);
+      centerPiles(box); return;
+    }
+    const b = ev.target.closest("button[data-u]");
+    if (b){
+      const i = +b.dataset.u, box = el("upc" + i), r = U[i];
+      if (box.innerHTML) { box.innerHTML = ""; b.textContent = "Show the reads across this join"; return; }
+      box.innerHTML = r.contig ? contigCard(r) : `<p class="muted">No contig could be built for this join.</p>`;
+      b.textContent = "Hide the reads"; centerPiles(box); return;
+    }
+    // open or close an event
+    const tr = ev.target.closest("tr.ev"); if (!tr) return;
+    const nx = tr.nextElementSibling;
+    if (nx && nx.classList.contains("detrow")) { nx.remove(); tr.classList.remove("open"); tr.querySelector(".caret").textContent = "▸"; return; }
+    const e = E[+tr.dataset.e];
+    const d = document.createElement("tr"); d.className = "detrow";
+    d.innerHTML = `<td></td><td colspan="8" class="det">${e.kind === "site" ? pathCard(e.v, e.i) : unplCard(e.r, e.i)}</td>`;
+    tr.after(d); tr.classList.add("open"); tr.querySelector(".caret").textContent = "▾";
   });
 }
 
-header(); summary(); types(); tracks(); sites(); paths(); unplaced(); joins(); settings(); centerPiles();
+header(); summary(); types(); tracks(); events(); joins(); settings();
 </script>
 </body>
 </html>
