@@ -116,7 +116,7 @@ are shared with the human genome and are not in the index: a gap is a prompt to 
 <p class="muted" id="sitesintro"></p>
 <div class="tablewrap"><table id="sites"></table></div>
 <div id="moresites"></div>
-<h3 style="font-size:14px;margin:20px 0 4px">Genome paths of the strongest sites</h3>
+<h3 style="font-size:14px;margin:20px 0 4px">Genome paths of the sites, most molecules first</h3>
 <p class="muted" id="pathsintro"></p>
 <div id="paths"></div>
 <h3 style="font-size:14px;margin:20px 0 4px">Joins that could not be placed</h3>
@@ -126,13 +126,12 @@ are shared with the human genome and are not in the index: a gap is a prompt to 
 <p class="muted" id="joinsintro"></p>
 <div class="tablewrap"><table id="joins"></table></div>
 <div id="morejoins"></div>
-<h3 style="font-size:14px;margin:20px 0 4px">The strongest joins, as junction contigs</h3>
+<h3 style="font-size:14px;margin:20px 0 4px">The joins with the most molecules, as junction contigs</h3>
 <p class="muted">For the joins with the most molecules: the <b>contig</b> is the sequence across the join, built from the
 reads that cross it and their mates (the most common base at each position). The bar shows its two parts, HPV (purple)
 and the other DNA (teal: human, placed; grey: not placed). Below it, the reads drawn as the fusion report draws them: one
 row per fragment (read pair), a red block where a read differs from the contig, a grey line joining a pair's two reads or a
-beige block where they overlap, and the join as an orange line. A real junction shows many fragments agreeing on both sides
-of the join; a library chimera shows few, or fragments that disagree.</p>
+beige block where they overlap, and the join as an orange line.</p>
 <div id="evidence"></div>
 <h2>Run</h2>
 <dl id="settings"></dl>
@@ -147,7 +146,7 @@ function header(){
   document.title = "kintsugi viral: " + R.sample_id;
   el("title").textContent = "kintsugi viral: " + R.sample_id;
   el("sub").textContent = "kintsugi " + R.version + " experimental viral";
-  el("notice").textContent = R.notice + " Every call here is a research measurement; the floors are placeholders, not calibrated on negative samples.";
+  el("notice").textContent = R.notice + " The floors are placeholders, not calibrated on negative samples.";
   const t = R.typing;
   const cards = [["calling records", R.records], ["fragments", R.fragments], ["viral molecules", t.viral_molecules],
     ["untyped", t.unassigned], ["ambiguous", t.ambiguous], ["typed by several", t.multi_typed]];
@@ -222,9 +221,9 @@ function joins(){
   const J = R.junctions;
   el("joinsintro").innerHTML = `${fmt(R.junctions_total)} candidate joins from ${fmt(R.joined_reads)} reads with a join; no join is called. ` +
     `${fmt(R.adapter_trimmed)} reads ran into sequencing adapter and were cut at it before joins were looked for. ` +
-    `<b>class</b>: <i>placed</i> (mostly human, placed by its genome-unique k-mers), <i>human_unplaced</i> (human, nothing unique: repeats), ` +
-    `<i>not_human</i> (mostly absent from the human genome: vector, contaminant, or viral sequence missing from the index), <i>too_short</i>. ` +
-    `A human site in grey is not a placement: it is where the few genome-unique k-mers of a partner that is mostly not human landed.` +
+    `<b>class</b>: <i>placed</i> (at least half of the other DNA's k-mers are human, and its genome-unique k-mers give a position), <i>human_unplaced</i> (at least half human, no genome-unique k-mer: a repeat), ` +
+    `<i>not_human</i> (fewer than half of its k-mers are in the human genome), <i>too_short</i> (too few bases to test). ` +
+    `A human site in grey is not a placement: it is where the few genome-unique k-mers of a <i>not_human</i> partner landed.` +
     (R.placement ? "" : " Placement was not run (no --reference-positions).") +
     (R.junctions_total > J.length ? ` The page carries the first ${fmt(J.length)}; the TSV has all.` : "");
   const head = "<tr><th>type</th><th>viral wall</th><th>side</th><th>molecules</th><th>reads</th><th>partners</th><th>class</th><th>human site</th><th>k-mers agreeing</th><th>human share</th></tr>";
@@ -397,27 +396,63 @@ function contigCard(r){
     `<div class="legend">${shown}Each row is a fragment (read pair); hover a row for its read name. The contig is built from the junction reads and the mates placed on it, so it reaches past one read length. Reads are placed without gaps: an insertion or deletion shows as a run of mismatches after it.</div></div>`;
 }
 
+const nm = (n, w) => `${fmt(n)} ${w}${n === 1 ? "" : "s"}`;
+const FILTER_MEANING = t => {
+  const out = [];
+  const m = t.match(/-f (\S+)/); if (m) out.push(+m[1] & 2 ? "keeps only reads flagged as properly paired (both reads of a pair aligned to the same contig in the expected orientation)" : `keeps only reads with flag bits ${m[1]}`);
+  const q = t.match(/(?:-q|--min-MQ) (\S+)/); if (q) out.push(`keeps only reads with mapping quality ${q[1]} or more`);
+  const F = t.match(/-F (\S+)/); if (F) out.push(`drops reads with flag bits ${F[1]}`);
+  if (/-N /.test(t)) out.push("keeps or drops reads by a list of read names");
+  if (/-L /.test(t)) out.push("keeps reads in a list of regions");
+  if (/-e /.test(t)) out.push("keeps reads matching an expression");
+  return out.join("; ");
+};
 function summary(){
-  const t = R.typing, det = t.rows.filter(r => r.call === "detected");
+  const t = R.typing, det = t.rows.filter(r => r.call === "detected"), below = t.rows.filter(r => r.call === "below_floor");
   const tot = det.reduce((a, r) => a + r.molecules, 0) || 1;
+  const pct = x => x >= 0.1 ? `${(100 * x).toFixed(1)}%` : `${(100 * x).toPrecision(2)}%`;
   const typeLine = det.length ? det.map(r => {
-    const share = r.molecules / tot;
     const lin = r.lineage ? `, lineage ${esc(r.lineage.replace(/^[^_]+_/, ""))}` : "";
-    const cov = r.breadth == null ? "" : `, ${(100*r.breadth).toFixed(1)}% of its genome's own k-mers seen`;
-    const note = det.length > 1 && share < 0.001 ? ` <span class="muted">(${(100*share).toFixed(3)}% of HPV molecules: consistent with carryover, not infection)</span>` : "";
-    return `<b>${esc(r.type)}</b>: ${fmt(r.molecules)} molecules${lin}${cov}${note}`;
-  }).join("<br>") : "No HPV type detected.";
-  const S = R.sites, strong = S.filter(x => x.molecules >= 10), mid = S.filter(x => x.molecules >= 2 && x.molecules < 10), one = S.filter(x => x.molecules < 2);
-  const place = x => `${esc(x.chrom)}:${fmt(x.start)}${x.end !== x.start ? "–" + fmt(x.end) : ""}`;
-  let siteLine;
-  if (!R.placement) siteLine = "Integration sites were not looked for (no --reference-positions).";
-  else if (!S.length) siteLine = "No placed HPV–human join, so no candidate integration site.";
+    const cov = r.breadth == null ? "" : `, ${(100 * r.breadth).toFixed(1)}% of its genome's own k-mers seen`;
+    return `<b>${esc(r.type)}</b>: ${fmt(r.molecules)} molecules (${pct(r.molecules / tot)} of HPV molecules)${lin}${cov}`;
+  }).join("<br>") : "No HPV type at the molecule floor.";
+  const belowLine = below.length ? `<br><span class="muted">Below the molecule floor: ${below.map(r => `${esc(r.type)} (${fmt(r.molecules)})`).join(", ")}.</span>` : "";
+  let siteHtml;
+  if (!R.placement) siteHtml = "<p>Integration sites were not looked for (no --reference-positions).</p>";
   else {
-    const top = strong.slice(0, 3).map(x => `${esc(x.type)} at <b>${place(x)}</b> (${fmt(x.molecules)} molecules, ${x.joins.length} join${x.joins.length > 1 ? "s" : ""})`);
-    siteLine = (strong.length ? `<b>${strong.length}</b> candidate integration site${strong.length > 1 ? "s" : ""} with 10 or more molecules` + (top.length ? `: ${top.join("; ")}${strong.length > 3 ? "; …" : ""}.` : ".") : "No candidate site reaches 10 molecules.") +
-      ` <span class="muted">${fmt(mid.length)} more with 2–9 molecules and ${fmt(one.length)} with a single molecule (single-molecule joins are mostly library chimeras).</span>`;
+    const S = R.sites, big = S.filter(x => x.molecules >= 10), mid = S.filter(x => x.molecules >= 2 && x.molecules < 10), one = S.filter(x => x.molecules < 2);
+    const V = R.views || [];
+    const item = x => {
+      const v = V.find(w => w.id === x.id);
+      if (!v) return `<li>${esc(x.type)} at ${esc(x.chrom)}:${fmt(x.start)}: ${fmt(x.molecules)} molecules, ${x.joins.length} join${x.joins.length > 1 ? "s" : ""}.</li>`;
+      const F = hoodFacts(v);
+      const where = `${esc(v.chrom)}:${fmt(F.p)}${v.band ? ` (${esc(v.chrom.replace(/^chr/, ""))}${esc(v.band)})` : ""}`;
+      const genes = (F.inside.length ? `inside ${F.inside.map(g => `${esc(g.name)}${g.coding ? "" : " (non-coding)"}${geneSpot(g, F.p) ? ", " + geneSpot(g, F.p) : ""}`).join("; ")}` : "between genes") +
+        `; nearest protein-coding genes: ${F.left ? `${esc(F.left.name)} ${kb(F.dl)}` : "none within 1 Mb"} toward lower coordinates, ${F.right ? `${esc(F.right.name)} ${kb(F.dr)}` : "none within 1 Mb"} toward higher`;
+      const endTxt = (e, label) => {
+        if (!e) return `${label}: no join drawn`;
+        const r = (v.drawn || []).find(d => d.viral_wall === e.viral_wall && d.human_pos === e.human_pos);
+        const c = r && r.contig;
+        return `${label} (${esc(v.type)} base ${fmt(e.viral_wall)}, human ${esc(v.chrom)}:${fmt(e.human_pos)}): ${nm(e.molecules, "molecule")}` +
+          (c ? `, ${nm(c.distinct_spans, "distinct fragment span")} among ${nm(c.molecules_kept, "molecule")} examined` : "") +
+          (r && r.placed_kmers != null ? `, ${fmt(r.placed_kmers_agree)} of ${fmt(r.placed_kmers)} placed k-mers give this position` : "");
+      };
+      return `<li><b>${esc(v.id)}</b> ${esc(v.type)} at <b>${where}</b>: ${genes}.<br>${endTxt(v.left, "Start of the piece")}.<br>${endTxt(v.right, "End of the piece")}. ` +
+        `<span class="muted">${nm(v.molecules, "molecule")} over ${v.joins.length} join${v.joins.length > 1 ? "s" : ""} at the site.</span></li>`;
+    };
+    siteHtml = `<p><b>Placed sites with 10 or more molecules: ${big.length}</b>${big.length ? "" : "."}</p>` +
+      (big.length ? `<ul>${big.slice(0, 5).map(item).join("")}</ul>` + (big.length > 5 ? `<p class="muted">${big.length - 5} more in the sites table.</p>` : "") : "") +
+      `<p class="muted">Placed sites with 2–9 molecules: ${fmt(mid.length)}; with 1 molecule: ${fmt(one.length)}.</p>`;
+    const U = (R.junctions || []).filter(r => r.partner_class !== "placed" && r.molecules >= 10);
+    const byClass = {};
+    for (const r of U) (byClass[r.partner_class] = byClass[r.partner_class] || []).push(r);
+    const names = {human_unplaced: "human repeat DNA (no genome-unique k-mer)", not_human: "DNA with fewer than half its k-mers human", too_short: "too few bases to test", unplaced: "not placed"};
+    siteHtml += `<p><b>Joins with 10 or more molecules that could not be placed: ${U.length}</b>${U.length ? "" : "."}</p>` +
+      (U.length ? `<ul>${Object.entries(byClass).map(([k, rs]) => `<li>${names[k] || esc(k)}: ${rs.length} join${rs.length > 1 ? "s" : ""} (${rs.slice(0, 6).map(r => `${esc(r.type)} base ${fmt(r.viral_wall)}, ${fmt(r.molecules)} molecules`).join("; ")}${rs.length > 6 ? "; …" : ""})</li>`).join("")}</ul>` : "");
   }
-  el("summary").innerHTML = `<p>${typeLine}</p><p>${siteLine}</p><p class="muted">Candidates only: nothing on this page is a call. Molecules here are read names (one per read pair in data without UMIs).</p>`;
+  const inLine = `<p class="muted">Input: ${fmt(R.records)} reads (${fmt(R.fragments)} fragments). ` +
+    ((R.input_filters || []).length ? `The input's header records read filters applied before this run: ${R.input_filters.map(f => `<code>${esc(f)}</code> (${FILTER_MEANING(f)})`).join("; ")}.` : "The input's header records no samtools read filter.") + `</p>`;
+  el("summary").innerHTML = `<p>${typeLine}${belowLine}</p>${siteHtml}${inLine}<p class="muted">No call is made on this page; it reports measurements. Molecules are read names (one per read pair in data without UMIs).</p>`;
 }
 
 function sites(){
@@ -441,8 +476,6 @@ function sites(){
 const STAIN = {gneg:"#f3f4f6", gpos25:"#c8c8c8", gpos50:"#9a9a9a", gpos75:"#6b6b6b", gpos100:"#3a3a3a",
   acen:"#c0504d", gvar:"#b8c4d6", stalk:"#8aa1c1"};
 // Bases of the viral piece, read along the viral forward strand from `a` to `b` (1-based, may wrap).
-// Ends whose molecules differ by this factor or more get a warning.
-const ENDS_RATIO = 5;
 const segParts = (a, b, L) => a <= b ? [[a, b]] : [[a, L], [1, b]];
 const segLen = (a, b, L) => a <= b ? b - a + 1 : L - a + 1 + b;
 function geneFate(g, parts){
@@ -631,33 +664,33 @@ function pathCard(v, vi){
   if (parts && v.viral_genes.length){
     const by = f => v.viral_genes.filter(g => geneFate(g, parts) === f).map(g => esc(g[0]));
     const k = by("kept"), b = by("broken"), l = by("lost");
-    story = `The piece keeps ${k.length ? "<b>" + k.join(", ") + "</b> whole" : "no gene whole"}` +
-      (b.length ? `; it breaks <b>${b.join(", ")}</b>` : "") + (l.length ? `; it lacks ${l.join(", ")}` : "") + ".";
+    story = `The piece contains ${k.length ? "<b>" + k.join(", ") + "</b> whole" : "no gene whole"}` +
+      (b.length ? `; its ends fall inside <b>${b.join(", ")}</b>` : "") + (l.length ? `; it does not contain ${l.join(", ")}` : "") + ".";
   } else if (!parts) story = "Only one end of the piece was seen, so what it keeps is not known.";
   const ctx = v.genes.length || v.window ? humanContext(v) : "";
-  // ends this unequal are unlikely to be the two ends of one copy
-  const lopsided = Lf && Rt && Math.max(Lf.molecules, Rt.molecules) >= ENDS_RATIO * Math.min(Lf.molecules, Rt.molecules);
-  const warn = lopsided ? `<div class="notice" style="font-weight:400;margin:8px 0 0">The two ends are unequal: ${fmt(Lf.molecules)} molecules at the start of the piece, ${fmt(Rt.molecules)} at its end. The two ends of one inserted copy should have similar support, so these may belong to different copies (for example a run of HPV copies joined head to tail, whose inner HPV–HPV joins are not drawn). Read the piece drawn here as where HPV meets human DNA at this site, not as the inserted sequence.</div>` : "";
+  // the molecules at each end of the piece, stated for every site with both ends
+  const warn = Lf && Rt ? `<p class="meta" style="margin:6px 0 0">Molecules at the two ends: ${fmt(Lf.molecules)} at the start of the piece (${esc(v.type)} base ${fmt(Lf.viral_wall)}), ${fmt(Rt.molecules)} at its end (${esc(v.type)} base ${fmt(Rt.viral_wall)}).</p>` :
+    `<p class="meta" style="margin:6px 0 0">Only one end of the piece has a join drawn here: ${esc(v.type)} base ${fmt((Lf || Rt).viral_wall)}, ${fmt((Lf || Rt).molecules)} molecules.</p>`;
   const hidden = v.joins.length - shown.length;
-  const moreJoins = (shown.length > 2 ? ` The site's other joins (thinner lines) may be a rearranged locus, a second copy, or chimeras.` : "") +
+  const moreJoins = (shown.length > 2 ? ` ${shown.length - 2} more join${shown.length > 3 ? "s" : ""} at this site ${shown.length > 3 ? "are" : "is"} drawn as thinner lines and not put in the path.` : "") +
     (hidden > 0 ? ` ${hidden} join${hidden > 1 ? "s" : ""} with fewer than ${floor} molecules ${hidden > 1 ? "are" : "is"} not drawn.` : "");
   return `<div class="gp"><h4>${esc(v.id)}: ${esc(v.type)} in ${esc(v.chrom)}${v.band ? esc(v.band) : ""}${ctx ? ", " + ctx : ""}</h4>` +
     `<div class="meta">${fmt(v.molecules)} molecules · ${v.joins.length} join${v.joins.length > 1 ? "s" : ""} · human ${esc(v.chrom)}:${fmt(v.start)}${v.end !== v.start ? "–" + fmt(v.end) : ""}</div>` +
     bar + warn + `<p class="story">Read along ${esc(v.type)}'s forward strand: human DNA, then the viral piece, then human DNA. ${story}${moreJoins}</p>` +
     geneHood(v) +
     `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(v.id)}: where the ${esc(v.type)} piece sits in ${esc(v.chrom)} and which part of the ${esc(v.type)} genome it is">${svg}</svg>` +
-    `<div class="legend">Top: the chromosome, the site marked. Middle: the human region around the site, genes (boxes are exons, the arrow the direction), and each join's human end (the tick points the way the human DNA continues). Bottom: the ${esc(v.type)} genome; purple is the piece between the two strongest ends, dashed genes are broken by it. Lines join each human end to its ${esc(v.type)} base; thicker means more molecules; labels are ${esc(v.type)} base · molecules. <b>Click a line, label or tick</b> to show the reads across that join.</div><div class="gpc" id="gpc${vi}"></div></div>`;
+    `<div class="legend">Top: the chromosome, the site marked. Middle: the human region around the site, genes (boxes are exons, the arrow the direction), and each join's human end (the tick points the way the human DNA continues). Bottom: the ${esc(v.type)} genome; purple is the piece between the two ends with the most molecules, dashed genes have a piece end inside them. Lines join each human end to its ${esc(v.type)} base; thicker means more molecules; labels are ${esc(v.type)} base · molecules. <b>Click a line, label or tick</b> to show the reads across that join.</div><div class="gpc" id="gpc${vi}"></div></div>`;
 }
 function paths(){
   const V = R.views || [], STRONG = 10;
   const strong = V.filter(v => v.molecules >= STRONG).length, weak = V.length - strong;
   el("pathsintro").innerHTML = V.length ?
-    `The inserted HPV piece at each site, read as a path from human DNA through HPV and back: the piece's ends are the site's strongest join with human DNA before the HPV wall and the strongest with human DNA after it. This is a reading of the joins, not an assembly: a site's other joins are shown but not put in the path. Sites with ${STRONG} or more molecules are drawn first` +
-    (weak ? `; ${weak} weaker site${weak > 1 ? "s" : ""} (fewer than ${STRONG} molecules) are behind the button below. Weak sites are mostly one join with a few molecules, the pattern of a library chimera, not an insert.` : ".") :
+    `The inserted HPV piece at each site, read as a path from human DNA through HPV and back: the piece's ends are the site's join with the most molecules that has human DNA before the HPV wall, and the one with the most molecules that has human DNA after it. This is a reading of the joins, not an assembly: a site's other joins are shown but not put in the path. Sites with ${STRONG} or more molecules are drawn first` +
+    (weak ? `; ${weak} site${weak > 1 ? "s" : ""} with fewer than ${STRONG} molecules ${weak > 1 ? "are" : "is"} behind the button below.` : ".") :
     (R.placement ? "No site reaches the diagram floor." : "Integration sites were not looked for (no --reference-positions).");
   const card = i => pathCard(V[i], i);
   el("paths").innerHTML = V.map((v, i) => i).filter(i => V[i].molecules >= STRONG).map(card).join("") +
-    (weak ? `<div id="weakpaths"><button class="link" id="showweak">Show ${weak} weaker site${weak > 1 ? "s" : ""} (fewer than ${STRONG} molecules)</button></div>` : "");
+    (weak ? `<div id="weakpaths"><button class="link" id="showweak">Show ${weak} site${weak > 1 ? "s" : ""} with fewer than ${STRONG} molecules</button></div>` : "");
   if (weak) el("showweak").onclick = () => { el("weakpaths").innerHTML = V.map((v, i) => i).filter(i => V[i].molecules < STRONG).map(card).join(""); };
   el("paths").addEventListener("click", ev => {
     const g = ev.target.closest(".hit"); if (!g) return;
@@ -678,7 +711,7 @@ function paths(){
 // ---- joins that could not be placed ---------------------------------------------------------
 const UNPL_WHY = {
   human_unplaced: "human DNA that is not unique in the genome (a repeat), so it has no single position",
-  not_human: "DNA that is mostly not human: vector, a contaminant, or viral sequence the index lacks",
+  not_human: "DNA of which fewer than half the k-mers are in the human genome",
   too_short: "too little sequence past the wall to tell what it is",
   unplaced: "DNA that was not placed (no --reference-positions)",
 };
@@ -712,11 +745,11 @@ function unplCard(r, i){
 function unplaced(){
   const U = R.unplaced || [], STRONG = 10, strong = U.filter(r => r.molecules >= STRONG).length, weak = U.length - strong;
   el("unplintro").innerHTML = U.length ?
-    `Joins whose other DNA has no single place in the human genome, so they belong to no site: human repeats (an integration into a repeat, where short reads cannot say which copy), DNA that is mostly not human, or too little sequence to tell. Joins with ${STRONG} or more molecules first` + (weak ? `; ${weak} weaker behind the button below.` : ".") :
+    `Joins whose other DNA has no single place in the human genome, so they belong to no site: human DNA with no genome-unique k-mer (a repeat), DNA of which fewer than half the k-mers are human, or too few bases to test. Joins with ${STRONG} or more molecules first` + (weak ? `; ${weak} with fewer than ${STRONG} behind the button below.` : ".") :
     "Every join with enough molecules was placed.";
   const card = i => unplCard(U[i], i), idx = U.map((r, i) => i);
   el("unpl").innerHTML = idx.filter(i => U[i].molecules >= STRONG).map(card).join("") +
-    (weak ? `<div id="weakunpl"><button class="link" id="showweakunpl">Show ${weak} weaker join${weak > 1 ? "s" : ""} (fewer than ${STRONG} molecules)</button></div>` : "");
+    (weak ? `<div id="weakunpl"><button class="link" id="showweakunpl">Show ${weak} join${weak > 1 ? "s" : ""} with fewer than ${STRONG} molecules</button></div>` : "");
   if (weak) el("showweakunpl").onclick = () => { el("weakunpl").innerHTML = idx.filter(i => U[i].molecules < STRONG).map(card).join(""); };
   el("unpl").addEventListener("click", ev => {
     const b = ev.target.closest("button[data-u]"); if (!b) return;

@@ -199,6 +199,49 @@ fn decode(km: u64, k: usize) -> String {
         .collect()
 }
 
+/// Read filters a `samtools view` step recorded in the BAM header applied before this run: one
+/// line per such step, with only its filtering options (`-f`, `-F`, `-G`, `-q`, and `-L`, `-N`,
+/// `-e` named without their argument, which can be a path or a sample name). Steps that filter
+/// nothing are left out.
+pub(crate) fn input_filters(header_text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in header_text.lines().filter(|l| l.starts_with("@PG")) {
+        let Some(cl) = line.split('\t').find_map(|f| f.strip_prefix("CL:")) else {
+            continue;
+        };
+        let toks: Vec<&str> = cl.split_whitespace().collect();
+        let Some(v) = toks
+            .windows(2)
+            .position(|w| w[0].ends_with("samtools") && w[1] == "view")
+        else {
+            continue;
+        };
+        let mut kept: Vec<String> = Vec::new();
+        let mut i = v + 2;
+        while i < toks.len() {
+            let t = toks[i];
+            match t {
+                "-f" | "-F" | "-G" | "-q" | "--min-MQ" | "--require-flags" | "--excl-flags" => {
+                    if let Some(val) = toks.get(i + 1) {
+                        kept.push(format!("{t} {val}"));
+                    }
+                    i += 2;
+                    continue;
+                }
+                "-L" | "--target-file" => kept.push(format!("{t} <regions file>")),
+                "-N" | "--qname-file" => kept.push(format!("{t} <read-name list>")),
+                "-e" | "--expr" => kept.push(format!("{t} <expression>")),
+                _ => {}
+            }
+            i += 1;
+        }
+        if !kept.is_empty() {
+            out.push(format!("samtools view {}", kept.join(" ")));
+        }
+    }
+    out
+}
+
 /// Totals over the reads a viral command scans.
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct ReadTotals {
@@ -313,6 +356,11 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
     }
     if let (Some(path), Some(cov)) = (&args.html_report, &cov) {
         let tracks = report::tracks(&table, cov, &pos);
+        let filters = {
+            use rust_htslib::bam::Read as _;
+            let r = crate::reads_input::open(&args.bam, args.reference.as_deref())?;
+            input_filters(&String::from_utf8_lossy(r.header().as_bytes()))
+        };
         let records: std::collections::BTreeMap<String, (String, u32)> = idx
             .types
             .iter()
@@ -395,6 +443,7 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
                 views: &views,
                 unplaced: &unplaced,
                 genomes: &genomes,
+                input_filters: &filters,
             },
             &args.index,
             &args.viral_fasta,
@@ -585,5 +634,21 @@ mod tests {
             let back: BTreeSet<u64> = kmers(&s, k);
             assert_eq!(back.into_iter().next(), Some(km));
         }
+    }
+
+    #[test]
+    fn input_filters_name_only_the_filtering_options() {
+        let h = "@HD\tVN:1.6\n@PG\tID:samtools\tPN:samtools\tCL:samtools view -f 2 -q 1 -bh -o temp.bam /mnt/x/SAMPLE.bam\n\
+                 @PG\tID:samtools.1\tCL:samtools view -b -N ^fail.txt -o out.bam temp.bam\n\
+                 @PG\tID:samtools.2\tCL:samtools sort -o s.bam -@ 7 out.bam\n\
+                 @PG\tID:samtools.3\tCL:/usr/bin/samtools view -h in.bam\n";
+        assert_eq!(
+            input_filters(h),
+            vec![
+                "samtools view -f 2 -q 1",
+                "samtools view -N <read-name list>"
+            ]
+        );
+        assert!(input_filters("@HD\tVN:1.6\n").is_empty());
     }
 }

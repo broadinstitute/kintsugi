@@ -542,6 +542,11 @@ pub(crate) struct Contig {
     pub human_span: Option<(String, u32, u32)>,
     pub frags: Vec<PileFrag>,
     pub reads_kept: usize,
+    /// Molecules among the kept reads (one per read name), and how many distinct contig spans
+    /// they cover (leftmost to rightmost base of the molecule's reads placed on the contig):
+    /// copies of one fragment share a span.
+    pub molecules_kept: usize,
+    pub distinct_spans: usize,
 }
 
 fn as_refs(p: &[(Vec<u8>, i64)]) -> Vec<(&[u8], i64)> {
@@ -661,7 +666,7 @@ fn consensus(
 fn contig_with_mates(
     pile: &[(Vec<u8>, usize, Vec<u8>)],
     mates: &[Option<Vec<u8>>],
-) -> Option<(String, usize, Vec<u32>, Vec<PileFrag>)> {
+) -> Option<(String, usize, Vec<u32>, Vec<PileFrag>, usize, usize)> {
     let floor = if pile.len() > 1 { 2 } else { 1 };
     let mut placed: Vec<(Vec<u8>, i64)> = pile
         .iter()
@@ -689,6 +694,19 @@ fn contig_with_mates(
         cur = consensus(&as_refs(&placed), 0, floor)?;
     }
     let (seq, junction, depth, lo) = cur;
+    // every kept molecule's span on the contig (its junction read and placed mate)
+    let mut spans: BTreeMap<&[u8], (i64, i64)> = BTreeMap::new();
+    for (i, (r, j, q)) in pile.iter().enumerate() {
+        let a = -(*j as i64);
+        let mut sp = (a, a + r.len() as i64);
+        if let Some((st, mr)) = &mate_at[i] {
+            sp = (sp.0.min(*st), sp.1.max(st + mr.len() as i64));
+        }
+        let e = spans.entry(q.as_slice()).or_insert(sp);
+        *e = (e.0.min(sp.0), e.1.max(sp.1));
+    }
+    let molecules_kept = spans.len();
+    let distinct_spans = spans.values().collect::<BTreeSet<_>>().len();
     // fragments
     let mut seen = BTreeSet::new();
     let mut frags: Vec<(usize, PileFrag)> = Vec::new();
@@ -736,7 +754,7 @@ fn contig_with_mates(
     frags.truncate(SHOW_READS);
     let mut v: Vec<PileFrag> = frags.into_iter().map(|(_, p)| p).collect();
     v.sort_by_key(|f| f.mates[0].start);
-    Some((seq, junction, depth, v))
+    Some((seq, junction, depth, v, molecules_kept, distinct_spans))
 }
 
 /// The junction contig of one cluster, with its viral and (when placed) human spans.
@@ -752,44 +770,48 @@ fn make_contig(
     dir: Option<&'static str>,
 ) -> Option<Contig> {
     let (t, wall, after) = (&t, &wall, &after);
-    contig_with_mates(&c.pile, &c.mates).map(|(seq, junction, depth, frags)| {
-        let n = seq.len() as i64;
-        let jn = junction as i64;
-        let len = pos.lengths[*t as usize].max(1) as i64;
-        let wrap = |p: i64| ((p - 1).rem_euclid(len) + 1) as u32;
-        let w = *wall as i64;
-        // viral part: left of the junction when the other DNA is after the wall
-        let viral_span = if *after {
-            (wrap(w - (jn - 1)), wrap(w))
-        } else {
-            (wrap(w), wrap(w + (n - jn - 1)))
-        };
-        let human_span = match (chrom, hpos, dir) {
-            (Some(ch), Some(p), Some(d)) => {
-                let p = p as i64;
-                let step = if d == "+" { 1 } else { -1 };
-                // human bases: right of the junction (after) or left of it (before);
-                // the junction base is the one next to the wall, then away from it
-                let (first, last) = if *after {
-                    (p, p + step * (n - jn - 1))
-                } else {
-                    (p + step * (jn - 1), p)
-                };
-                Some((ch.to_string(), first.max(1) as u32, last.max(1) as u32))
+    contig_with_mates(&c.pile, &c.mates).map(
+        |(seq, junction, depth, frags, molecules_kept, distinct_spans)| {
+            let n = seq.len() as i64;
+            let jn = junction as i64;
+            let len = pos.lengths[*t as usize].max(1) as i64;
+            let wrap = |p: i64| ((p - 1).rem_euclid(len) + 1) as u32;
+            let w = *wall as i64;
+            // viral part: left of the junction when the other DNA is after the wall
+            let viral_span = if *after {
+                (wrap(w - (jn - 1)), wrap(w))
+            } else {
+                (wrap(w), wrap(w + (n - jn - 1)))
+            };
+            let human_span = match (chrom, hpos, dir) {
+                (Some(ch), Some(p), Some(d)) => {
+                    let p = p as i64;
+                    let step = if d == "+" { 1 } else { -1 };
+                    // human bases: right of the junction (after) or left of it (before);
+                    // the junction base is the one next to the wall, then away from it
+                    let (first, last) = if *after {
+                        (p, p + step * (n - jn - 1))
+                    } else {
+                        (p + step * (jn - 1), p)
+                    };
+                    Some((ch.to_string(), first.max(1) as u32, last.max(1) as u32))
+                }
+                _ => None,
+            };
+            Contig {
+                seq,
+                junction,
+                viral_left: *after,
+                depth,
+                viral_span,
+                human_span,
+                frags,
+                reads_kept: c.pile.len(),
+                molecules_kept,
+                distinct_spans,
             }
-            _ => None,
-        };
-        Contig {
-            seq,
-            junction,
-            viral_left: *after,
-            depth,
-            viral_span,
-            human_span,
-            frags,
-            reads_kept: c.pile.len(),
-        }
-    })
+        },
+    )
 }
 
 /// The row of the join (type, viral wall, side), with its contig built if the row has none yet
@@ -1328,6 +1350,7 @@ mod tests {
             let starts: Vec<(i64, bool)> = f.mates.iter().map(|m| (m.start, m.junction)).collect();
             assert_eq!(starts, vec![(0, true), (70, false)]);
             assert_eq!(f.mates[1].seq, up(&h[10..70]), "on the contig's strand");
+            assert_eq!((c.molecules_kept, c.distinct_spans), (1, 1));
         }
         // a mate sharing nothing with the contig is found but not placed
         let mut acc = JunctionAcc::default();

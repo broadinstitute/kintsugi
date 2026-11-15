@@ -46,6 +46,8 @@ pub(crate) struct Joins<'a> {
     /// Joins not placed in the human genome (no site), strongest first, with contigs.
     pub unplaced: &'a [JunctionRow],
     pub genomes: &'a std::collections::BTreeMap<String, Genome>,
+    /// Read filters recorded in the input's header (`input_filters`).
+    pub input_filters: &'a [String],
 }
 
 /// A viral type's position record, its length and genes, for drawing its genome.
@@ -187,6 +189,7 @@ struct Report<'a> {
     views: &'a [SiteView],
     unplaced: &'a [JunctionRow],
     genomes: &'a std::collections::BTreeMap<String, Genome>,
+    input_filters: &'a [String],
 }
 
 /// The coverage tracks shown: every type called `detected`, in table order.
@@ -253,6 +256,7 @@ pub(crate) fn write_report(
         views: joins.views,
         unplaced: joins.unplaced,
         genomes: joins.genomes,
+        input_filters: joins.input_filters,
     };
     const TEMPLATE: &str = include_str!("report_template.html");
     let json = serde_json::to_string(&rep).context("failed to serialise viral report")?;
@@ -349,6 +353,7 @@ mod tests {
                 views: &[],
                 unplaced: &[],
                 genomes: &Default::default(),
+                input_filters: &[],
             },
             Path::new("i.tsv"),
             Path::new("v.fa"),
