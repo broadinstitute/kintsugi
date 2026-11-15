@@ -637,12 +637,15 @@ function pathCard(v, vi){
       (c ? `, ${nm(c.distinct_spans, "distinct fragment span")} among ${nm(c.molecules_kept, "molecule")} examined` : "") +
       (r && r.placed_kmers != null ? `, ${fmt(r.placed_kmers_agree)} of ${fmt(r.placed_kmers)} placed k-mers give this position` : "") + ".";
   };
+  // which way the human DNA runs away from the HPV piece at each end (measured, per join)
+  const dirW = e => e.human_direction === "+" ? "higher" : "lower";
+  const flankLine = Lf && Rt ? `Human DNA past each end, running away from the ${esc(v.type)} piece: at the start, toward ${dirW(Lf)} coordinates from ${esc(v.chrom)}:${fmt(Lf.human_pos)}; at the end, toward ${dirW(Rt)} coordinates from ${esc(v.chrom)}:${fmt(Rt.human_pos)}. The two run in ${Lf.human_direction === Rt.human_direction ? "the same direction" : "opposite directions"}.` : "";
   const F = hoodFacts(v);
   const geneLine = (F.inside.length ? `Inside ${F.inside.map(g => `${esc(g.name)}${g.coding ? "" : " (non-coding)"}${geneSpot(g, F.p) ? ", " + geneSpot(g, F.p) : ""}`).join("; ")}` : "Between genes") +
     `; nearest protein-coding genes: ${F.left ? `${esc(F.left.name)} ${kb(F.dl)}` : "none within 1 Mb"} toward lower coordinates, ${F.right ? `${esc(F.right.name)} ${kb(F.dr)}` : "none within 1 Mb"} toward higher.`;
   const joinList = shown.map(j => `<li><button class="link hit" data-k="${key(j)}">Reads across the join at ${esc(v.type)} base ${fmt(j.viral_wall)} (human DNA ${j.partner_side === "+" ? "after" : "before"} it, ${esc(v.chrom)}:${fmt(j.human_pos)}): ${nm(j.molecules, "molecule")}</button></li>`).join("");
   return `<div class="gp">` +
-    `<p class="story">${geneLine}<br>${endTxt(Lf, "Start of the piece")}<br>${endTxt(Rt, "End of the piece")}<br><span class="muted">${nm(v.molecules, "molecule")} over ${v.joins.length} join${v.joins.length > 1 ? "s" : ""} at the site, human ${esc(v.chrom)}:${fmt(v.start)}${v.end !== v.start ? "–" + fmt(v.end) : ""}.</span></p>` +
+    `<p class="story">${geneLine}<br>${endTxt(Lf, "Start of the piece")}<br>${endTxt(Rt, "End of the piece")}${flankLine ? "<br>" + flankLine : ""}<br><span class="muted">${nm(v.molecules, "molecule")} over ${v.joins.length} join${v.joins.length > 1 ? "s" : ""} at the site, human ${esc(v.chrom)}:${fmt(v.start)}${v.end !== v.start ? "–" + fmt(v.end) : ""}.</span></p>` +
     bar + `<p class="story">Read along ${esc(v.type)}'s forward strand: human DNA, then the viral piece, then human DNA. ${story}${moreJoins}</p>` +
     geneHood(v) +
     `<details class="lvl"><summary>Genome path: chromosome, human region, ${esc(v.type)} genome</summary>` +
