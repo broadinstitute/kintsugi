@@ -90,6 +90,7 @@
   .gp .hit.sel .hj, .gp .hit:hover .hj{stroke:#f59e0b} .gp .hit.sel text, .gp .hit:hover text{fill:#d97706}
   .gpchead{display:flex;justify-content:space-between;gap:12px;font-size:12px;color:var(--muted);margin-top:10px}
   .gpc .ev{background:var(--bg)}
+  .hood{margin:8px 0} .hood summary{cursor:pointer;font-weight:600;font-size:13px}
   .gp .story{margin:8px 0 0;font-size:13px} .gp .story b{font-weight:600}
   @media (prefers-color-scheme: dark){ .gp .hj{stroke:#22d3ee} .gp .kept{fill:#a78bfa} .gp .thread{stroke:#a78bfa} .gp .mark{fill:#f85149} }
 </style>
@@ -450,15 +451,87 @@ function geneFate(g, parts){
   for (const [a, b] of parts) inside += Math.max(0, Math.min(b, e) - Math.max(a, s) + 1);
   return inside >= len ? "kept" : inside > 0 ? "broken" : "lost";
 }
+// Where position p falls in gene g: "exon N" or "intron N", numbered along the gene's direction.
+function geneSpot(g, p){
+  const ex = [...g.exons].sort((a, b) => a[0] - b[0]), n = ex.length, num = i => g.strand === "-" ? n - i : i + 1;
+  for (let i = 0; i < n; i++){
+    if (p >= ex[i][0] && p <= ex[i][1]) return `exon ${num(i)} of ${n}`;
+    if (i + 1 < n && p > ex[i][1] && p < ex[i + 1][0]) return `intron ${g.strand === "-" ? n - i - 1 : i + 1} of ${n - 1}`;
+  }
+  return "";
+}
+const kb = d => d >= 1e6 ? `${(d / 1e6).toFixed(1)} Mb` : `${fmt(Math.max(1, Math.round(d / 1000)))} kb`;
+// The site's genes: the genes it falls inside (any kind) and the nearest protein-coding gene each side.
+function hoodFacts(v){
+  // measured from the joins the page draws (the floor and the two ends), not the site's weakest
+  const pos = v.joins.filter(j => j.molecules >= v.draw_floor || [v.left, v.right].some(e => e && e.human_pos === j.human_pos)).map(j => j.human_pos);
+  const s0 = pos.length ? Math.min(...pos) : v.start, s1 = pos.length ? Math.max(...pos) : v.end;
+  const strongest = [v.left, v.right].filter(Boolean).sort((a, b) => b.molecules - a.molecules)[0];
+  const p = strongest ? strongest.human_pos : Math.round((s0 + s1) / 2);
+  const inside = v.genes.filter(g => g.start <= s1 && g.end >= s0);
+  const C = v.genes.filter(g => g.coding && !(g.start <= s1 && g.end >= s0));
+  const left = C.filter(g => g.end < s0).sort((a, b) => b.end - a.end)[0];
+  const right = C.filter(g => g.start > s1).sort((a, b) => a.start - b.start)[0];
+  return {p, inside, left, right, dl: left ? s0 - left.end : null, dr: right ? right.start - s1 : null};
+}
 function humanContext(v){
-  const mid = (v.start + v.end) / 2, G = v.genes.filter(g => g.coding);
-  const inside = G.filter(g => g.start <= v.end && g.end >= v.start).map(g => g.name);
-  if (inside.length) return `inside ${inside.map(esc).join(", ")}`;
-  const left = G.filter(g => g.end < mid).sort((a, b) => b.end - a.end)[0];
-  const right = G.filter(g => g.start > mid).sort((a, b) => a.start - b.start)[0];
-  if (left && right) return `between ${esc(left.name)} (${fmt(Math.round((v.start - left.end) / 1000))} kb away) and ${esc(right.name)} (${fmt(Math.round((right.start - v.end) / 1000))} kb away)`;
-  if (left || right) return `${fmt(Math.round(Math.abs((left ? v.start - left.end : right.start - v.end)) / 1000))} kb from ${esc((left || right).name)}`;
+  const F = hoodFacts(v), kind = g => g.coding ? "" : " (non-coding)";
+  const ins = F.inside.filter(g => g.coding).concat(F.inside.filter(g => !g.coding)).slice(0, 2);
+  const near = [F.left, F.right].filter(Boolean).sort((a, b) => (a === F.left ? F.dl : F.dr) - (b === F.left ? F.dl : F.dr))[0];
+  if (ins.some(g => g.coding)) return `inside ${ins.map(g => esc(g.name) + kind(g)).join(", ")}`;
+  if (ins.length) return `inside ${ins.map(g => esc(g.name) + kind(g)).join(", ")}` + (near ? `, ${kb(near === F.left ? F.dl : F.dr)} from ${esc(near.name)}` : "");
+  if (F.left && F.right) return `between ${esc(F.left.name)} (${kb(F.dl)} away) and ${esc(F.right.name)} (${kb(F.dr)} away)`;
+  if (near) return `${kb(near === F.left ? F.dl : F.dr)} from ${esc(near.name)}`;
   return "no protein-coding gene within 1 Mb";
+}
+/* The genes around a site, at two scales: the neighbourhood (±500 kb, every gene, protein-coding
+   ones solid) and a close-up of the gene the site falls in (exons and introns), or ±50 kb when it
+   falls between genes. The site is the red line. */
+function geneHood(v){
+  if (!v.genes) return "";
+  const F = hoodFacts(v), W = 1000, x0 = 70, x1 = 980, span = x1 - x0;
+  const joinsAt = [...new Set(v.joins.filter(j => j.molecules >= v.draw_floor).map(j => j.human_pos))];
+  const track = (lo, hi, genes, y0, exonsToo, label) => {
+    const X = p => x0 + (p - lo) / (hi - lo) * span;
+    let o = `<text class="lab" x="${x0 - 8}" y="${y0 + 14}" text-anchor="end">${label}</text>`;
+    const lanes = [];
+    for (const g of genes.filter(g => g.end >= lo && g.start <= hi).sort((a, b) => (b.coding - a.coding) || (a.start - b.start))){
+      const a = Math.max(x0, X(g.start)), b = Math.min(x1, X(g.end)), lw = g.name.length * 7 + 8;
+      const showLabel = g.coding || b - a > lw || F.inside.includes(g);
+      let lane = lanes.findIndex(r => r < a - 4); if (lane < 0) { if (lanes.length >= 5) continue; lane = lanes.length; lanes.push(0); }
+      lanes[lane] = Math.max(b, showLabel ? a + lw : b);
+      const gy = y0 + 6 + lane * 22, col = g.coding ? "var(--fg)" : "var(--muted)";
+      o += `<g><title>${esc(g.name)}${g.coding ? "" : " (non-coding)"} ${esc(v.chrom)}:${fmt(g.start)}–${fmt(g.end)} (${g.strand})</title>`;
+      if (exonsToo){
+        o += `<line x1="${a}" x2="${b}" y1="${gy + 5}" y2="${gy + 5}" stroke="${col}" stroke-width="1"/>`;
+        for (const [es, ee] of g.exons) if (ee >= lo && es <= hi) o += `<rect x="${Math.max(x0, X(es))}" y="${gy}" width="${Math.max(1.5, Math.min(x1, X(ee)) - Math.max(x0, X(es)))}" height="10" fill="${col}"/>`;
+        // direction ticks along the intron line
+        for (let x = a + 20; x < b - 10; x += 60) o += `<path d="M${x - 3 * (g.strand === "+" ? 1 : -1)},${gy + 2} L${x},${gy + 5} L${x - 3 * (g.strand === "+" ? 1 : -1)},${gy + 8}" stroke="${col}" fill="none"/>`;
+      } else {
+        o += `<rect x="${a}" y="${gy}" width="${Math.max(2, b - a)}" height="10" rx="2" fill="${col}" fill-opacity="${g.coding ? 0.85 : 0.35}"/>`;
+      }
+      if (showLabel) o += `<text x="${a}" y="${gy + 22}" ${g.coding ? 'class="lab"' : ""}>${esc(g.name)}${g.strand === "+" ? " →" : " ←"}</text>`;
+      o += `</g>`;
+    }
+    const H = y0 + 14 + Math.max(1, lanes.length) * 22;
+    for (const p of joinsAt) if (p >= lo && p <= hi) o += `<line x1="${X(p)}" x2="${X(p)}" y1="${y0 - 4}" y2="${H}" stroke="#d03b3b" stroke-width="1.5"><title>a join's human end: ${esc(v.chrom)}:${fmt(p)}</title></line>`;
+    o += `<line class="ax" x1="${x0}" x2="${x1}" y1="${H + 4}" y2="${H + 4}"/><text x="${x0}" y="${H + 18}">${esc(v.chrom)}:${fmt(Math.max(1, Math.round(lo)))}</text><text x="${x1}" y="${H + 18}" text-anchor="end">${fmt(Math.round(hi))} (${kb(hi - lo)} shown)</text>`;
+    return [o, H + 26];
+  };
+  const mid = F.p, [o1, h1] = track(mid - 500000, mid + 500000, v.genes, 10, false, "±500 kb");
+  const host = F.inside.filter(g => g.coding)[0] || F.inside[0];
+  let lo2, hi2, lab2;
+  if (host){ const pad = (host.end - host.start) * 0.06; lo2 = Math.min(host.start, v.start) - pad; hi2 = Math.max(host.end, v.end) + pad; lab2 = "gene"; }
+  else { lo2 = Math.min(mid - 50000, v.start - 5000); hi2 = Math.max(mid + 50000, v.end + 5000); lab2 = "close-up"; }
+  const [o2, h2] = track(lo2, hi2, v.genes, h1 + 18, true, lab2);
+  const kind = g => g.coding ? "a protein-coding gene" : "a non-coding RNA gene";
+  const inTxt = F.inside.length ? F.inside.map(g => { const sp = geneSpot(g, F.p); return `<b>${esc(g.name)}</b> (${kind(g)}${sp ? ", " + sp : ""})`; }).join(" and ") : "";
+  const side = (g, d, w) => g ? `<b>${esc(g.name)}</b>, ${kb(d)} ${w}` : `none within 1 Mb ${w}`;
+  const lowerUpper = `Nearest protein-coding genes: ${side(F.left, F.dl, "toward lower coordinates")}; ${side(F.right, F.dr, "toward higher coordinates")}.`;
+  const facts = (inTxt ? `The site falls inside ${inTxt}. ` : "The site falls between genes. ") + lowerUpper;
+  return `<details class="hood" open><summary>Genes around the site</summary><p class="story">${facts} <span class="muted">Positions from the annotation's chosen transcript per gene (MANE Select where available).</span></p>` +
+    `<svg viewBox="0 0 ${W} ${h2}" role="img" aria-label="genes around ${esc(v.id)}">${o1}${o2}</svg>` +
+    `<div class="legend">Top: every gene within 500 kb, protein-coding solid and named, non-coding faint (named where there is room; hover for the rest); arrows give each gene's direction. Bottom: ${host ? `${esc(host.name)} close up, exons as boxes, introns as the line` : "the site and 50 kb either side"}. Red lines: the human ends of the site's joins.</div></details>`;
 }
 function pathCard(v, vi){
   const key = j => `${vi}:${j.viral_wall}${j.partner_side}`;
@@ -571,6 +644,7 @@ function pathCard(v, vi){
   return `<div class="gp"><h4>${esc(v.id)}: ${esc(v.type)} in ${esc(v.chrom)}${v.band ? esc(v.band) : ""}${ctx ? ", " + ctx : ""}</h4>` +
     `<div class="meta">${fmt(v.molecules)} molecules · ${v.joins.length} join${v.joins.length > 1 ? "s" : ""} · human ${esc(v.chrom)}:${fmt(v.start)}${v.end !== v.start ? "–" + fmt(v.end) : ""}</div>` +
     bar + warn + `<p class="story">Read along ${esc(v.type)}'s forward strand: human DNA, then the viral piece, then human DNA. ${story}${moreJoins}</p>` +
+    geneHood(v) +
     `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(v.id)}: where the ${esc(v.type)} piece sits in ${esc(v.chrom)} and which part of the ${esc(v.type)} genome it is">${svg}</svg>` +
     `<div class="legend">Top: the chromosome, the site marked. Middle: the human region around the site, genes (boxes are exons, the arrow the direction), and each join's human end (the tick points the way the human DNA continues). Bottom: the ${esc(v.type)} genome; purple is the piece between the two strongest ends, dashed genes are broken by it. Lines join each human end to its ${esc(v.type)} base; thicker means more molecules; labels are ${esc(v.type)} base · molecules. <b>Click a line, label or tick</b> to show the reads across that join.</div><div class="gpc" id="gpc${vi}"></div></div>`;
 }
