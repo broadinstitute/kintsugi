@@ -383,7 +383,7 @@ function showFrag(host, r, f){
     cap.appendChild(cpyBtn("copy", () => u));
     add("seq", esc(u), "color:var(--pmuted)");
   }
-  add("meta", "The input BAM is unaligned, so there is no alignment record (position, MAPQ, CIGAR) to show.", "color:var(--pmuted)");
+  add("meta", "Kintsugi reads only each read's bases; an alignment in the input (position, MAPQ, CIGAR), if there is one, is not used and not shown.", "color:var(--pmuted)");
 }
 document.addEventListener("click", ev => {
   const t = ev.target.closest && ev.target.closest(".pile-wrap rect[data-f]"); if (!t) return;
