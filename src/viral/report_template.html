@@ -403,17 +403,29 @@ function contigCard(r){
   // the bar shows the two parts to scale; their labels sit under it (a short part cannot hold
   // its label), each at its own end of the bar with a key in the part's colour
   const oCls = placed ? "h" : "u", oLab = placed ? "human " + oTxt : oTxt;
-  const vBlock = `<div class="v" style="flex:${vLen}" title="${vTxt}"></div>`;
+  // a viral side that stops following the record: the matching stretch next to the join, then
+  // the rest (another stretch of viral genome, or no viral genome) as its own part
+  const rest = c.viral_rest, rN = rest ? rest.bases : 0;
+  const rLab = rest ? (rest.matches ? pvTxt(rest.matches) : `${fmt(rN)} bases, no HPV match`) : "";
+  const vBlock = (rest && c.viral_left ? `<div class="u" style="flex:${rN}" title="${rLab}"></div>` : "") +
+    `<div class="v" style="flex:${vLen - rN}" title="${vTxt}"></div>` +
+    (rest && !c.viral_left ? `<div class="u" style="flex:${rN}" title="${rLab}"></div>` : "");
   const oBlock = `<div class="${oCls}" style="flex:${oLen}" title="${oLab}"></div>`;
   const lab = (cls, txt) => `<span><span class="sw ${cls}"></span>${txt}</span>`;
+  const vLabs = rest ? (c.viral_left ? lab("u", rLab) + lab("v", vTxt) : lab("v", vTxt) + lab("u", rLab)) : lab("v", vTxt);
   const bar = `<div class="bar thin">${c.viral_left ? vBlock + oBlock : oBlock + vBlock}</div>` +
-    `<div class="barlab">${c.viral_left ? lab("v", vTxt) + lab(oCls, oLab) : lab(oCls, oLab) + lab("v", vTxt)}</div>`;
+    `<div class="barlab">${c.viral_left ? vLabs + lab(oCls, oLab) : lab(oCls, oLab) + vLabs}</div>`;
+  const far = c.viral_left ? c.viral_span[0] : c.viral_span[1];
+  const restLine = rest ? `<div class="meta">The contig follows ${esc(r.type)} from the join to base ${fmt(far)}; its other ${fmt(rN)} bases on that side ` +
+    (rest.matches ? `match ${pvTxt(rest.matches)} (${nm(rest.matches.bases, "base")}, ${fmt(rest.matches.mismatches)} mismatch${rest.matches.mismatches === 1 ? "" : "es"}${rest.matches.same_strand ? "" : ", opposite strand"})` : "match no HPV genome") +
+    ` (grey part of the bar). The span in the title is the part that follows ${esc(r.type)}.</div>` : "";
   const F = c.frags, both = F.filter(f => f.mate === "found").length, off = F.filter(f => f.mate === "off_contig").length, miss = F.filter(f => f.mate === "missing").length;
   const mates = `${fmt(both)} of ${fmt(F.length)} fragments drawn with both reads` + (off ? ` · ${fmt(off)} whose mate shares too little with the contig to place` : "") + (miss ? ` · ${fmt(miss)} whose mate was not found` : "");
   const shown = F.length < r.molecules ? `Showing ${fmt(F.length)} of ${fmt(r.molecules)} molecules, those reaching furthest across the join. ` : "";
   return `<div class="ev"><h4>${title}</h4>` +
     `<div class="meta">${fmt(r.molecules)} molecules · ${fmt(r.reads)} reads · ${fmt(r.distinct_partners)} distinct partner starts` +
     (placed ? ` · ${fmt(r.placed_kmers_agree)} of ${fmt(r.placed_kmers)} placed k-mers agree` : "") + ` · contig ${fmt(n)} bases · ${mates}</div>` +
+    restLine +
     (r.shared_bases ? (() => {
       const h = r.shared_bases.length, w = r.viral_wall, vl = c.viral_left;
       const vr = vl ? `${fmt(w - h)}–${fmt(w)}` : `${fmt(w)}–${fmt(w + h)}`;

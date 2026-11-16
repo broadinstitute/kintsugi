@@ -399,6 +399,8 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
             args.site_view_min_molecules,
             args.site_views,
         )?;
+        // seeds for describing a contig's viral side past where it follows its record
+        let seeds = junctions::ViralSeeds::new(&pos);
         // each drawn join's contig, built here for joins past the evidence rows
         let mut views = views;
         for v in &mut views {
@@ -409,7 +411,7 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
             v.drawn = drawn
                 .into_iter()
                 .filter_map(|(w, side)| {
-                    junctions::row_with_contig(&jrows, &idx, &pos, &joins, &v.ty, w, side)
+                    junctions::row_with_contig(&jrows, &idx, &pos, &joins, &v.ty, w, side, &seeds)
                 })
                 .collect();
         }
@@ -427,6 +429,7 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
                     &r.ty,
                     r.viral_wall,
                     r.partner_side,
+                    &seeds,
                 )
             })
             .collect();

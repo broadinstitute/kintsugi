@@ -856,8 +856,10 @@ pub(crate) struct Contig {
     /// Reads covering each contig base.
     pub depth: Vec<u32>,
     /// Viral positions (1-based, the position record's) of the viral part's first and last base
-    /// as drawn, left to right.
+    /// as drawn, left to right: the stretch from the wall that follows the record.
     pub viral_span: (u32, u32),
+    /// The viral side's bases past that stretch (away from the junction), when there are any.
+    pub viral_rest: Option<ContigRest>,
     /// Human coordinates of the other part's first and last base as drawn, left to right, when
     /// the join is placed.
     pub human_span: Option<(String, u32, u32)>,
@@ -1080,6 +1082,35 @@ fn contig_with_mates(
 
 /// The junction contig of one cluster, with its viral and (when placed) human spans.
 #[allow(clippy::too_many_arguments)]
+/// How many bases from the wall outward a contig's viral part follows the record: the end of the
+/// best-scoring prefix (match +1, mismatch -4, N 0), so a lone error does not end it but a
+/// stretch from elsewhere does.
+fn anchored_extent(v: &[u8], rec_at: impl Fn(usize) -> u8) -> usize {
+    let (mut sc, mut best, mut at) = (0i64, 0i64, 0usize);
+    for (i, &b) in v.iter().enumerate() {
+        let b = b.to_ascii_uppercase();
+        let r = rec_at(i);
+        sc += if b == b'N' || r == b'N' { 0 } else if b == r { 1 } else { -4 };
+        if sc > best {
+            best = sc;
+            at = i + 1;
+        }
+        if sc < best - 24 {
+            break; // well past the end of the match
+        }
+    }
+    at
+}
+
+/// The part of a contig's viral side past where it follows the type's record from the wall:
+/// its length, and where it matches a viral genome, if anywhere.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub(crate) struct ContigRest {
+    pub bases: usize,
+    pub matches: Option<PartnerViral>,
+}
+
+#[allow(clippy::too_many_arguments)]
 fn make_contig(
     c: &Cluster,
     pos: &Positions,
@@ -1090,6 +1121,8 @@ fn make_contig(
     hpos: Option<u32>,
     dir: Option<&'static str>,
     unmatched: usize,
+    seeds: Option<&ViralSeeds>,
+    types: &[String],
 ) -> Option<Contig> {
     let (t, wall, after) = (&t, &wall, &after);
     contig_with_mates(&c.pile, &c.mates).map(
@@ -1099,12 +1132,41 @@ fn make_contig(
             let len = pos.lengths[*t as usize].max(1) as i64;
             let wrap = |p: i64| ((p - 1).rem_euclid(len) + 1) as u32;
             let w = *wall as i64;
-            // viral part: left of the junction when the other DNA is after the wall
-            let viral_span = if *after {
-                (wrap(w - (jn - 1)), wrap(w))
+            // The viral part (left of the junction when the other DNA is after the wall), read
+            // from the wall outward, follows the type's record only as far as it matches it: a
+            // contig built with mates can carry, past that, another stretch of viral genome or
+            // sequence that is no viral genome. The span covers the matching stretch; the rest
+            // is described on its own.
+            let rec = &pos.seqs[*t as usize];
+            let vpart: Vec<u8> = if *after {
+                seq.as_bytes()[..junction].iter().rev().copied().collect()
             } else {
-                (wrap(w), wrap(w + (n - jn - 1)))
+                seq.as_bytes()[junction..].to_vec()
             };
+            let step = if *after { -1 } else { 1 };
+            let ext = if rec.is_empty() {
+                vpart.len()
+            } else {
+                anchored_extent(&vpart, |i| rec_base(rec, w + step * i as i64))
+            };
+            let e = ext.max(1) as i64;
+            let viral_span = if *after {
+                (wrap(w - (e - 1)), wrap(w))
+            } else {
+                (wrap(w), wrap(w + (e - 1)))
+            };
+            let viral_rest = (ext < vpart.len()).then(|| {
+                // the rest on the viral forward strand, in contig order
+                let rest: Vec<u8> = if *after {
+                    seq.as_bytes()[..junction - ext].to_vec()
+                } else {
+                    seq.as_bytes()[junction + ext..].to_vec()
+                };
+                ContigRest {
+                    bases: rest.len(),
+                    matches: seeds.and_then(|s| viral_match(&rest, s, pos, types)),
+                }
+            });
             let human_span = match (chrom, hpos, dir) {
                 (Some(ch), Some(p), Some(d)) => {
                     let p = p as i64;
@@ -1127,6 +1189,7 @@ fn make_contig(
                 viral_left: *after,
                 depth,
                 viral_span,
+                viral_rest,
                 human_span,
                 frags,
                 reads_kept: c.pile.len(),
@@ -1147,6 +1210,7 @@ pub(crate) fn row_with_contig(
     ty: &str,
     wall: u32,
     side: &str,
+    seeds: &ViralSeeds,
 ) -> Option<JunctionRow> {
     let mut row = rows
         .iter()
@@ -1166,6 +1230,8 @@ pub(crate) fn row_with_contig(
             row.human_pos,
             row.human_direction,
             row.unmatched_bases.as_ref().map_or(0, |s| s.len()),
+            Some(seeds),
+            &idx.types,
         );
     }
     Some(row)
@@ -1284,7 +1350,19 @@ pub(crate) fn junction_rows(
         };
         let share = human_share.and_then(|(h, n)| (n > 0).then(|| h as f64 / n as f64));
         let contig = if i < evidence_rows {
-            make_contig(c, pos, *t, *wall, *after, chrom.as_deref(), hpos, dir, unmatched)
+            make_contig(
+                c,
+                pos,
+                *t,
+                *wall,
+                *after,
+                chrom.as_deref(),
+                hpos,
+                dir,
+                unmatched,
+                Some(&seeds),
+                &idx.types,
+            )
         } else {
             None
         };
@@ -1963,5 +2041,22 @@ mod tests {
         assert_eq!(human_shared(&v4, 100, false, &mut f, "chrT", 31, false), 2);
         // a contig the reference lacks: nothing measured
         assert_eq!(human_shared(&v, 100, true, &mut f, "chrZ", 31, true), 0);
+    }
+
+    #[test]
+    fn a_contig_viral_part_is_labelled_only_as_far_as_it_follows_the_record() {
+        let rec = seq(300, 13);
+        let at = |i: usize| rec[100 + i];
+        // follows the record for 80 bases, one error at 30
+        let mut v: Vec<u8> = rec[100..180].to_vec();
+        v[30] = if v[30] == b'A' { b'C' } else { b'A' };
+        assert_eq!(anchored_extent(&v, at), 80, "a lone error does not end it");
+        // then 60 bases from elsewhere
+        let mut w = v.clone();
+        w.extend_from_slice(&seq(60, 99));
+        let e = anchored_extent(&w, at);
+        assert!((80..=82).contains(&e), "ends where the record stops (a chance match may add a base or two): {e}");
+        // nothing matches
+        assert_eq!(anchored_extent(&seq(40, 98), at), 0);
     }
 }
