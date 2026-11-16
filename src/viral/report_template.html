@@ -111,6 +111,7 @@
   .tcard .site .loc{font-weight:600} .tcard ul{margin:4px 0 0;padding-left:18px} .tcard li{margin:2px 0}
   .tcard .also{border-top:1px solid var(--line);margin-top:6px;padding-top:6px;font-size:13px}
   .tcard .also b{font-weight:600}
+  .tcard g.tf{cursor:pointer} .tcard g.tf:hover rect.kept, .tcard g.tf.sel rect.kept{fill:#f59e0b} .tcard g.tf.sel .thread{stroke:#f59e0b;stroke-opacity:1}
   .evtab th[data-s]{cursor:pointer;user-select:none} .evtab th[data-s]:hover{color:var(--fg)}
   .evtab th .arr{display:inline-block;width:10px;margin-left:2px}
 </style>
@@ -644,8 +645,9 @@ function pathCard(v, vi){
   const dirW = e => e.human_direction === "+" ? "higher" : "lower";
   const flankLine = Lf && Rt ? `Human DNA past each end, running away from the ${esc(v.type)} piece: at the start, toward ${dirW(Lf)} coordinates from ${esc(v.chrom)}:${fmt(Lf.human_pos)}; at the end, toward ${dirW(Rt)} coordinates from ${esc(v.chrom)}:${fmt(Rt.human_pos)}. The two run in ${Lf.human_direction === Rt.human_direction ? "the same direction" : "opposite directions"}.` : "";
   const F = hoodFacts(v);
-  const geneLine = (F.inside.length ? `Inside ${F.inside.map(g => `${esc(g.name)}${g.coding ? "" : " (non-coding)"}${geneSpot(g, F.p) ? ", " + geneSpot(g, F.p) : ""}`).join("; ")}` : "Between genes") +
-    `; nearest protein-coding genes: ${F.left ? `${esc(F.left.name)} ${kb(F.dl)}` : "none within 1 Mb"} toward lower coordinates, ${F.right ? `${esc(F.right.name)} ${kb(F.dr)}` : "none within 1 Mb"} toward higher.`;
+  // the genes at the strongest end's position (the one the page names); the site's whole span is
+  // drawn under "Genes around the site"
+  const geneLine = `At ${esc(v.chrom)}:${fmt(F.p)}${v.genes ? ": " + pointContext(v, F.p) : ""}.`;
   const joinList = shown.map(j => `<li><button class="link hit" data-k="${key(j)}">Reads across the join at ${esc(v.type)} base ${fmt(j.viral_wall)} (human DNA ${j.partner_side === "+" ? "after" : "before"} it, ${esc(v.chrom)}:${fmt(j.human_pos)}): ${nm(j.molecules, "molecule")}</button></li>`).join("");
   return `<div class="gp">` +
     `<p class="story">${geneLine}<br>${endTxt(Lf, "Start of the piece")}<br>${endTxt(Rt, "End of the piece")}${flankLine ? "<br>" + flankLine : ""}<br><span class="muted">${nm(v.molecules, "molecule")} over ${v.joins.length} join${v.joins.length > 1 ? "s" : ""} at the site, human ${esc(v.chrom)}:${fmt(v.start)}${v.end !== v.start ? "–" + fmt(v.end) : ""}.</span></p>` +
@@ -694,6 +696,40 @@ function unplCard(r, i){
     `<div><button class="link" data-u="${i}">Show the reads across this join</button></div><div class="gpc" id="upc${i}"></div></div>`;
 }
 let EVENTS = [], EVENTS_RENDER = null;
+/* A type's sampled fragments along its genome: one row per fragment, each read as a bar over the
+   bases its k-mers cover on the type's record, the two reads joined by a thin line; the type's
+   genes above. Click a row for its reads. */
+function typeReads(r){
+  const F = (R.type_reads || {})[r.type], G = (R.genomes || {})[r.type];
+  if (!F) return "";
+  const cap = R.type_sample || F.length;
+  const head = `Reads for ${esc(r.type)}: ${F.length < r.molecules ? `${nm(F.length, "fragment")} sampled at random from ${fmt(r.molecules)} molecules` : `all ${nm(F.length, "fragment")}`}`;
+  if (!F.length || !G) return `<details class="lvl"><summary>${head}</summary><p class="muted">No fragment kept.</p></details>`;
+  const L = G.length, W = 1000, x0 = 70, x1 = 980, X = p => x0 + (p - 1) / L * (x1 - x0), RH = 7;
+  let o = `<text class="lab" x="${x0 - 8}" y="14" text-anchor="end">${esc(r.type)}</text>`;
+  (G.genes || []).forEach(([name, s, e], i) => {
+    const y = 4 + (i % 2) * 14;
+    o += `<rect x="${X(s)}" y="${y}" width="${Math.max(2, X(e) - X(s))}" height="10" rx="2" class="vgk"><title>${esc(name)} ${fmt(s)}–${fmt(e)}</title></rect>` +
+      (X(e) - X(s) > name.length * 6 ? `<text x="${(X(s) + X(e)) / 2}" y="${y + 9}" text-anchor="middle" style="font-size:10px">${esc(name)}</text>` : "");
+  });
+  const top = 36;
+  F.forEach((f, i) => {
+    const y = top + i * RH, sp = f.mates.filter(m => m.span).map(m => m.span);
+    let g = `<g class="tf" data-t="${esc(r.type)}" data-i="${i}"><rect x="${x0}" y="${y - 1}" width="${x1 - x0}" height="${RH}" fill="transparent"/>`;
+    // a span with first > last crosses the record's end and start: drawn as two pieces
+    const pieces = ([s, e]) => s <= e ? [[s, e]] : [[s, L], [1, e]];
+    if (sp.length === 2 && sp.every(([s, e]) => s <= e)){ const a = Math.min(sp[0][1], sp[1][1]), b = Math.max(sp[0][0], sp[1][0]); if (b > a) g += `<line x1="${X(a)}" x2="${X(b)}" y1="${y + 2.5}" y2="${y + 2.5}" class="thread"/>`; }
+    for (const s of sp) for (const [a, b] of pieces(s)) g += `<rect x="${X(a)}" y="${y}" width="${Math.max(2, X(b) - X(a))}" height="5" class="kept"/>`;
+    g += `<title>${esc(f.name)}\n${f.mates.map((m, j) => `read ${j + 1}: ${m.span ? fmt(m.span[0]) + "–" + fmt(m.span[1]) : "not on the genome"}`).join("\n")}\nclick for its reads</title></g>`;
+    o += g;
+  });
+  const H = top + F.length * RH + 22;
+  o += `<line class="ax" x1="${x0}" x2="${x1}" y1="${H - 18}" y2="${H - 18}"/><text x="${x0}" y="${H - 4}">1</text><text x="${x1}" y="${H - 4}" text-anchor="end">${fmt(L)}</text>`;
+  return `<details class="lvl"><summary>${head}</summary>` +
+    `<div class="gp" style="margin:6px 0"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="sampled ${esc(r.type)} fragments along its genome">${o}</svg>` +
+    `<div class="legend">One row per fragment: up to ${fmt(cap)} per type, a random sample (fixed seed, so a rerun shows the same ones) of the fragments typed as ${esc(r.type)}. Each bar covers the bases a read's k-mers place on ${esc(G.record)}, a circle: a bar at both edges crosses the genome's end and start. A thin line joins the two reads of a pair. A read with no bar has no k-mer on the genome (e.g. human DNA). Click a row for its reads.</div>` +
+    `<div class="fragdetail" id="tfd-${esc(r.type)}"><span class="muted">Click a row to show its reads here (selectable, with copy).</span></div></div></details>`;
+}
 // The genes at one human position (not the site's whole span): the genes containing it, with the
 // exon or intron, and the nearest protein-coding gene each side when it is in no protein-coding gene.
 function pointContext(v, p){
@@ -721,7 +757,7 @@ function typeCards(){
     const lin = r.lineage ? `lineage ${esc(r.lineage.replace(/^[^_]+_/, ""))} · ` : "";
     const cov = r.breadth == null ? "" : `${(100 * r.breadth).toFixed(1)}% of its genome's own k-mers seen`;
     const sub = `${fmt(r.molecules)} molecules · ${lin}${cov}`;
-    if (!R.placement) return `<div class="tcard"><h3>${esc(r.type)} detected</h3><div class="sub">${sub}</div><p class="muted">Joins to human DNA were not looked for (no --reference-positions).</p></div>`;
+    if (!R.placement) return `<div class="tcard"><h3>${esc(r.type)} detected</h3><div class="sub">${sub}</div><p class="muted">Joins to human DNA were not looked for (no --reference-positions).</p>${typeReads(r)}</div>`;
     const sites = V.map((v, i) => [v, i]).filter(([v]) => v.type === r.type && v.molecules >= MIN);
     const joins = U.map((u, i) => [u, i]).filter(([u]) => u.type === r.type && u.molecules >= MIN);
     const also = [];
@@ -754,9 +790,21 @@ function typeCards(){
     }
     const none = !sites.length ? `<p>No human site with ${MIN} or more molecules.</p>` : "";
     return `<div class="tcard"><h3>${esc(r.type)} detected</h3><div class="sub">${sub}</div>${siteHtml}${none}` +
-      (also.length ? `<div class="also"><b>Also measured</b><ul>${also.map(a => `<li>${a}</li>`).join("")}</ul></div>` : "") + `</div>`;
+      (also.length ? `<div class="also"><b>Also measured</b><ul>${also.map(a => `<li>${a}</li>`).join("")}</ul></div>` : "") + typeReads(r) + `</div>`;
   }).join("");
   el("tcards").addEventListener("click", ev => {
+    const g = ev.target.closest("g.tf");
+    if (g){
+      const ty = g.dataset.t, f = R.type_reads[ty][+g.dataset.i], box = el("tfd-" + ty);
+      g.closest("svg").querySelectorAll("g.tf.sel").forEach(x => x.classList.remove("sel"));
+      if (box.dataset.i === g.dataset.i) { box.innerHTML = ""; box.dataset.i = ""; return; }
+      g.classList.add("sel"); box.dataset.i = g.dataset.i;
+      box.innerHTML = `<div class="fname">${esc(f.name)}</div>` + f.mates.map((m, j) =>
+        `<div class="meta">read ${j + 1} of ${f.mates.length} · ${m.seq.length} bases · ${m.span ? `${esc(ty)} ${fmt(m.span[0])}–${fmt(m.span[1])} from ${nm(m.kmers, "k-mer")} on the genome` : `no k-mer on the ${esc(ty)} genome`}</div>` +
+        `<div class="seq" data-j="${j}">${esc(m.seq)}</div>`).join("");
+      box.querySelectorAll(".meta").forEach((d, j) => d.appendChild(cpyBtn("copy", () => f.mates[j].seq)));
+      return;
+    }
     const b = ev.target.closest("button[data-open]"); if (!b) return;
     let tr = el(b.dataset.open);
     if (!tr) { el("showfilt").checked = true; EVENTS_RENDER && EVENTS_RENDER(); tr = el(b.dataset.open); }

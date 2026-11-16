@@ -360,8 +360,21 @@ impl TypingAcc {
         seq: &[u8],
         paired: bool,
     ) {
+        self.observe_runs(idx, block, qname, seq, paired);
+    }
+
+    /// [`Self::observe`], handing back the read's longest run of each type's own k-mers.
+    pub(crate) fn observe_runs(
+        &mut self,
+        idx: &LoadedIndex,
+        block: usize,
+        qname: &[u8],
+        seq: &[u8],
+        paired: bool,
+    ) -> BTreeMap<u16, usize> {
         let want = if paired { 2 } else { 1 };
         let h = read_hits(idx, seq);
+        let runs = h.type_run.clone();
         if h.any_run == 0 {
             // No viral k-mer: it can still be the last read of a pending molecule.
             if let Some(m) = self.pending.get_mut(qname) {
@@ -371,7 +384,7 @@ impl TypingAcc {
                     self.done.add(&m, self.ratio);
                 }
             }
-            return;
+            return runs;
         }
         let m = self.pending.entry(qname.to_vec()).or_default();
         m.reads += 1;
@@ -388,6 +401,7 @@ impl TypingAcc {
             let m = self.pending.remove(qname).unwrap_or_default();
             self.done.add(&m, self.ratio);
         }
+        runs
     }
 
     /// The totals over every molecule, finishing those still pending.

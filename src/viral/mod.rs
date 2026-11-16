@@ -312,8 +312,15 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
         .html_report
         .as_ref()
         .map(|_| report::CoverageAcc::new(&pos));
+    let mut sampler = args
+        .html_report
+        .as_ref()
+        .map(|_| report::TypeSampler::new(idx.types.len(), rules.block, report::TYPE_SAMPLE));
     let totals = scan_bam(&args.bam, args.reference.as_deref(), |q, s, paired| {
-        typing.observe(&idx, rules.block, q, s, paired);
+        let runs = typing.observe_runs(&idx, rules.block, q, s, paired);
+        if let Some(sm) = sampler.as_mut() {
+            sm.observe(&pos, idx.k, q, s, &runs);
+        }
         joins.observe(&idx, &pos, &js, q, s);
         if let Some(c) = cov.as_mut() {
             c.observe(&idx, &pos, s);
@@ -356,6 +363,16 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
     }
     if let (Some(path), Some(cov)) = (&args.html_report, &cov) {
         let tracks = report::tracks(&table, cov, &pos);
+        let detected: Vec<String> = table
+            .rows
+            .iter()
+            .filter(|r| r.call == "detected")
+            .map(|r| r.ty.clone())
+            .collect();
+        let type_reads = sampler
+            .take()
+            .map(|s| s.for_types(&idx.types, &detected))
+            .unwrap_or_default();
         let filters = {
             use rust_htslib::bam::Read as _;
             let r = crate::reads_input::open(&args.bam, args.reference.as_deref())?;
@@ -446,6 +463,7 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
                 input_filters: &filters,
                 event_min_molecules: args.event_min_molecules,
                 listing_min_molecules: args.site_view_min_molecules,
+                type_reads: &type_reads,
             },
             &args.index,
             &args.viral_fasta,

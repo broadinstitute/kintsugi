@@ -18,6 +18,7 @@
 //! where the sample's lineage differs from the position record, or whose k-mers are not in the
 //! index (shared with the human genome), so a gap is a prompt to look, not a finding.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -52,6 +53,8 @@ pub(crate) struct Joins<'a> {
     pub event_min_molecules: usize,
     /// Events with fewer molecules than this are not listed at all (counted only).
     pub listing_min_molecules: usize,
+    /// The first fragments of each detected type, in input order ([`TypeSampler`]).
+    pub type_reads: &'a BTreeMap<String, Vec<TypeFragment>>,
 }
 
 /// A viral type's position record, its length and genes, for drawing its genome.
@@ -60,6 +63,197 @@ pub(crate) struct Genome {
     pub record: String,
     pub length: u32,
     pub genes: Vec<(String, u32, u32)>,
+}
+
+/// Fragments kept per type for the report's "reads for this type" view.
+pub(crate) const TYPE_SAMPLE: usize = 50;
+
+/// The bases k-mers starting at `starts` cover on a circular record of length `len`, as the
+/// shortest arc holding them all: (first, last), 1-based; first > last when the arc crosses the
+/// record's end and start.
+pub(crate) fn circular_span(starts: &mut [u32], k: u32, len: u32) -> Option<(u32, u32)> {
+    if starts.is_empty() || len == 0 {
+        return None;
+    }
+    starts.sort_unstable();
+    // the arc is the circle minus its largest gap between consecutive k-mer starts
+    let n = starts.len();
+    let (mut gap, mut after) = (starts[0] + len - starts[n - 1], 0usize);
+    for i in 1..n {
+        let g = starts[i] - starts[i - 1];
+        if g > gap {
+            gap = g;
+            after = i;
+        }
+    }
+    let first = starts[after];
+    let last_start = starts[(after + n - 1) % n];
+    let last = (last_start + k - 1) % len;
+    Some((first + 1, last + 1))
+}
+
+/// One read of a sampled fragment: its sequence and where its k-mers fall on the type's position
+/// record (1-based first and last base covered, and how many of its k-mers are on the record).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub(crate) struct SampleMate {
+    pub seq: String,
+    pub span: Option<(u32, u32)>,
+    pub kmers: usize,
+}
+
+/// A fragment (read pair, or single read) sampled for a type, reads in input order.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub(crate) struct TypeFragment {
+    pub name: String,
+    pub mates: Vec<SampleMate>,
+}
+
+/// Up to [`TYPE_SAMPLE`] fragments per type, a uniform random sample (fixed seed, so a rerun
+/// keeps the same ones) of the fragments that qualify, kept in the order sampled. A read is sampled for a type when
+/// that type alone has its longest run of the type's own k-mers, at least `block` long (the run
+/// typing uses); its mate is the name-adjacent read (a name-grouped input).
+pub(crate) struct TypeSampler {
+    block: usize,
+    cap: usize,
+    by_type: Vec<Vec<TypeFragment>>,
+    prev_name: Vec<u8>,
+    prev_seq: Vec<u8>,
+    /// The fragment waiting for its second read: (name, type, index).
+    open: Option<(Vec<u8>, u16, usize)>,
+    /// Qualifying fragments seen per type, and the sampler's random state (fixed seed).
+    seen: Vec<u64>,
+    rng: u64,
+    prev_considered: bool,
+}
+
+impl TypeSampler {
+    pub(crate) fn new(n_types: usize, block: usize, cap: usize) -> Self {
+        TypeSampler {
+            block,
+            cap,
+            by_type: vec![Vec::new(); n_types],
+            prev_name: Vec::new(),
+            prev_seq: Vec::new(),
+            open: None,
+            seen: vec![0; n_types],
+            rng: 0x9E37_79B9_7F4A_7C15,
+            prev_considered: false,
+        }
+    }
+
+    fn next_rand(&mut self) -> u64 {
+        // xorshift64*
+        self.rng ^= self.rng >> 12;
+        self.rng ^= self.rng << 25;
+        self.rng ^= self.rng >> 27;
+        self.rng.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+
+    fn mate(pos: &Positions, k: usize, seq: &[u8], t: u16) -> SampleMate {
+        let mut starts: Vec<u32> = Vec::new();
+        let mut len = 0;
+        for (km, _) in crate::kmer::kmer_iter(seq, k) {
+            if let Some(&(tt, vs, l, _)) = pos.map.get(&km) {
+                if tt == t {
+                    starts.push(vs);
+                    len = l;
+                }
+            }
+        }
+        SampleMate {
+            seq: String::from_utf8_lossy(seq).into_owned(),
+            span: circular_span(&mut starts, k as u32, len),
+            kmers: starts.len(),
+        }
+    }
+
+    /// Add one calling read with its per-type runs (from typing).
+    pub(crate) fn observe(
+        &mut self,
+        pos: &Positions,
+        k: usize,
+        qname: &[u8],
+        seq: &[u8],
+        runs: &BTreeMap<u16, usize>,
+    ) {
+        if let Some((n, t, i)) = self.open.take() {
+            if n == qname {
+                let m = Self::mate(pos, k, seq, t);
+                self.by_type[t as usize][i].mates.push(m);
+                self.prev_name.clear();
+                return;
+            }
+        }
+        // the second read of a pair already considered (and passed over) is not a new fragment
+        let repeat = self.prev_considered && self.prev_name == qname;
+        let best = runs
+            .values()
+            .copied()
+            .filter(|&r| r >= self.block && !repeat)
+            .max();
+        let t = best.and_then(|b| {
+            let mut ts = runs.iter().filter(|&(_, &r)| r == b).map(|(&t, _)| t);
+            match (ts.next(), ts.next()) {
+                (Some(t), None) => Some(t),
+                _ => None,
+            }
+        });
+        // a reservoir sample per type: every qualifying fragment has the same chance to be kept
+        let slot = t.and_then(|t| {
+            let ti = t as usize;
+            self.seen[ti] += 1;
+            if self.by_type[ti].len() < self.cap {
+                return Some((t, None));
+            }
+            let j = self.next_rand() % self.seen[ti];
+            (j < self.cap as u64).then_some((t, Some(j as usize)))
+        });
+        if let Some((t, at)) = slot {
+            let mut mates = Vec::with_capacity(2);
+            let mate_before = self.prev_name == qname;
+            if mate_before {
+                mates.push(Self::mate(pos, k, &self.prev_seq, t));
+            }
+            mates.push(Self::mate(pos, k, seq, t));
+            let v = &mut self.by_type[t as usize];
+            let frag = TypeFragment {
+                name: String::from_utf8_lossy(qname).into_owned(),
+                mates,
+            };
+            let i = match at {
+                Some(j) => {
+                    v[j] = frag;
+                    j
+                }
+                None => {
+                    v.push(frag);
+                    v.len() - 1
+                }
+            };
+            if !mate_before {
+                self.open = Some((qname.to_vec(), t, i));
+            }
+        }
+        self.prev_considered = t.is_some();
+        self.prev_name.clear();
+        self.prev_name.extend_from_slice(qname);
+        self.prev_seq.clear();
+        self.prev_seq.extend_from_slice(seq);
+    }
+
+    /// The samples of the named types.
+    pub(crate) fn for_types(
+        self,
+        types: &[String],
+        keep: &[String],
+    ) -> BTreeMap<String, Vec<TypeFragment>> {
+        types
+            .iter()
+            .zip(self.by_type)
+            .filter(|(ty, _)| keep.contains(ty))
+            .map(|(ty, v)| (ty.clone(), v))
+            .collect()
+    }
 }
 
 /// Depth per type along its position record, accumulated read by read as a difference array.
@@ -196,6 +390,8 @@ struct Report<'a> {
     input_filters: &'a [String],
     event_min_molecules: usize,
     listing_min_molecules: usize,
+    type_reads: &'a BTreeMap<String, Vec<TypeFragment>>,
+    type_sample: usize,
 }
 
 /// The coverage tracks shown: every type called `detected`, in table order.
@@ -265,6 +461,8 @@ pub(crate) fn write_report(
         input_filters: joins.input_filters,
         event_min_molecules: joins.event_min_molecules,
         listing_min_molecules: joins.listing_min_molecules,
+        type_reads: joins.type_reads,
+        type_sample: TYPE_SAMPLE,
     };
     const TEMPLATE: &str = include_str!("report_template.html");
     let json = serde_json::to_string(&rep).context("failed to serialise viral report")?;
@@ -364,6 +562,7 @@ mod tests {
                 input_filters: &[],
                 event_min_molecules: 10,
                 listing_min_molecules: 2,
+                type_reads: &Default::default(),
             },
             Path::new("i.tsv"),
             Path::new("v.fa"),
@@ -383,5 +582,91 @@ mod tests {
         for ext in ["src=\"http", "href=\"http", "@import"] {
             assert!(!page.contains(ext), "no external resource: {ext}");
         }
+    }
+
+    #[test]
+    fn the_sampler_keeps_both_reads_of_a_fragment_and_their_spans() {
+        // a 200-base "viral" record with every 11-mer placed
+        let mut x: u64 = 7;
+        let v: Vec<u8> = (0..200)
+            .map(|_| {
+                x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                b"ACGT"[(x >> 33) as usize % 4]
+            })
+            .collect();
+        let k = 11;
+        let map = crate::kmer::kmer_iter(&v, k)
+            .map(|(km, o)| (km, (0u16, o as u32, 200u32, true)))
+            .collect();
+        let pos = Positions {
+            map,
+            records: vec!["V1_Ref".into()],
+            lengths: vec![200],
+        };
+        let typed: BTreeMap<u16, usize> = [(0u16, 40usize)].into();
+        let none: BTreeMap<u16, usize> = BTreeMap::new();
+        let mut s = TypeSampler::new(1, 5, 10);
+        // a pair whose first read is human (no run) and second viral: both kept, in order
+        s.observe(&pos, k, b"a", b"TTTTTTTTTTTTTTTTTTTT", &none);
+        s.observe(&pos, k, b"a", &v[10..60], &typed);
+        // a pair whose first read is viral
+        s.observe(&pos, k, b"b", &v[100..150], &typed);
+        s.observe(&pos, k, b"b", &v[150..190], &typed);
+        // a read across the circular record's end and start
+        let across = [&v[180..200], &v[0..30]].concat();
+        s.observe(&pos, k, b"c", &across, &typed);
+        let got = s.for_types(&["V1".into()], &["V1".into()]);
+        let f = &got["V1"];
+        assert_eq!(f.len(), 3);
+        assert_eq!(f[2].mates[0].span, Some((181, 30)), "first > last: crosses the end");
+        assert_eq!((f[0].name.as_str(), f[0].mates.len()), ("a", 2));
+        assert_eq!((f[0].mates[0].span, f[0].mates[0].kmers), (None, 0));
+        assert_eq!(f[0].mates[1].span, Some((11, 60)));
+        assert_eq!(f[1].mates[0].span, Some((101, 150)));
+        assert_eq!(f[1].mates[1].span, Some((151, 190)));
+        // a type not asked for is left out
+        assert!(TypeSampler::new(1, 5, 2).for_types(&["V1".into()], &[]).is_empty());
+    }
+
+    #[test]
+    fn the_sample_is_random_capped_and_the_same_on_a_rerun() {
+        let pos = Positions {
+            map: Default::default(),
+            records: vec!["V1_Ref".into()],
+            lengths: vec![200],
+        };
+        let typed: BTreeMap<u16, usize> = [(0u16, 40usize)].into();
+        let run = || {
+            let mut s = TypeSampler::new(1, 5, 5);
+            for i in 0..1000u32 {
+                let n = format!("r{i}");
+                s.observe(&pos, 11, n.as_bytes(), b"ACGTACGTACGTACGT", &typed);
+                // its mate, also typed: the same fragment, not a second chance
+                s.observe(&pos, 11, n.as_bytes(), b"ACGTACGTACGTACGT", &typed);
+            }
+            s.for_types(&["V1".into()], &["V1".into()])["V1"]
+                .iter()
+                .map(|f| (f.name.clone(), f.mates.len()))
+                .collect::<Vec<_>>()
+        };
+        let a = run();
+        assert_eq!(a.len(), 5);
+        assert!(a.iter().all(|(_, m)| *m == 2), "each kept fragment has both reads");
+        assert_ne!(
+            a.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
+            ["r0", "r1", "r2", "r3", "r4"],
+            "not just the first five"
+        );
+        assert_eq!(a, run(), "fixed seed");
+    }
+
+    #[test]
+    fn a_span_is_the_shortest_arc_holding_every_kmer() {
+        assert_eq!(circular_span(&mut [10, 20, 30], 11, 200), Some((11, 41)));
+        // k-mers near the end and near the start: the arc crosses the end
+        assert_eq!(circular_span(&mut [5, 190, 195], 11, 200), Some((191, 16)));
+        // a k-mer running past the end
+        assert_eq!(circular_span(&mut [195], 11, 200), Some((196, 6)));
+        assert_eq!(circular_span(&mut [], 11, 200), None);
     }
 }
