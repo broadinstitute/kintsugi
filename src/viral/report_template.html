@@ -162,7 +162,7 @@ function header(){
   el("sub").textContent = "kintsugi " + R.version + " experimental viral";
   el("notice").textContent = R.notice + " The floors are placeholders, not calibrated on negative samples.";
   const t = R.typing;
-  const cards = [["calling records", R.records], ["fragments", R.fragments], ["viral molecules", t.viral_molecules],
+  const cards = [["reads read", R.records], ["fragments", R.fragments], ["viral molecules", t.viral_molecules],
     ["untyped", t.unassigned], ["ambiguous", t.ambiguous], ["typed by several", t.multi_typed]];
   el("cards").innerHTML = cards.map(([k, v]) => `<div class="card"><div class="v">${fmt(v)}</div><div class="k">${k}</div></div>`).join("");
 }
@@ -173,7 +173,7 @@ function types(){
   const head = "<tr><th>type</th><th>floor</th><th>molecules</th><th>typed</th><th>per M fragments</th><th>best record</th><th>breadth</th><th>lineage</th></tr>";
   const FLOOR_TXT = {detected: "at or above", below_floor: "below", not_detected: "0 assigned"};
   const row = r => `<tr><td>${esc(r.type)}</td><td><span class="pill ${r.call}">${FLOOR_TXT[r.call] || esc(r.call)}</span></td>` +
-    `<td class="n">${fmt(r.molecules)}</td><td class="n">${fmt(r.molecules_typed)}</td><td class="n">${r.per_million_fragments.toFixed(1)}</td>` +
+    `<td class="n">${fmt(r.molecules)}</td><td class="n">${fmt(r.molecules_typed)}</td><td class="n">${r.per_million_fragments.toLocaleString("en-US", {minimumFractionDigits: 1, maximumFractionDigits: 1})}</td>` +
     `<td>${r.best_record ? esc(r.best_record) : "—"}</td><td class="n">${r.breadth == null ? "—" : (100*r.breadth).toFixed(1) + "%"}</td>` +
     `<td>${r.lineage ? esc(r.lineage) : "—"}</td></tr>`;
   const render = list => { el("types").innerHTML = head + (list.length ? list.map(row).join("") : `<tr><td colspan="8" class="muted">No typed viral molecule.</td></tr>`); };
@@ -187,12 +187,14 @@ function types(){
 function track(t){
   const W = 1000, H = 180, L = 52, Rm = 12, T = 12, B = 30, pw = W - L - Rm, ph = H - T - B;
   const n = t.bins.length, ymax = Math.max(1, ...t.bins);
-  const x = i => L + pw * i / n, y = v => T + ph * (1 - v / ymax);
+  // bins cover bases i*bin_size+1 .. (i+1)*bin_size; the last one stops at the genome's end, so the
+  // x scale is in bases (the same scale as the ticks), not in bins
+  const x = i => L + pw * Math.min(t.length, i * t.bin_size) / t.length, y = v => T + ph * (1 - v / ymax);
   let d = `M${L},${T+ph}`; t.bins.forEach((v, i) => { d += `L${x(i)},${y(v)}L${x(i+1)},${y(v)}`; }); d += `L${L+pw},${T+ph}Z`;
   let line = ""; t.bins.forEach((v, i) => { line += `${i ? "L" : "M"}${x(i)},${y(v)}L${x(i+1)},${y(v)}`; });
   const ticks = []; const step = t.length > 6000 ? 1000 : 500;
-  for (let p = 0; p <= t.length; p += step) ticks.push(p);
-  const tx = p => L + pw * p / t.length;
+  ticks.push(1); for (let p = step; p <= t.length; p += step) ticks.push(p);
+  const tx = p => L + pw * (p - 1) / t.length;
   const svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Read depth along ${esc(t.record)}">
     <line class="axis" x1="${L}" y1="${T+ph}" x2="${L+pw}" y2="${T+ph}"/>
     <line class="axis" x1="${L}" y1="${T}" x2="${L+pw}" y2="${T}"/>
@@ -208,7 +210,7 @@ function track(t){
   s.addEventListener("mousemove", e => {
     const r = s.getBoundingClientRect(), vx = (e.clientX - r.left) * W / r.width;
     if (vx < L || vx > L + pw) { hair.style.display = "none"; tip.style.display = "none"; return; }
-    const i = Math.min(n - 1, Math.floor((vx - L) / pw * n));
+    const i = Math.min(n - 1, Math.floor((vx - L) / pw * t.length / t.bin_size));
     hair.setAttribute("x1", vx); hair.setAttribute("x2", vx); hair.style.display = "";
     const a = i * t.bin_size + 1, b = Math.min(t.length, (i + 1) * t.bin_size);
     tip.innerHTML = `${esc(t.type)} ${fmt(a)}–${fmt(b)}<br>mean depth <b>${t.bins[i].toFixed(1)}</b>`;
@@ -237,7 +239,8 @@ function joins(){
   el("joinsintro").innerHTML = `${fmt(R.junctions_total)} candidate joins from ${fmt(R.joined_reads)} reads with a join; no join is called. ` +
     `${fmt(R.adapter_trimmed)} reads ran into sequencing adapter and were cut at it before joins were looked for. ` +
     `<b>class</b>: <i>placed</i> (at least half of the other DNA's k-mers are human, and its genome-unique k-mers give a position), <i>human_unplaced</i> (at least half human, no genome-unique k-mer: a repeat), ` +
-    `<i>not_human</i> (fewer than half of its k-mers are in the human genome), <i>too_short</i> (too few bases to test). ` +
+    `<i>not_human</i> (fewer than half of its k-mers are in the human genome), <i>too_short</i> (too few bases to test), <i>viral</i> (the other DNA matches a viral genome: a join within the virus). ` +
+    `<b>viral wall</b>: the last viral base before the other DNA (the first, when the other DNA comes before it). <b>side</b>: <i>+</i> the other DNA is after the wall along the viral genome, <i>−</i> before it. ` +
     `A human site in grey is not a placement: it is where the few genome-unique k-mers of a <i>not_human</i> partner landed.` +
     (R.placement ? "" : " Placement was not run (no --reference-positions).") +
     (R.junctions_total > J.length ? ` The page carries the first ${fmt(J.length)}; the TSV has all.` : "");
@@ -274,7 +277,7 @@ function pileSVG(r, pid){
   const nRows = Math.max(1, rowEnd.length), W = L * PB, refTop = PTOP + nRows * PROW + 8, H = refTop + PREF;
   let o = "";
   for (let cc = 0; cc <= L; cc += 50){ const x = cc * PB;
-    o += `<line ${pAttr({x1: x, x2: x, y1: PTOP - 4, y2: refTop + 16, stroke: "var(--grid)"})}/><text class="colhdr" x="${x + 2}" y="12">${cc}</text>`; }
+    o += `<line ${pAttr({x1: x, x2: x, y1: PTOP - 4, y2: refTop + 16, stroke: "var(--grid)"})}/><text class="colhdr" x="${x + 2}" y="12">${cc + 1}</text>`; }
   for (const [f, row, fs, fe] of placed){
     const y = PTOP + row * PROW, fi = c.frags.indexOf(f);
     const ex = f.mates.map(m => [Math.max(0, m.start), Math.min(L, m.start + m.seq.length)]).sort((a, b) => a[0] - b[0]);
@@ -361,7 +364,7 @@ function showFrag(host, r, f){
   const crosses = f.mates.filter(m => m.junction).length;
   const span = [Math.min(...per.map(p => p.a)), Math.max(...per.map(p => p.b))];
   const mateTxt = {found: "both reads placed on the contig", off_contig: "the mate was found but shares too little sequence with the contig to place", missing: "the mate was not next to this read in the BAM (or the read is unpaired)"}[f.mate];
-  add("meta", `${esc(join)} · ${f.mates.length + (f.unplaced_mate ? 1 : 0)} read(s) · contig ${fmt(span[0])}–${fmt(span[1])} · mismatch ${mmAll} · ${crosses} read${crosses === 1 ? "" : "s"} cross${crosses === 1 ? "es" : ""} the join · ${mateTxt}`);
+  add("meta", `${esc(join)} · ${f.mates.length + (f.unplaced_mate ? 1 : 0)} read(s) · contig ${fmt(span[0] + 1)}–${fmt(span[1])} · mismatch ${mmAll} · ${crosses} read${crosses === 1 ? "" : "s"} cross${crosses === 1 ? "es" : ""} the join · ${mateTxt}`);
   const bar = add("meta", "", "margin:6px 0 10px");
   const b1 = cpyBtn("copy fragment as FASTA", () => fasta.join("\n") + "\n"); b1.style.marginLeft = "0"; bar.appendChild(b1);
   bar.appendChild(cpyBtn("copy metrics", () => tsv.map(x => x.join("\t")).join("\n") + "\n"));
@@ -370,7 +373,7 @@ function showFrag(host, r, f){
     const lab = `read ${p.i + 1}`;
     fasta.push(`>${R.sample_id} ${join} ${f.name}/${lab}${p.m.junction ? " crosses_join" : " mate"} contig_strand\n${p.m.seq}`);
     tsv.push([`${lab}.role`, p.m.junction ? "crosses the join" : "mate"], [`${lab}.length`, p.m.seq.length], [`${lab}.contig_start`, p.m.start], [`${lab}.mismatches`, p.mm], [`${lab}.no_calls`, p.nc], [`${lab}.seq`, p.m.seq]);
-    const cap = add("cap", `${lab} · ${p.m.junction ? "crosses the join" : "mate"} · ${p.m.seq.length} bp · contig ${fmt(p.a)}–${fmt(p.b)} · mismatch ${p.mm}${p.nc ? " · no-call " + p.nc : ""} `);
+    const cap = add("cap", `${lab} · ${p.m.junction ? "crosses the join" : "mate"} · ${p.m.seq.length} bp · contig ${fmt(p.a + 1)}–${fmt(p.b)} · mismatch ${p.mm}${p.nc ? " · no-call " + p.nc : ""} `);
     cap.appendChild(cpyBtn("copy", () => p.m.seq));
     add("seq", GUT("read") + p.rd);
     add("seq", GUT("ctg") + p.cg, "margin:-6px 0 2px");
@@ -424,7 +427,7 @@ function contigCard(r){
   const mates = `${fmt(both)} of ${fmt(F.length)} fragments drawn with both reads` + (off ? ` · ${fmt(off)} whose mate shares too little with the contig to place` : "") + (miss ? ` · ${fmt(miss)} whose mate was not found` : "");
   const shown = F.length < r.molecules ? `Showing ${fmt(F.length)} of ${fmt(r.molecules)} molecules, those reaching furthest across the join. ` : "";
   return `<div class="ev"><h4>${title}</h4>` +
-    `<div class="meta">${fmt(r.molecules)} molecules · ${fmt(r.reads)} reads · ${fmt(r.distinct_partners)} distinct partner starts` +
+    `<div class="meta">${fmt(r.molecules)} molecules · ${fmt(r.reads)} reads · ${nm(r.distinct_partners, "distinct partner start")}` +
     (placed ? ` · ${fmt(r.placed_kmers_agree)} of ${fmt(r.placed_kmers)} placed k-mers agree` : "") + ` · contig ${fmt(n)} bases · ${mates}</div>` +
     restLine +
     (r.shared_bases ? (() => {
@@ -471,12 +474,12 @@ const FILTER_MEANING = t => {
 };
 function summary(){
   const t = R.typing, det = t.rows.filter(r => r.call === "detected"), below = t.rows.filter(r => r.call === "below_floor");
-  const tot = det.reduce((a, r) => a + r.molecules, 0) || 1;
+  const tot = t.viral_molecules || det.reduce((a, r) => a + r.molecules, 0) || 1;
   const pct = x => x >= 0.1 ? `${(100 * x).toFixed(1)}%` : `${(100 * x).toPrecision(2)}%`;
   const typeLine = det.length ? det.map(r => {
     const lin = r.lineage ? `, lineage ${esc(r.lineage.replace(/^[^_]+_/, ""))}` : "";
     const cov = r.breadth == null ? "" : `, ${(100 * r.breadth).toFixed(1)}% of its genome's own k-mers seen`;
-    return `<b>${esc(r.type)}</b>: ${fmt(r.molecules)} molecules (${pct(r.molecules / tot)} of HPV molecules)${lin}${cov}`;
+    return `<b>${esc(r.type)}</b>: ${fmt(r.molecules)} molecules (${pct(r.molecules / tot)} of viral molecules)${lin}${cov}`;
   }).join("<br>") : "No HPV type at the molecule floor.";
   const belowLine = below.length ? `<br><span class="muted">Below the molecule floor: ${below.map(r => `${esc(r.type)} (${fmt(r.molecules)})`).join(", ")}.</span>` : "";
   let siteHtml = "";
@@ -492,7 +495,7 @@ function summary(){
       (places.length ? `<br>${places.slice(0, 5).join("<br>")}${places.length > 5 ? "<br>…" : ""}` : "") + `</p>`;
   }
   const inLine = `<p class="muted">Input: ${fmt(R.records)} reads (${fmt(R.fragments)} fragments). ` +
-    ((R.input_filters || []).length ? `The input's header records read filters applied before this run: ${R.input_filters.map(f => `<code>${esc(f)}</code> (${FILTER_MEANING(f)})`).join("; ")}.` : "The input's header records no samtools read filter.") + `</p>`;
+    ((R.input_filters || []).length ? `The input's header records read filters applied before this run: ${R.input_filters.map(f => `<code>${esc(f)}</code> (${FILTER_MEANING(f)})`).join("; ")}. Every count and per-million figure on this page is of the reads left after them.` : "The input's header records no samtools read filter.") + `</p>`;
   el("summary").innerHTML = `<p>${typeLine}${belowLine}</p>${siteHtml}${inLine}<p class="muted">No call is made on this page; it reports measurements. Molecules are read names (one per read pair in data without UMIs).</p>`;
 }
 
@@ -518,7 +521,7 @@ function geneSpot(g, p){
   }
   return "";
 }
-const kb = d => d >= 1e6 ? `${(d / 1e6).toFixed(1)} Mb` : `${fmt(Math.max(1, Math.round(d / 1000)))} kb`;
+const kb = d => d >= 1e6 ? `${(d / 1e6).toFixed(1)} Mb` : d >= 1e4 ? `${fmt(Math.round(d / 1000))} kb` : d >= 1000 ? `${(d / 1000).toFixed(1)} kb` : nm(Math.max(0, Math.round(d)), "base");
 // The site's genes: the genes it falls inside (any kind) and the nearest protein-coding gene each side.
 function hoodFacts(v){
   // measured from the joins the page draws (the floor and the two ends), not the site's weakest
@@ -796,7 +799,7 @@ function unplCard(r, i){
   const share = r.partner_human_kmer_share == null ? "" : ` · ${(100 * r.partner_human_kmer_share).toFixed(0)}% of the other DNA's k-mers are human`;
   const c = r.contig;
   return `<div class="gp">` +
-    `<div class="meta">${fmt(r.molecules)} molecules${c ? ` · ${nm(c.distinct_spans, "distinct fragment span")} among ${nm(c.molecules_kept, "molecule")} examined` : ""} · ${fmt(r.reads)} reads · ${fmt(r.distinct_partners)} distinct partner starts${share}</div>` +
+    `<div class="meta">${fmt(r.molecules)} molecules${c ? ` · ${nm(c.distinct_spans, "distinct fragment span")} among ${nm(c.molecules_kept, "molecule")} examined` : ""} · ${fmt(r.reads)} reads · ${nm(r.distinct_partners, "distinct partner start")}${share}</div>` +
     `<p class="story">The other DNA is ${otherWhy(r)}. It lies ${r.partner_side === "+" ? "after" : "before"} ${esc(r.type)} base ${fmt(r.viral_wall)} (the arrow).</p>` +
     genomeStrip(r) +
     (c ? `<div><button class="link" data-u="${i}">Show the reads across this join</button></div><div class="gpc" id="upc${i}"></div>` : `<div>${`<span class="muted">Reads not drawn: the report draws the reads across the join for the ${fmt(R.contig_views ?? 50)} joins with no human position that have the most molecules (--site-views).</span>`}</div>`) + `</div>`;
@@ -839,7 +842,7 @@ function typeReads(r){
   if (!F) return "";
   const cap = R.type_sample || F.length;
   const head = `Reads for ${esc(r.type)}: ${F.length < r.molecules ? `${nm(F.length, "fragment")} sampled at random from ${fmt(r.molecules)} molecules` : `all ${nm(F.length, "fragment")}`}`;
-  if (!F.length || !G) return `<details class="lvl"><summary>${head}</summary><p class="muted">No fragment kept.</p></details>`;
+  if (!F.length || !G) return `<details class="lvl"><summary>${head}</summary><p class="muted">${!G ? `No genome record for ${esc(r.type)} in the viral FASTA, so its fragments cannot be drawn.` : "No fragment kept."}</p></details>`;
   const L = G.length, W = 1000, x0 = 70, x1 = 980, X = p => x0 + (p - 1) / L * (x1 - x0), RH = 14;
   let o = `<text class="lab" x="${x0 - 8}" y="14" text-anchor="end">${esc(r.type)}</text>`;
   (G.genes || []).forEach(([name, s, e], i) => {
@@ -983,12 +986,12 @@ function events(){
   EVENTS = E;
   const pass = E.filter(e => e.m >= MIN).length, filt = E.length - pass;
   const notListed = (R.sites || []).filter(x => x.molecules < LIST).length;
-  el("evintro").innerHTML = `An event is a placed site (joins of one HPV type whose human ends lie on one chromosome within ${fmt(R.site_window)} bases), a join within the viral genome (both of its sides found), or a join whose other DNA has no single human position. ` +
+  el("evintro").innerHTML = `An event is a placed site (joins of one HPV type on one chromosome, each human end within ${fmt(R.site_window)} bases of the next, so a site can be wider), a join within the viral genome (both of its sides found), or a join whose other DNA has no single human position. ` +
     `<b>Rule:</b> an event with ${MIN} or more molecules is listed; ${filt ? `${nm(filt, "event")} with ${LIST}–${MIN - 1} molecules ${filt === 1 ? "is" : "are"} filtered (shown with the switch below)` : `no event with ${LIST}–${MIN - 1} molecules`}` +
     (notListed ? `; ${nm(notListed, "placed site")} with fewer than ${LIST} molecules ${notListed === 1 ? "is" : "are"} not listed (sites TSV)` : "") +
     (R.unplaced_unlisted ? `; ${nm(R.unplaced_unlisted, "join")} with no human position and fewer than ${LIST} molecules ${R.unplaced_unlisted === 1 ? "is" : "are"} not listed (junctions TSV)` : "") +
     `. Click an event to open it; click a column heading to sort by it (first order: placed human sites, then joins within the viral genome, then joins with no single human position, each by molecules; a join within the viral genome counts the larger of its two sides).`;
-  const COLS = [["type", "62px"], ["where", "20%"], ["genes", "22%"], ["HPV base(s)", "12%"], ["molecules", "9%"], ["ends with 10+ molecules", "10%"], ["distinct fragment spans", "11%"], ["rule", ""]];
+  const COLS = [["type", "62px"], ["where", "20%"], ["genes", "22%"], ["HPV base(s)", "12%"], ["molecules", "9%"], [`ends with ${MIN}+ molecules`, "10%"], ["distinct fragment spans", "11%"], ["rule", ""]];
   // sort keys per column: numbers sort high first, text A to Z; placed sites before other joins where the column is about place
   const plain = s => String(s).replace(/<[^>]*>/g, "");
   const chromN = c => { const x = c.replace(/^chr/, ""); return /^\d+$/.test(x) ? +x : x === "X" ? 23 : x === "Y" ? 24 : 25; };
@@ -1016,7 +1019,7 @@ function events(){
       const v = e.v, F = hoodFacts(v);
       where = `${esc(v.chrom)}:${fmt(F.p)}${v.band ? ` (${esc(v.chrom.replace(/^chr/, ""))}${esc(v.band)})` : ""}`;
       genes = GENES() ? humanContext(v) : "— (no gene annotation)";
-      walls = [v.left, v.right].filter(Boolean).map(x => fmt(x.viral_wall)).join(", ");
+      walls = [v.left, v.right].filter(Boolean).map(x => fmt(x.viral_wall)).join(" and ");
       { const S = [v.left, v.right].filter(x => x && x.molecules >= MIN), O = [v.left, v.right].filter(x => x && x.molecules < MIN);
         ends = S.length === 2 ? `both (${fmt(v.left.molecules)}, ${fmt(v.right.molecules)})` : S.length === 1 ? `one (${fmt(S[0].molecules)}${O.length ? `; other end ${fmt(O[0].molecules)}` : ""})` : `none with ${MIN}+`; }
       const best = (v.drawn || []).filter(r => r.contig).sort((a, b) => b.molecules - a.molecules)[0];
@@ -1024,7 +1027,7 @@ function events(){
     } else if (e.kind === "vv"){
       const a = e.r, b = e.s;
       where = `${esc(a.type)} to ${esc(a.type)}`; genes = "—";
-      walls = `${fmt(a.viral_wall)}, ${fmt(b.viral_wall)}`;
+      walls = `${fmt(a.viral_wall)} and ${fmt(b.viral_wall)}`;
       ends = `both sides (${fmt(a.molecules)}, ${fmt(b.molecules)})`;
       const sp = [a, b].filter(x => x.contig).map(x => `${fmt(x.contig.distinct_spans)} / ${fmt(x.contig.molecules_kept)}`);
       spans = sp.length ? sp.join("; ") : "—";
