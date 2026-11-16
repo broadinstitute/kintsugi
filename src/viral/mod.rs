@@ -346,6 +346,7 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
         totals.records,
         args.reference_positions.as_deref(),
         args.reference_kmers.as_deref(),
+        args.reference.as_deref(),
         evidence,
     )?;
     junctions::write_junctions_table(

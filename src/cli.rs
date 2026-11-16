@@ -312,7 +312,9 @@ pub struct ViralArgs {
     #[arg(long)]
     pub reference_kmers: Option<PathBuf>,
 
-    /// Reference FASTA; required for CRAM input only.
+    /// Human reference FASTA (indexed with samtools faidx): required for CRAM input; when given,
+    /// also used to measure the bases a placed join shares with the human genome
+    /// (`shared_bases`).
     #[arg(long)]
     pub reference: Option<PathBuf>,
 }
@@ -367,7 +369,9 @@ pub struct ViralJunctionsArgs {
     #[arg(long)]
     pub reference_kmers: Option<PathBuf>,
 
-    /// Reference FASTA; required for CRAM input only.
+    /// Human reference FASTA (indexed with samtools faidx): required for CRAM input; when given,
+    /// also used to measure the bases a placed join shares with the human genome
+    /// (`shared_bases`).
     #[arg(long)]
     pub reference: Option<PathBuf>,
 }

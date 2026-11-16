@@ -299,6 +299,12 @@ function pileSVG(r, pid){
   o += `<rect ${pAttr({x: 0, y: refTop, width: J * PB, height: 16, fill: "var(--armA)"})}/><rect ${pAttr({x: J * PB, y: refTop, width: (L - J) * PB, height: 16, fill: "var(--armB)"})}/>`;
   o += `<text class="refbase" x="0" y="${refTop + 12}" textLength="${L * PB}" lengthAdjust="spacingAndGlyphs">${esc(seq)}</text>`;
   o += `<text class="colhdr" text-anchor="middle" x="${J * PB / 2}" y="${refTop + 30}">${esc(vL ? vSide : oSide)}</text><text class="colhdr" text-anchor="middle" x="${J * PB + (L - J) * PB / 2}" y="${refTop + 30}">${esc(vL ? oSide : vSide)}</text>`;
+  // as the fusion report marks a join: an orange band over bases both sides spell (the break can
+  // sit anywhere across them), a grey dashed band over bases neither spells
+  const hN = (r.shared_bases || "").length, uN = (r.unmatched_bases || "").length, vL0 = c.viral_left;
+  const band = (from, n, style, tip) => n ? `<rect ${pAttr({x: from * PB, y: PTOP - 4, width: n * PB, height: refTop + 32 - (PTOP - 4)})} style="pointer-events:none;${style}"><title>${tip}</title></rect>` : "";
+  o += band(vL0 ? J - hN : J, hN, "fill:var(--chim);fill-opacity:.16", `${hN} bases both sides spell: ${esc(r.shared_bases || "")}`);
+  o += band(vL0 ? J : J - uN, uN, "fill:var(--pmuted);fill-opacity:.12;stroke:var(--pmuted);stroke-dasharray:3 3", `${uN} bases neither side spells: ${esc(r.unmatched_bases || "")}`);
   o += `<line ${pAttr({x1: J * PB, x2: J * PB, y1: PTOP - 4, y2: refTop + 28, stroke: "var(--chim)", "stroke-width": 1.5})} style="pointer-events:none"/>`;
   return `<div class="pile-wrap" data-pid="${pid}" data-jx="${J * PB}"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="reads across the join">${o}</svg></div>`;
 }
@@ -408,7 +414,15 @@ function contigCard(r){
   return `<div class="ev"><h4>${title}</h4>` +
     `<div class="meta">${fmt(r.molecules)} molecules · ${fmt(r.reads)} reads · ${fmt(r.distinct_partners)} distinct partner starts` +
     (placed ? ` · ${fmt(r.placed_kmers_agree)} of ${fmt(r.placed_kmers)} placed k-mers agree` : "") + ` · contig ${fmt(n)} bases · ${mates}</div>` +
-    (r.unmatched_bases ? `<div class="meta">${nm(r.unmatched_bases.length, "base")} between ${esc(r.type)} base ${fmt(r.viral_wall)} and the first k-mer found in the human genome: <code>${esc(r.unmatched_bases)}</code>${placed ? ` · the human span starts after ${r.unmatched_bases.length === 1 ? "it" : "them"}` : ""}</div>` : "") +
+    (r.shared_bases ? (() => {
+      const h = r.shared_bases.length, w = r.viral_wall, vl = c.viral_left;
+      const vr = vl ? `${fmt(w - h)}–${fmt(w)}` : `${fmt(w)}–${fmt(w + h)}`;
+      const hp = r.human_pos, hd = r.human_direction;
+      const hr = placed && hp ? `, and the first human base one of ${esc(r.human_chrom)}:${hd === "+" ? `${fmt(hp - h)}–${fmt(hp)}` : `${fmt(hp)}–${fmt(hp + h)}`}` : "";
+      const other = r.partner_viral ? `${esc(r.partner_viral.type)} sequence at the other side` : "the human genome";
+      return `<div class="meta">${nm(h, "base")} at the join match both ${esc(r.type)} and ${other}: <code>${esc(r.shared_bases)}</code> (orange band) · the break can sit anywhere across them: the last ${esc(r.type)} base is one of ${vr}${hr}. The positions above give them to ${esc(r.type)}.</div>`;
+    })() : "") +
+    (r.unmatched_bases ? `<div class="meta">${nm(r.unmatched_bases.length, "base")} between ${esc(r.type)} base ${fmt(r.viral_wall)} and the first k-mer found in the human genome: <code>${esc(r.unmatched_bases)}</code> (grey dashed band)${placed ? ` · the human span starts after ${r.unmatched_bases.length === 1 ? "it" : "them"}` : ""}</div>` : "") +
     bar + pileSVG(r, PILES.push(r) - 1) + pileLegend(r) +
     `<div class="fragdetail"><span class="muted">Click a read pair in the pileup to pin its reads here (selectable, with copy).</span></div>` +
     `<div class="legend">${shown}Each row is a fragment (read pair); hover a row for its read name. The contig is built from the junction reads and the mates placed on it, so it reaches past one read length. Reads are placed without gaps: an insertion or deletion shows as a run of mismatches after it.</div></div>`;

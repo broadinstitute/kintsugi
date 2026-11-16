@@ -560,6 +560,88 @@ pub(crate) fn place(
     })
 }
 
+/// Most bases at a join that both sides could spell (microhomology) this measure reports.
+pub(crate) const SHARED_MAX: usize = 20;
+
+/// Viral record base at 1-based position `p` (circular).
+fn rec_base(rec: &[u8], p: i64) -> u8 {
+    rec[(p - 1).rem_euclid(rec.len() as i64) as usize].to_ascii_uppercase()
+}
+
+/// Bases at the wall that the human genome also spells next to the join's first human base
+/// (`hp`, 1-based; `dir` the way the human DNA runs from it, away from the wall), read from the
+/// human reference: the largest `j` such that the `j` viral bases at the wall equal the `j` human
+/// bases past `hp` toward the wall, on the viral forward strand. Those bases are the viral side's
+/// (the wall is the last base the viral genome explains) but could equally be the human side's.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn human_shared(
+    rec: &[u8],
+    wall: u32,
+    after: bool,
+    fasta: &mut crate::build_fusion_index::IndexedFasta,
+    chrom: &str,
+    hp: u32,
+    dir_plus: bool,
+) -> usize {
+    if rec.is_empty() || !fasta.has(chrom) {
+        return 0;
+    }
+    let n = SHARED_MAX;
+    let hp = hp as usize;
+    // the human bases past hp toward the wall: below it when the human DNA runs up from it
+    let got = if dir_plus {
+        if hp <= n {
+            return 0;
+        }
+        fasta.fetch(chrom, hp - 1 - n, hp - 2) // 1-based hp-n ..= hp-1
+    } else {
+        fasta.fetch(chrom, hp, hp + n - 1) // 1-based hp+1 ..= hp+n
+    };
+    let Ok(h) = got else { return 0 };
+    // i-th human base toward the wall, as the viral forward strand reads it
+    let comp = after != dir_plus;
+    let human_at = |i: usize| -> Option<u8> {
+        let b = if dir_plus { *h.get(h.len().checked_sub(i)?)? } else { *h.get(i - 1)? };
+        let b = b.to_ascii_uppercase();
+        Some(if comp {
+            match b {
+                b'A' => b'T',
+                b'C' => b'G',
+                b'G' => b'C',
+                b'T' => b'A',
+                x => x,
+            }
+        } else {
+            b
+        })
+    };
+    let w = wall as i64;
+    (1..=n)
+        .take_while(|&i| {
+            let v = rec_base(rec, if after { w - i as i64 + 1 } else { w + i as i64 - 1 });
+            matches!(human_at(i), Some(b) if b == v && b != b'N')
+        })
+        .count()
+}
+
+/// Bases at a join within the viral genomes that both stretches spell: the viral bases at the
+/// wall equal the bases next to the partner's match on its genome (same strand only).
+pub(crate) fn viral_shared(rec: &[u8], wall: u32, after: bool, prec: &[u8], pv: &PartnerViral) -> usize {
+    if rec.is_empty() || prec.is_empty() || !pv.same_strand {
+        return 0;
+    }
+    let (w, s, e) = (wall as i64, pv.start as i64, pv.end as i64);
+    (1..=SHARED_MAX as i64)
+        .take_while(|&i| {
+            if after {
+                rec_base(rec, w - i + 1) == rec_base(prec, s - i)
+            } else {
+                rec_base(rec, w + i - 1) == rec_base(prec, e + i)
+            }
+        })
+        .count()
+}
+
 /// `pos` moved `m` bases away from the wall along the human direction (`downstream`: higher
 /// coordinates).
 fn shift_from_wall(pos: u32, downstream: bool, m: usize) -> u32 {
@@ -1114,6 +1196,9 @@ pub(crate) struct JunctionRow {
     /// `JUNCTION_INSERT_MAX`), from the longest partner; `human_pos` is the base after them. Bases
     /// inserted at the junction, or a variant or error next to it, leave these.
     pub unmatched_bases: Option<String>,
+    /// Bases at the wall both sides spell (microhomology), on the viral forward strand: the viral
+    /// side's by convention (they end at `viral_wall`), but the break can sit anywhere across them.
+    pub shared_bases: Option<String>,
     /// Where the other side matches a viral genome (class `viral`): a join within the virus.
     pub partner_viral: Option<PartnerViral>,
     /// The junction contig (filled for the report's top rows only).
@@ -1131,8 +1216,13 @@ pub(crate) fn junction_rows(
     records_n: u64,
     reference_positions: Option<&std::path::Path>,
     reference_kmers: Option<&std::path::Path>,
+    reference: Option<&std::path::Path>,
     evidence_rows: usize,
 ) -> Result<Vec<JunctionRow>> {
+    // the human reference, for the bases a placed join shares with it (microhomology)
+    let mut fasta = reference
+        .map(crate::build_fusion_index::IndexedFasta::open)
+        .transpose()?;
     let clusters = &acc.clusters;
     info!(
         records = records_n,
@@ -1200,6 +1290,31 @@ pub(crate) fn junction_rows(
         };
         let unmatched_bases =
             (unmatched > 0).then(|| wall_bases(&c.longest, *after, unmatched));
+        // bases at the wall both sides spell (none when unmatched bases sit between them)
+        let rec = &pos.seqs[*t as usize];
+        let shared = if unmatched > 0 {
+            0
+        } else if let Some(pv) = &partner_viral {
+            idx.types
+                .iter()
+                .position(|x| *x == pv.ty)
+                .map_or(0, |pt| viral_shared(rec, *wall, *after, &pos.seqs[pt], pv))
+        } else if let (true, Some(f), Some(ch), Some(hp), Some(d)) =
+            (class == "placed", fasta.as_mut(), &chrom, hpos, dir)
+        {
+            human_shared(rec, *wall, *after, f, ch, hp, d == "+")
+        } else {
+            0
+        };
+        let shared_bases = (shared > 0).then(|| {
+            let w = *wall as i64;
+            let r: Vec<u8> = if *after {
+                (w - shared as i64 + 1..=w).map(|p| rec_base(rec, p)).collect()
+            } else {
+                (w..w + shared as i64).map(|p| rec_base(rec, p)).collect()
+            };
+            String::from_utf8_lossy(&r).into_owned()
+        });
         rows.push(JunctionRow {
             ty: idx.types[*t as usize].clone(),
             position_record: pos.records[*t as usize].clone(),
@@ -1218,6 +1333,7 @@ pub(crate) fn junction_rows(
             partner_human_kmer_share: share,
             partner_seq: String::from_utf8_lossy(&c.longest).into_owned(),
             unmatched_bases,
+            shared_bases,
             partner_viral,
             contig,
         });
@@ -1254,13 +1370,13 @@ pub(crate) fn write_junctions_table(
         "sample_id\ttype\tposition_record\tviral_wall\tpartner_side\tmolecules\treads\t\
          distinct_partners\ttop_partner_molecules\tpartner_class\thuman_chrom\thuman_pos\t\
          human_direction\tplaced_kmers_agree\tplaced_kmers\tpartner_human_kmer_share\tpartner_seq\t\
-         unmatched_bases\tpartner_viral"
+         unmatched_bases\tpartner_viral\tshared_bases"
     )?;
     let na = |o: Option<String>| o.unwrap_or_else(|| "NA".into());
     for r in rows {
         writeln!(
             w,
-            "{sample_id}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            "{sample_id}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
             r.ty,
             r.position_record,
             r.viral_wall,
@@ -1287,6 +1403,7 @@ pub(crate) fn write_junctions_table(
                 v.bases,
                 v.mismatches
             )),
+            r.shared_bases.as_deref().unwrap_or("-"),
         )?;
     }
     w.commit()?;
@@ -1304,6 +1421,7 @@ pub(crate) fn write_junctions(
     s: &JunctionSettings,
     reference_positions: Option<&std::path::Path>,
     reference_kmers: Option<&std::path::Path>,
+    reference: Option<&std::path::Path>,
     out: &std::path::Path,
 ) -> Result<()> {
     let rows = junction_rows(
@@ -1313,6 +1431,7 @@ pub(crate) fn write_junctions(
         records_n,
         reference_positions,
         reference_kmers,
+        reference,
         0,
     )?;
     write_junctions_table(
@@ -1359,6 +1478,7 @@ pub fn run_viral_junctions(args: &ViralJunctionsArgs) -> Result<()> {
         &s,
         args.reference_positions.as_deref(),
         args.reference_kmers.as_deref(),
+        args.reference.as_deref(),
         &args.output,
     )
 }
@@ -1597,7 +1717,7 @@ mod tests {
         acc.observe(&idx, &pos, &s, b"m1", &cat(&v[40..100], &h[..40]));
         acc.observe(&idx, &pos, &s, b"m2", &revcomp(&cat(&v[50..100], &h[..40])));
         acc.observe(&idx, &pos, &s, b"m3", &cat(&h[..40], &v[40..100]));
-        let rows = junction_rows(&idx, &pos, &acc, 3, None, None, 2).unwrap();
+        let rows = junction_rows(&idx, &pos, &acc, 3, None, None, None, 2).unwrap();
         assert_eq!(rows.len(), 2);
         let up = |b: &[u8]| String::from_utf8(b.to_vec()).unwrap();
         // the + join at 100: two reads; the contig keeps where both cover it (viral 51..100)
@@ -1624,7 +1744,7 @@ mod tests {
             (40, false, (41, 100))
         );
         // without evidence rows no contig is built
-        let bare = junction_rows(&idx, &pos, &acc, 3, None, None, 0).unwrap();
+        let bare = junction_rows(&idx, &pos, &acc, 3, None, None, None, 0).unwrap();
         assert!(bare.iter().all(|r| r.contig.is_none()));
     }
 
@@ -1667,7 +1787,7 @@ mod tests {
             }
             // another pair's record does not count as this read's mate
             acc.observe(&idx, &pos, &s, b"m2", &h[100..160]);
-            let rows = junction_rows(&idx, &pos, &acc, 3, None, None, 1).unwrap();
+            let rows = junction_rows(&idx, &pos, &acc, 3, None, None, None, 1).unwrap();
             let c = rows[0].contig.as_ref().unwrap();
             assert_eq!(
                 c.seq,
@@ -1685,7 +1805,7 @@ mod tests {
         let mut acc = JunctionAcc::default();
         acc.observe(&idx, &pos, &s, b"m1", &read);
         acc.observe(&idx, &pos, &s, b"m1", &h[200..260]);
-        let rows = junction_rows(&idx, &pos, &acc, 2, None, None, 1).unwrap();
+        let rows = junction_rows(&idx, &pos, &acc, 2, None, None, None, 1).unwrap();
         let c = rows[0].contig.as_ref().unwrap();
         assert_eq!((c.frags[0].mate, c.frags[0].mates.len()), ("off_contig", 1));
         assert_eq!(
@@ -1778,5 +1898,70 @@ mod tests {
         }
         assert!(viral_match(&bad, &seeds, &pos, &types).is_none());
         assert!(viral_match(&seq(40, 7), &seeds, &pos, &types).is_none());
+    }
+
+    #[test]
+    fn shared_bases_at_a_join_are_the_ones_both_sides_spell() {
+        let v = seq(200, 3);
+        // within the virus: bases at the wall equal those before the partner's match
+        let mut w = v.clone();
+        w[149..152].copy_from_slice(&v[97..100]); // genome 150-152 = 98-100
+        let pv = PartnerViral {
+            ty: "V1".into(),
+            start: 153,
+            end: 180,
+            same_strand: true,
+            bases: 28,
+            mismatches: 0,
+        };
+        assert!(viral_shared(&w, 100, true, &w, &pv) >= 3);
+        assert_eq!(viral_shared(&w, 100, true, &w, &PartnerViral { same_strand: false, ..pv }), 0);
+    }
+
+    #[test]
+    fn human_shared_bases_are_read_from_the_reference_on_either_strand() {
+        let dir = tempfile::tempdir().unwrap();
+        let fa = dir.path().join("h.fa");
+        // chrT: 60 bases; the join's first human base is 31 (1-based)
+        let h = seq(60, 21);
+        std::fs::write(&fa, [b">chrT\n".as_slice(), &h, b"\n"].concat()).unwrap();
+        std::fs::write(
+            dir.path().join("h.fa.fai"),
+            "chrT\t60\t6\t60\t61\n",
+        )
+        .unwrap();
+        let mut f = crate::build_fusion_index::IndexedFasta::open(&fa).unwrap();
+        let rc = |b: u8| match b {
+            b'A' => b'T',
+            b'C' => b'G',
+            b'G' => b'C',
+            _ => b'A',
+        };
+        let mut v = seq(200, 3);
+        let other = |b: u8| if b == b'A' { b'C' } else { b'A' };
+        // after the wall (100), human running up from 31: viral 98-100 = human 28-30
+        v[97..100].copy_from_slice(&h[27..30]);
+        v[96] = other(h[26]);
+        assert_eq!(human_shared(&v, 100, true, &mut f, "chrT", 31, true), 3);
+        // after the wall, human running down from 31: viral 98-100 = complement of human 34,33,32
+        let mut v2 = seq(200, 4);
+        v2[97] = rc(h[33]);
+        v2[98] = rc(h[32]);
+        v2[99] = rc(h[31]);
+        v2[96] = other(rc(h[34]));
+        assert_eq!(human_shared(&v2, 100, true, &mut f, "chrT", 31, false), 3);
+        // before the wall (100), human running up from 31: viral 100-101 = complement of human 30,29
+        let mut v3 = seq(200, 5);
+        v3[99] = rc(h[29]);
+        v3[100] = rc(h[28]);
+        v3[101] = other(rc(h[27]));
+        assert_eq!(human_shared(&v3, 100, false, &mut f, "chrT", 31, true), 2);
+        // before the wall, human running down from 31: viral 100-101 = human 32-33
+        let mut v4 = seq(200, 6);
+        v4[99..101].copy_from_slice(&h[31..33]);
+        v4[101] = other(h[33]);
+        assert_eq!(human_shared(&v4, 100, false, &mut f, "chrT", 31, false), 2);
+        // a contig the reference lacks: nothing measured
+        assert_eq!(human_shared(&v, 100, true, &mut f, "chrZ", 31, true), 0);
     }
 }
