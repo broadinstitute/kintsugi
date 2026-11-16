@@ -423,6 +423,13 @@ pub(crate) fn tracks(typing: &Typing, cov: &CoverageAcc, pos: &Positions) -> Vec
         .collect()
 }
 
+/// A path's last component, for the shared page.
+fn file_name(p: &Path) -> String {
+    p.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| p.display().to_string())
+}
+
 /// Render the page.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_report(
@@ -444,8 +451,9 @@ pub(crate) fn write_report(
         fragments: totals.fragments,
         skipped_flagged: totals.skipped,
         settings: Settings {
-            index: index.display().to_string(),
-            viral_fasta: viral_fasta.display().to_string(),
+            // file names only: the page is shared, and a path names the machine and the user
+            index: file_name(index),
+            viral_fasta: file_name(viral_fasta),
             min_kmer_block: rules.block,
             min_type_ratio: rules.ratio,
             min_type_molecules: rules.min_type_molecules,
@@ -681,5 +689,12 @@ mod tests {
         // a k-mer running past the end
         assert_eq!(circular_span(&mut [195], 11, 200), Some((196, 6)));
         assert_eq!(circular_span(&mut [], 11, 200), None);
+    }
+
+    #[test]
+    fn the_page_names_input_files_without_their_paths() {
+        assert_eq!(file_name(Path::new("/home/u/ref/hpv.viral_index.tsv")), "hpv.viral_index.tsv");
+        assert_eq!(file_name(Path::new("a/../b/hpv.fa")), "hpv.fa");
+        assert_eq!(file_name(Path::new("hpv.fa")), "hpv.fa");
     }
 }
