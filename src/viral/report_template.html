@@ -705,7 +705,7 @@ function typeReads(r){
   const cap = R.type_sample || F.length;
   const head = `Reads for ${esc(r.type)}: ${F.length < r.molecules ? `${nm(F.length, "fragment")} sampled at random from ${fmt(r.molecules)} molecules` : `all ${nm(F.length, "fragment")}`}`;
   if (!F.length || !G) return `<details class="lvl"><summary>${head}</summary><p class="muted">No fragment kept.</p></details>`;
-  const L = G.length, W = 1000, x0 = 70, x1 = 980, X = p => x0 + (p - 1) / L * (x1 - x0), RH = 7;
+  const L = G.length, W = 1000, x0 = 70, x1 = 980, X = p => x0 + (p - 1) / L * (x1 - x0), RH = 9;
   let o = `<text class="lab" x="${x0 - 8}" y="14" text-anchor="end">${esc(r.type)}</text>`;
   (G.genes || []).forEach(([name, s, e], i) => {
     const y = 4 + (i % 2) * 14;
@@ -713,21 +713,36 @@ function typeReads(r){
       (X(e) - X(s) > name.length * 6 ? `<text x="${(X(s) + X(e)) / 2}" y="${y + 9}" text-anchor="middle" style="font-size:10px">${esc(name)}</text>` : "");
   });
   const top = 36;
-  F.forEach((f, i) => {
-    const y = top + i * RH, sp = f.mates.filter(m => m.span).map(m => m.span);
-    let g = `<g class="tf" data-t="${esc(r.type)}" data-i="${i}"><rect x="${x0}" y="${y - 1}" width="${x1 - x0}" height="${RH}" fill="transparent"/>`;
-    // a span with first > last crosses the record's end and start: drawn as two pieces
-    const pieces = ([s, e]) => s <= e ? [[s, e]] : [[s, L], [1, e]];
-    if (sp.length === 2 && sp.every(([s, e]) => s <= e)){ const a = Math.min(sp[0][1], sp[1][1]), b = Math.max(sp[0][0], sp[1][0]); if (b > a) g += `<line x1="${X(a)}" x2="${X(b)}" y1="${y + 2.5}" y2="${y + 2.5}" class="thread"/>`; }
+  // a span with first > last crosses the record's end and start: drawn as two pieces
+  const pieces = ([s, e]) => s <= e ? [[s, e]] : [[s, L], [1, e]];
+  // pack fragments into rows: a fragment holds the stretch from its first read's start to its last
+  // read's end (the line between them included), and takes the first row where that is free
+  const pad = Math.ceil(6 / (x1 - x0) * L), lanes = [];
+  const placed = F.map((f, i) => {
+    const sp = f.mates.filter(m => m.span).map(m => m.span);
+    const wraps = sp.some(([s, e]) => s > e);
+    const occ = !sp.length ? [] : wraps ? sp.flatMap(pieces) : [[Math.min(...sp.map(s => s[0])), Math.max(...sp.map(s => s[1]))]];
+    const free = lane => occ.every(([a, b]) => lane.every(([c, d]) => b + pad < c || a > d + pad));
+    let k = lanes.findIndex(free);
+    if (k < 0) { k = lanes.length; lanes.push([]); }
+    lanes[k].push(...occ);
+    return {f, i, sp, wraps, occ, k};
+  });
+  for (const {f, i, sp, wraps, occ, k} of placed){
+    const y = top + k * RH;
+    let g = `<g class="tf" data-t="${esc(r.type)}" data-i="${i}">`;
+    for (const [a, b] of occ) g += `<rect x="${X(a) - 2}" y="${y - 1}" width="${Math.max(4, X(b) - X(a) + 4)}" height="${RH}" fill="transparent"/>`;
+    // the line joining a pair's two reads, under the reads
+    if (sp.length === 2 && !wraps) g += `<line x1="${X(occ[0][0])}" x2="${X(occ[0][1])}" y1="${y + 2.5}" y2="${y + 2.5}" class="thread"/>`;
     for (const s of sp) for (const [a, b] of pieces(s)) g += `<rect x="${X(a)}" y="${y}" width="${Math.max(2, X(b) - X(a))}" height="5" class="kept"/>`;
     g += `<title>${esc(f.name)}\n${f.mates.map((m, j) => `read ${j + 1}: ${m.span ? fmt(m.span[0]) + "–" + fmt(m.span[1]) : "not on the genome"}`).join("\n")}\nclick for its reads</title></g>`;
     o += g;
-  });
-  const H = top + F.length * RH + 22;
+  }
+  const H = top + Math.max(1, lanes.length) * RH + 22;
   o += `<line class="ax" x1="${x0}" x2="${x1}" y1="${H - 18}" y2="${H - 18}"/><text x="${x0}" y="${H - 4}">1</text><text x="${x1}" y="${H - 4}" text-anchor="end">${fmt(L)}</text>`;
   return `<details class="lvl"><summary>${head}</summary>` +
     `<div class="gp" style="margin:6px 0"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="sampled ${esc(r.type)} fragments along its genome">${o}</svg>` +
-    `<div class="legend">One row per fragment: up to ${fmt(cap)} per type, a random sample (fixed seed, so a rerun shows the same ones) of the fragments typed as ${esc(r.type)}. Each bar covers the bases a read's k-mers place on ${esc(G.record)}, a circle: a bar at both edges crosses the genome's end and start. A thin line joins the two reads of a pair. A read with no bar has no k-mer on the genome (e.g. human DNA). Click a row for its reads.</div>` +
+    `<div class="legend">Fragments packed into rows, as many to a row as fit: up to ${fmt(cap)} per type, a random sample (fixed seed, so a rerun shows the same ones) of the fragments typed as ${esc(r.type)}. Each bar covers the bases a read's k-mers place on ${esc(G.record)}, a circle: a bar at both edges crosses the genome's end and start. A thin line joins the two reads of a pair. A read with no bar has no k-mer on the genome (e.g. human DNA). Click a row for its reads.</div>` +
     `<div class="fragdetail" id="tfd-${esc(r.type)}"><span class="muted">Click a row to show its reads here (selectable, with copy).</span></div></div></details>`;
 }
 // The genes at one human position (not the site's whole span): the genes containing it, with the
