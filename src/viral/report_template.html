@@ -526,7 +526,7 @@ function hoodFacts(v){
   const C = v.genes.filter(g => g.coding && !(g.start <= s1 && g.end >= s0));
   const left = C.filter(g => g.end < s0).sort((a, b) => b.end - a.end)[0];
   const right = C.filter(g => g.start > s1).sort((a, b) => a.start - b.start)[0];
-  return {p, inside, left, right, dl: left ? s0 - left.end : null, dr: right ? right.start - s1 : null};
+  return {p, s0, s1, inside, left, right, dl: left ? s0 - left.end : null, dr: right ? right.start - s1 : null};
 }
 // The genes at the site's strongest end (the position the page names), not across its whole span.
 function humanContext(v){ return pointContext(v, hoodFacts(v).p); }
@@ -565,16 +565,21 @@ function geneHood(v){
     return [o, H + 26];
   };
   const mid = F.p, [o1, h1] = track(mid - 500000, mid + 500000, v.genes, 10, false, "±500 kb");
-  const host = F.inside.filter(g => g.coding)[0] || F.inside[0];
+  // the close-up: the gene the named position (the strongest end) is in, not any gene the span touches
+  const atP = v.genes.filter(g => g.start <= F.p && g.end >= F.p);
+  const host = atP.filter(g => g.coding)[0] || atP[0];
   let lo2, hi2, lab2;
   if (host){ const pad = (host.end - host.start) * 0.06; lo2 = Math.min(host.start, v.start) - pad; hi2 = Math.max(host.end, v.end) + pad; lab2 = "gene"; }
   else { lo2 = Math.min(mid - 50000, v.start - 5000); hi2 = Math.max(mid + 50000, v.end + 5000); lab2 = "close-up"; }
   const [o2, h2] = track(lo2, hi2, v.genes, h1 + 18, true, lab2);
-  const kind = g => g.coding ? "a protein-coding gene" : "a non-coding RNA gene";
-  const inTxt = F.inside.length ? F.inside.map(g => { const sp = geneSpot(g, F.p); return `<b>${esc(g.name)}</b> (${kind(g)}${sp ? ", " + sp : ""})`; }).join(" and ") : "";
-  const side = (g, d, w) => g ? `<b>${esc(g.name)}</b>, ${kb(d)} ${w}` : `none within 1 Mb ${w}`;
-  const lowerUpper = `Nearest protein-coding genes: ${side(F.left, F.dl, "toward lower coordinates")}; ${side(F.right, F.dr, "toward higher coordinates")}.`;
-  const facts = (inTxt ? `The site falls inside ${inTxt}. ` : "The site falls between genes. ") + lowerUpper;
+  // the same position the card and table name (the end with the most molecules); then, when the
+  // site's drawn joins spread wider, the genes that span touches, said as such
+  const at = `At ${esc(v.chrom)}:${fmt(F.p)} (the end with the most molecules): ${pointContext(v, F.p)}.`;
+  const wide = F.s1 > F.s0;
+  const spanGenes = F.inside.filter(g => !(g.start <= F.p && g.end >= F.p));
+  const spanTxt = wide ? ` The site's drawn joins span ${esc(v.chrom)}:${fmt(F.s0)}–${fmt(F.s1)} (${kb(F.s1 - F.s0 + 1)})` +
+    (spanGenes.length ? `; that span also overlaps ${spanGenes.map(g => `${esc(g.name)}${g.coding ? "" : " (non-coding)"}`).join(", ")}.` : ".") : "";
+  const facts = at + spanTxt;
   return `<details class="hood lvl"><summary>Genes around the site</summary><p class="story">${facts} <span class="muted">Positions from the annotation's chosen transcript per gene (MANE Select where available).</span></p>` +
     `<svg viewBox="0 0 ${W} ${h2}" role="img" aria-label="genes around ${esc(v.id)}">${o1}${o2}</svg>` +
     `<div class="legend">Top: every gene within 500 kb, protein-coding solid and named, non-coding faint (named where there is room; hover for the rest); arrows give each gene's direction. Bottom: ${host ? `${esc(host.name)} close up, exons as boxes, introns as the line` : "the site and 50 kb either side"}. Red lines: the human ends of the site's joins.</div></details>`;
