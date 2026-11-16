@@ -485,6 +485,7 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
                 type_reads: &type_reads,
                 unplaced_unlisted,
                 contig_views: args.site_views,
+                gene_annotation: args.gene_annotation.is_some(),
             },
             &args.index,
             &args.viral_fasta,

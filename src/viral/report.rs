@@ -59,6 +59,8 @@ pub(crate) struct Joins<'a> {
     pub unplaced_unlisted: usize,
     /// How many of the unplaced joins, strongest first, carry their contig.
     pub contig_views: usize,
+    /// A gene annotation was given (--gene-annotation): without one, sites have no genes to name.
+    pub gene_annotation: bool,
 }
 
 /// A viral type's position record, its length and genes, for drawing its genome.
@@ -398,6 +400,7 @@ struct Report<'a> {
     type_sample: usize,
     unplaced_unlisted: usize,
     contig_views: usize,
+    gene_annotation: bool,
 }
 
 /// The coverage tracks shown: every type called `detected`, in table order.
@@ -479,6 +482,7 @@ pub(crate) fn write_report(
         type_sample: TYPE_SAMPLE,
         unplaced_unlisted: joins.unplaced_unlisted,
         contig_views: joins.contig_views,
+        gene_annotation: joins.gene_annotation,
     };
     const TEMPLATE: &str = include_str!("report_template.html");
     let json = serde_json::to_string(&rep).context("failed to serialise viral report")?;
@@ -582,6 +586,7 @@ mod tests {
                 type_reads: &Default::default(),
                 unplaced_unlisted: 0,
                 contig_views: 50,
+                gene_annotation: true,
             },
             Path::new("i.tsv"),
             Path::new("v.fa"),

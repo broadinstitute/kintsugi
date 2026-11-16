@@ -455,6 +455,9 @@ function vspan(ty, a, b, down){
   if (!across || !L) return `${fmt(a)}–${fmt(b)}`;
   return down ? `${fmt(a)}–1, ${fmt(L)}–${fmt(b)} (across ${esc(ty)}'s start)` : `${fmt(a)}–${fmt(L)}, 1–${fmt(b)} (across ${esc(ty)}'s start)`;
 }
+// whether the run had a gene annotation: without one, a site's empty gene list says nothing about
+// genes near it (older reports, which lack the field, were all made with one)
+const GENES = () => R.gene_annotation !== false;
 const nm = (n, w) => `${fmt(n)} ${w}${n === 1 ? "" : "s"}`;
 const FILTER_MEANING = t => {
   const out = [];
@@ -483,7 +486,7 @@ function summary(){
     const UA = R.unplaced || [], PP = vvPairs(UA), inP = new Set(PP.flat());
     const V = (R.views || []).filter(v => v.molecules >= MIN), U = UA.filter((r, i) => r.molecules >= MIN && !inP.has(i));
     const VV = PP.filter(([a, b]) => Math.max(UA[a].molecules, UA[b].molecules) >= MIN);
-    const places = V.map(v => { const F = hoodFacts(v); return `${esc(v.type)} at ${esc(v.chrom)}:${fmt(F.p)}${v.genes ? " (" + humanContext(v) + ")" : ""}, ${nm(v.molecules, "molecule")}`; });
+    const places = V.map(v => { const F = hoodFacts(v); return `${esc(v.type)} at ${esc(v.chrom)}:${fmt(F.p)}${GENES() ? " (" + humanContext(v) + ")" : ""}, ${nm(v.molecules, "molecule")}`; });
     siteHtml = `<p><b>Events with ${MIN} or more molecules: ${V.length + VV.length + U.length}</b>` +
       ` (placed sites: ${V.length}; joins within the viral genome: ${VV.length}; joins with no single human position: ${U.length}).` +
       (places.length ? `<br>${places.slice(0, 5).join("<br>")}${places.length > 5 ? "<br>…" : ""}` : "") + `</p>`;
@@ -535,7 +538,7 @@ function humanContext(v){ return pointContext(v, hoodFacts(v).p); }
    ones solid) and a close-up of the gene the site falls in (exons and introns), or ±50 kb when it
    falls between genes. The site is the red line. */
 function geneHood(v){
-  if (!v.genes) return "";
+  if (!GENES()) return "";
   const F = hoodFacts(v), W = 1000, x0 = 70, x1 = 980, span = x1 - x0;
   const joinsAt = [...new Set(v.joins.filter(j => j.molecules >= v.draw_floor).map(j => j.human_pos))];
   const track = (lo, hi, genes, y0, exonsToo, label) => {
@@ -722,7 +725,7 @@ function pathCard(v, vi){
   const F = hoodFacts(v);
   // the genes at the strongest end's position (the one the page names); the site's whole span is
   // drawn under "Genes around the site"
-  const geneLine = `At ${esc(v.chrom)}:${fmt(F.p)}${v.genes ? ": " + pointContext(v, F.p) : ""}.`;
+  const geneLine = `At ${esc(v.chrom)}:${fmt(F.p)}${GENES() ? ": " + pointContext(v, F.p) : " (no gene annotation given)"}.`;
   const joinList = shown.map(j => `<li><button class="link hit" data-k="${key(j)}">Reads across the join at ${esc(v.type)} base ${fmt(j.viral_wall)} (human DNA ${j.partner_side === "+" ? "after" : "before"} it, ${esc(v.chrom)}:${fmt(j.human_pos)}): ${nm(j.molecules, "molecule")}</button></li>`).join("");
   return `<div class="gp">` +
     `<p class="story">${geneLine}<br>${endTxt(Lf, "Start of the piece")}<br>${endTxt(Rt, "End of the piece")}${flankLine ? "<br>" + flankLine : ""}<br><span class="muted">${nm(v.molecules, "molecule")} over ${v.joins.length} join${v.joins.length > 1 ? "s" : ""} at the site, human ${esc(v.chrom)}:${fmt(v.start)}${v.end !== v.start ? "–" + fmt(v.end) : ""}.</span></p>` +
@@ -912,7 +915,7 @@ function typeCards(){
         if (d > FAR) also.push(`At ${esc(v.chrom)}:${fmt(F.p)} the two ends are ${kb(d)} apart (more than ${kb(FAR)}).`);
       }
       const where = `${esc(v.chrom)}:${fmt(F.p)}${v.band ? ` (${esc(v.chrom.replace(/^chr/, ""))}${esc(v.band)})` : ""}`;
-      return `<div class="site"><div class="loc">Human DNA joined at ${where}${v.genes ? ` · <span style="font-weight:400">${pointContext(v, F.p)}</span>` : ""}</div>` +
+      return `<div class="site"><div class="loc">Human DNA joined at ${where}${GENES() ? ` · <span style="font-weight:400">${pointContext(v, F.p)}</span>` : ""}</div>` +
         `<ul>${lines.map(l => `<li>${l}</li>`).join("")}</ul><div class="legend">${nm(v.molecules, "molecule")} at the site · ${jump("site", i, "open this event")}</div></div>`;
     }).join("");
     if (sites.length > 1) also.push(`${esc(r.type)} is joined to human DNA at ${sites.length} placed sites: ${sites.map(([v]) => esc(v.chrom)).join(", ")}.`);
@@ -976,7 +979,7 @@ function events(){
   const KEY = [
     e => e.kind === "site" ? e.v.type : e.r.type,
     e => e.kind === "site" ? [0, chromN(e.v.chrom), hoodFacts(e.v).p] : e.kind === "vv" ? [1, e.r.type, e.r.viral_wall] : [2, e.r.partner_class, e.r.viral_wall],
-    e => e.kind === "site" && e.v.genes ? [0, plain(humanContext(e.v))] : [1, ""],
+    e => e.kind === "site" && GENES() ? [0, plain(humanContext(e.v))] : [1, ""],
     e => e.kind === "site" ? Math.min(...[e.v.left, e.v.right].filter(Boolean).map(x => x.viral_wall)) : e.r.viral_wall,
     e => e.m,
     e => e.kind === "site" ? [e.v.left, e.v.right].filter(x => x && x.molecules >= MIN).length * 1e9 + e.m : e.m,
@@ -996,7 +999,7 @@ function events(){
     if (e.kind === "site"){
       const v = e.v, F = hoodFacts(v);
       where = `${esc(v.chrom)}:${fmt(F.p)}${v.band ? ` (${esc(v.chrom.replace(/^chr/, ""))}${esc(v.band)})` : ""}`;
-      genes = v.genes ? humanContext(v) : "—";
+      genes = GENES() ? humanContext(v) : "— (no gene annotation)";
       walls = [v.left, v.right].filter(Boolean).map(x => fmt(x.viral_wall)).join(", ");
       { const S = [v.left, v.right].filter(x => x && x.molecules >= MIN), O = [v.left, v.right].filter(x => x && x.molecules < MIN);
         ends = S.length === 2 ? `both (${fmt(v.left.molecules)}, ${fmt(v.right.molecules)})` : S.length === 1 ? `one (${fmt(S[0].molecules)}${O.length ? `; other end ${fmt(O[0].molecules)}` : ""})` : `none with ${MIN}+`; }
