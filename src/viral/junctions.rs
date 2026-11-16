@@ -23,7 +23,9 @@
 //! genome implies a human position for the junction base and the direction the human sequence
 //! runs from it; the cluster's placement is the one most of its placed k-mers agree on (within a
 //! few bases, same chromosome and direction), reported with how many agree. --reference-kmers
-//! classes the partner: `not_human` when most partner k-mers are absent from the human genome (a
+//! classes the partner: `viral` when its longest sequence matches a viral genome ungapped (24 or
+//! more bases, at most one mismatch per ten; the other side of a join within the virus, whose
+//! k-mers broke on an N, a variant or a read end), else `not_human` when most partner k-mers are absent from the human genome (a
 //! plasmid's vector backbone, a contaminant), even if a few of them place, since a vector can carry
 //! a short stretch that is unique in the human genome; `human_unplaced` when they are human but
 //! none is genome-unique (repeats), `too_short` when the partner has no k-mer. The positions file
@@ -57,10 +59,156 @@ fn revcomp(s: &[u8]) -> Vec<u8> {
 
 /// Viral coordinates: canonical k-mer -> (type id, 0-based start in that type's position record,
 /// genome length, forward). Only k-mers that occur once in the record are mapped.
+#[derive(Default)]
 pub(crate) struct Positions {
     pub map: HashMap<u64, (u16, u32, u32, bool)>,
     pub records: Vec<String>, // position record name per type id
     pub lengths: Vec<u32>,    // position record length per type id (0 = none)
+    /// Position record sequence per type id (empty = none), for matching a join's other side.
+    pub seqs: Vec<Vec<u8>>,
+}
+
+/// Seed length for matching a join's other side against the viral genomes.
+const VIRAL_SEED: usize = 12;
+/// A join's other side is `viral` when this many of its bases or more match a viral genome
+/// ungapped, with at most one mismatch per ten bases (an N is neither).
+pub(crate) const VIRAL_MATCH_MIN: usize = 24;
+
+/// Where a join's other side matches a viral genome: the type, the first and last record base
+/// matched (1-based; first > last when the match crosses the record's end), whether it reads
+/// along the record's forward strand as the join's viral side does, and the bases matched and
+/// mismatched.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub(crate) struct PartnerViral {
+    #[serde(rename = "type")]
+    pub ty: String,
+    pub start: u32,
+    pub end: u32,
+    pub same_strand: bool,
+    pub bases: usize,
+    pub mismatches: usize,
+}
+
+/// Every viral position record's 12-mers, for seeding [`viral_match`].
+pub(crate) struct ViralSeeds {
+    map: HashMap<u32, Vec<(u16, u32)>>,
+}
+
+fn pack12(s: &[u8]) -> Option<u32> {
+    let mut v = 0u32;
+    for &b in s {
+        let c = match b {
+            b'A' | b'a' => 0,
+            b'C' | b'c' => 1,
+            b'G' | b'g' => 2,
+            b'T' | b't' => 3,
+            _ => return None,
+        };
+        v = (v << 2) | c;
+    }
+    Some(v)
+}
+
+impl ViralSeeds {
+    pub(crate) fn new(pos: &Positions) -> Self {
+        let mut map: HashMap<u32, Vec<(u16, u32)>> = HashMap::new();
+        for (t, s) in pos.seqs.iter().enumerate() {
+            if s.len() < VIRAL_SEED {
+                continue;
+            }
+            // circular: seeds across the record's end too
+            let c: Vec<u8> = s.iter().chain(&s[..VIRAL_SEED - 1]).copied().collect();
+            for i in 0..s.len() {
+                if let Some(k) = pack12(&c[i..i + VIRAL_SEED]) {
+                    map.entry(k).or_default().push((t as u16, i as u32));
+                }
+            }
+        }
+        ViralSeeds { map }
+    }
+}
+
+/// The best ungapped match of `other` (on the join's viral forward strand) to any viral genome,
+/// either strand, of at least [`VIRAL_MATCH_MIN`] bases with at most one mismatch per ten.
+pub(crate) fn viral_match(
+    other: &[u8],
+    seeds: &ViralSeeds,
+    pos: &Positions,
+    types: &[String],
+) -> Option<PartnerViral> {
+    if other.len() < VIRAL_MATCH_MIN {
+        return None;
+    }
+    let mut best: Option<(i64, PartnerViral)> = None;
+    for same in [true, false] {
+        let q: Vec<u8> = if same { other.to_vec() } else { revcomp(other) };
+        let mut tried: std::collections::HashSet<(u16, i64)> = Default::default();
+        for i in 0..=q.len() - VIRAL_SEED {
+            let Some(k) = pack12(&q[i..i + VIRAL_SEED]) else {
+                continue;
+            };
+            let Some(hits) = seeds.map.get(&k) else {
+                continue;
+            };
+            if hits.len() > 64 {
+                continue; // low-complexity seed
+            }
+            for &(t, p) in hits {
+                let s = &pos.seqs[t as usize];
+                let len = s.len() as i64;
+                let d = p as i64 - i as i64; // record offset of q[0]
+                if !tried.insert((t, d.rem_euclid(len))) {
+                    continue;
+                }
+                // the best-scoring stretch on this diagonal: match +1, mismatch -4, N 0
+                let (mut sc, mut st, mut top) = (0i64, 0usize, (0i64, 0usize, 0usize));
+                for (j, &b) in q.iter().enumerate() {
+                    let r = s[(d + j as i64).rem_euclid(len) as usize].to_ascii_uppercase();
+                    let b = b.to_ascii_uppercase();
+                    sc += if b == b'N' || r == b'N' { 0 } else if b == r { 1 } else { -4 };
+                    if sc <= 0 {
+                        sc = 0;
+                        st = j + 1;
+                    } else if sc > top.0 {
+                        top = (sc, st, j + 1);
+                    }
+                }
+                let (score, a, e) = top;
+                let n = e.saturating_sub(a);
+                if n < VIRAL_MATCH_MIN {
+                    continue;
+                }
+                let mm = (a..e)
+                    .filter(|&j| {
+                        let r = s[(d + j as i64).rem_euclid(len) as usize].to_ascii_uppercase();
+                        let b = q[j].to_ascii_uppercase();
+                        b != b'N' && r != b'N' && b != r
+                    })
+                    .count();
+                if mm * 10 > n {
+                    continue;
+                }
+                let first = (d + a as i64).rem_euclid(len) as u32 + 1;
+                let last = (d + e as i64 - 1).rem_euclid(len) as u32 + 1;
+                // a match read on the other strand runs down the record from the join
+                let (start, end) = if same { (first, last) } else { (last, first) };
+                if best.as_ref().is_none_or(|(b, _)| score > *b) {
+                    best = Some((
+                        score,
+                        PartnerViral {
+                            ty: types.get(t as usize).cloned().unwrap_or_default(),
+                            start,
+                            end,
+                            same_strand: same,
+                            bases: n,
+                            mismatches: mm,
+                        },
+                    ));
+                }
+            }
+        }
+    }
+    best.map(|(_, v)| v)
 }
 
 pub(crate) fn positions(
@@ -77,9 +225,11 @@ pub(crate) fn positions(
     }
     let mut names = vec![String::new(); idx.types.len()];
     let mut lengths = vec![0u32; idx.types.len()];
+    let mut seqs = vec![Vec::new(); idx.types.len()];
     let mut seen: HashMap<u64, Option<(u16, u32, u32, bool)>> = HashMap::new();
     for (t, r) in &first {
         names[*t as usize] = r.name.clone();
+        seqs[*t as usize] = r.seq.clone();
         let len = r.seq.len();
         lengths[*t as usize] = len as u32;
         let mut seq = r.seq.clone();
@@ -102,6 +252,7 @@ pub(crate) fn positions(
             .collect(),
         records: names,
         lengths,
+        seqs,
     }
 }
 
@@ -963,6 +1114,8 @@ pub(crate) struct JunctionRow {
     /// `JUNCTION_INSERT_MAX`), from the longest partner; `human_pos` is the base after them. Bases
     /// inserted at the junction, or a variant or error next to it, leave these.
     pub unmatched_bases: Option<String>,
+    /// Where the other side matches a viral genome (class `viral`): a join within the virus.
+    pub partner_viral: Option<PartnerViral>,
     /// The junction contig (filled for the report's top rows only).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub contig: Option<Contig>,
@@ -1004,6 +1157,7 @@ pub(crate) fn junction_rows(
         }
         None => HashMap::new(),
     };
+    let seeds = ViralSeeds::new(pos);
     let mut keyed: Vec<(&Key, &Cluster)> = clusters.iter().collect();
     keyed.sort_by(|a, b| {
         b.1.molecules
@@ -1018,6 +1172,12 @@ pub(crate) fn junction_rows(
             .map(|rk| partner_human_share(&c.all, idx.k, |km| rk.contains(km)));
         let pl = rp.as_ref().and_then(|_| place(&c.all, idx.k, &hits));
         let class = classify(pl.is_some(), human_share, rp.is_some());
+        // a partner that is viral sequence after all: its k-mers broke on an N, a variant or a
+        // read end, so no read showed a whole viral k-mer there (a join within the viral genome)
+        let partner_viral = (class != "placed")
+            .then(|| viral_match(&c.longest, &seeds, pos, &idx.types))
+            .flatten();
+        let class = if partner_viral.is_some() { "viral" } else { class };
         let unmatched = rk
             .as_ref()
             .map_or(0, |rk| cluster_unmatched(&c.all, idx.k, |km| rk.contains(km)));
@@ -1058,6 +1218,7 @@ pub(crate) fn junction_rows(
             partner_human_kmer_share: share,
             partner_seq: String::from_utf8_lossy(&c.longest).into_owned(),
             unmatched_bases,
+            partner_viral,
             contig,
         });
     }
@@ -1093,13 +1254,13 @@ pub(crate) fn write_junctions_table(
         "sample_id\ttype\tposition_record\tviral_wall\tpartner_side\tmolecules\treads\t\
          distinct_partners\ttop_partner_molecules\tpartner_class\thuman_chrom\thuman_pos\t\
          human_direction\tplaced_kmers_agree\tplaced_kmers\tpartner_human_kmer_share\tpartner_seq\t\
-         unmatched_bases"
+         unmatched_bases\tpartner_viral"
     )?;
     let na = |o: Option<String>| o.unwrap_or_else(|| "NA".into());
     for r in rows {
         writeln!(
             w,
-            "{sample_id}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            "{sample_id}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
             r.ty,
             r.position_record,
             r.viral_wall,
@@ -1117,6 +1278,15 @@ pub(crate) fn write_junctions_table(
             na(r.partner_human_kmer_share.map(|v| format!("{v:.3}"))),
             r.partner_seq,
             r.unmatched_bases.as_deref().unwrap_or("-"),
+            r.partner_viral.as_ref().map_or("-".to_string(), |v| format!(
+                "{}:{}-{}:{}:{}/{}",
+                v.ty,
+                v.start,
+                v.end,
+                if v.same_strand { "same" } else { "opposite" },
+                v.bases,
+                v.mismatches
+            )),
         )?;
     }
     w.commit()?;
@@ -1570,5 +1740,43 @@ mod tests {
         assert!(read_joins(&idx, &pos, &cat(&v[40..100], &h[..20]), 5, 30).is_empty());
         // a viral deletion: the far side is viral sequence, not another molecule's DNA
         assert!(read_joins(&idx, &pos, &cat(&v[20..80], &v[100..150]), 5, 30).is_empty());
+    }
+
+    #[test]
+    fn a_partner_that_is_viral_sequence_with_an_n_and_a_variant_is_found() {
+        let v = seq(300, 41);
+        let pos = Positions {
+            seqs: vec![v.clone()],
+            records: vec!["V1_Ref".into()],
+            lengths: vec![300],
+            ..Default::default()
+        };
+        let seeds = ViralSeeds::new(&pos);
+        let types = vec!["V1".to_string()];
+        // viral bases 101-132 with an N and one changed base, after 8 bases of something else
+        let mut p = v[100..132].to_vec();
+        p[8] = b'N';
+        p[26] = if p[26] == b'A' { b'C' } else { b'A' };
+        // the filler's last base differs from the genome's base before 101 (no chance overlap)
+        let mut fill = b"GGGGCCCC".to_vec();
+        fill[7] = if v[99] == b'C' { b'G' } else { b'C' };
+        let other = cat(&fill, &p);
+        let m = viral_match(&other, &seeds, &pos, &types).expect("viral");
+        assert_eq!((m.ty.as_str(), m.start, m.end, m.same_strand), ("V1", 101, 132, true));
+        assert_eq!((m.bases, m.mismatches), (32, 1));
+        // the same stretch on the other strand: it runs down the record from the join
+        let m = viral_match(&revcomp(&v[100..132]), &seeds, &pos, &types).expect("viral");
+        assert_eq!((m.start, m.end, m.same_strand), (132, 101, false));
+        // across the record's end
+        let m = viral_match(&cat(&v[285..300], &v[..15]), &seeds, &pos, &types).expect("viral");
+        assert_eq!((m.start, m.end), (286, 15));
+        // too short, or too many mismatches, or unrelated: not viral
+        assert!(viral_match(&v[100..120], &seeds, &pos, &types).is_none());
+        let mut bad = v[100..130].to_vec();
+        for i in [3, 9, 15, 21] {
+            bad[i] = if bad[i] == b'A' { b'C' } else { b'A' };
+        }
+        assert!(viral_match(&bad, &seeds, &pos, &types).is_none());
+        assert!(viral_match(&seq(40, 7), &seeds, &pos, &types).is_none());
     }
 }

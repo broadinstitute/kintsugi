@@ -486,6 +486,7 @@ mod tests {
                 .collect(),
             records: vec!["V1_Ref".into()],
             lengths: vec![len],
+            seqs: vec![],
         }
     }
 
@@ -602,6 +603,7 @@ mod tests {
             map,
             records: vec!["V1_Ref".into()],
             lengths: vec![200],
+            seqs: vec![],
         };
         let typed: BTreeMap<u16, usize> = [(0u16, 40usize)].into();
         let none: BTreeMap<u16, usize> = BTreeMap::new();
@@ -634,6 +636,7 @@ mod tests {
             map: Default::default(),
             records: vec!["V1_Ref".into()],
             lengths: vec![200],
+            seqs: vec![],
         };
         let typed: BTreeMap<u16, usize> = [(0u16, 40usize)].into();
         let run = || {

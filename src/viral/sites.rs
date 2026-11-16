@@ -438,6 +438,7 @@ mod tests {
             partner_human_kmer_share: None,
             partner_seq: String::new(),
             unmatched_bases: None,
+            partner_viral: None,
             contig: None,
         }
     }
