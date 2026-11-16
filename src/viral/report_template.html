@@ -132,13 +132,13 @@
 <h2>More detail</h2>
 <details class="more"><summary>HPV types</summary>
 <div class="cards" id="cards"></div>
-<p class="muted">One row per type with any typed molecule. <b>call</b>: <i>detected</i> at the molecule floor or above,
-<i>below_floor</i> under it. <b>molecules</b> counts molecules assigned to the type; <b>typed</b>, molecules carrying a run
+<p class="muted">One row per type with any typed molecule. <b>floor</b>: whether the type's molecules reach the typing
+floor (--min-type-molecules); <i>0 assigned</i> when molecules carry its k-mers but none is assigned to it. <b>molecules</b> counts molecules assigned to the type; <b>typed</b>, molecules carrying a run
 of the type's own k-mers before assignment. <b>breadth</b>: share of the best-matching record's own k-mers seen;
 <b>lineage</b> is named only at the lineage floor.</p>
 <div class="tablewrap"><table id="types"></table></div>
 <div id="moretypes"></div></details>
-<details class="more"><summary>Read depth along each detected type's genome</summary>
+<details class="more"><summary>Read depth along the genome of each type at the typing floor</summary>
 <p class="muted">Reads covering each base of the type's reference record, from their viral k-mers (each read counts once per
 base). Zero depth means one of: the sample lacks that stretch, its lineage differs there, or the stretch's k-mers are
 shared with the human genome and are not in the index.</p>
@@ -170,8 +170,9 @@ function header(){
 function types(){
   const rows = R.typing.rows.filter(r => r.molecules_typed > 0);
   const show = rows.slice(0, 12);
-  const head = "<tr><th>type</th><th>call</th><th>molecules</th><th>typed</th><th>per M fragments</th><th>best record</th><th>breadth</th><th>lineage</th></tr>";
-  const row = r => `<tr><td>${esc(r.type)}</td><td><span class="pill ${r.call}">${r.call.replace("_"," ")}</span></td>` +
+  const head = "<tr><th>type</th><th>floor</th><th>molecules</th><th>typed</th><th>per M fragments</th><th>best record</th><th>breadth</th><th>lineage</th></tr>";
+  const FLOOR_TXT = {detected: "at or above", below_floor: "below", not_detected: "0 assigned"};
+  const row = r => `<tr><td>${esc(r.type)}</td><td><span class="pill ${r.call}">${FLOOR_TXT[r.call] || esc(r.call)}</span></td>` +
     `<td class="n">${fmt(r.molecules)}</td><td class="n">${fmt(r.molecules_typed)}</td><td class="n">${r.per_million_fragments.toFixed(1)}</td>` +
     `<td>${r.best_record ? esc(r.best_record) : "—"}</td><td class="n">${r.breadth == null ? "—" : (100*r.breadth).toFixed(1) + "%"}</td>` +
     `<td>${r.lineage ? esc(r.lineage) : "—"}</td></tr>`;
@@ -219,7 +220,7 @@ function track(t){
 
 function tracks(){
   const box = el("tracks");
-  if (!R.coverage.length) { box.innerHTML = `<p class="muted">No type is detected, so no depth track is drawn.</p>`; return; }
+  if (!R.coverage.length) { box.innerHTML = `<p class="muted">No type reaches the typing floor, so no depth track is drawn.</p>`; return; }
   R.coverage.forEach(t => box.appendChild(track(t)));
 }
 
@@ -476,7 +477,7 @@ function summary(){
   }).join("<br>") : "No HPV type at the molecule floor.";
   const belowLine = below.length ? `<br><span class="muted">Below the molecule floor: ${below.map(r => `${esc(r.type)} (${fmt(r.molecules)})`).join(", ")}.</span>` : "";
   let siteHtml = "";
-  if (!R.placement) siteHtml = "<p>Integration was not looked for (no --reference-positions).</p>";
+  if (!R.placement) siteHtml = "<p>Joins to human DNA were not placed (no --reference-positions).</p>";
   else {
     const MIN = R.event_min_molecules ?? 10;
     const UA = R.unplaced || [], PP = vvPairs(UA), inP = new Set(PP.flat());
@@ -651,7 +652,7 @@ function pathCard(v, vi){
   let parts = null;
   if (Lf && Rt) parts = segParts(Lf.viral_wall, Rt.viral_wall, L);
   svg += `<rect class="lost" x="${x0}" y="${vy - 2}" width="${span}" height="8" rx="3"><title>${esc(v.type)} genome, ${fmt(L)} bases</title></rect>`;
-  if (parts) for (const [a, b] of parts) svg += `<rect class="kept" x="${vx(a)}" y="${vy - 2}" width="${Math.max(1, vx(b) - vx(a))}" height="8"><title>the integrated piece: ${fmt(a)}–${fmt(b)}</title></rect>`;
+  if (parts) for (const [a, b] of parts) svg += `<rect class="kept" x="${vx(a)}" y="${vy - 2}" width="${Math.max(1, vx(b) - vx(a))}" height="8"><title>the viral piece between the two ends: ${fmt(a)}–${fmt(b)}</title></rect>`;
   const glanes = [];
   for (const g of v.viral_genes){
     const a = vx(g[1]), b = vx(g[2]);
@@ -725,7 +726,7 @@ function pathCard(v, vi){
   const joinList = shown.map(j => `<li><button class="link hit" data-k="${key(j)}">Reads across the join at ${esc(v.type)} base ${fmt(j.viral_wall)} (human DNA ${j.partner_side === "+" ? "after" : "before"} it, ${esc(v.chrom)}:${fmt(j.human_pos)}): ${nm(j.molecules, "molecule")}</button></li>`).join("");
   return `<div class="gp">` +
     `<p class="story">${geneLine}<br>${endTxt(Lf, "Start of the piece")}<br>${endTxt(Rt, "End of the piece")}${flankLine ? "<br>" + flankLine : ""}<br><span class="muted">${nm(v.molecules, "molecule")} over ${v.joins.length} join${v.joins.length > 1 ? "s" : ""} at the site, human ${esc(v.chrom)}:${fmt(v.start)}${v.end !== v.start ? "–" + fmt(v.end) : ""}.</span></p>` +
-    bar + `<p class="story">Read along ${esc(v.type)}'s forward strand: human DNA, then the viral piece, then human DNA. ${story}${moreJoins}</p>` +
+    bar + `<p class="story">Drawn along ${esc(v.type)}'s forward strand from the two ends: human DNA, the viral piece between the ends, human DNA. Each end is seen in its own molecules; no read spans the piece. ${story}${moreJoins}</p>` +
     geneHood(v) +
     `<details class="lvl"><summary>Genome path: chromosome, human region, ${esc(v.type)} genome</summary>` +
     `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(v.id)}: where the ${esc(v.type)} piece sits in ${esc(v.chrom)} and which part of the ${esc(v.type)} genome it is">${svg}</svg>` +
@@ -883,13 +884,13 @@ function typeCards(){
   const t = R.typing, det = t.rows.filter(r => r.call === "detected");
   const MIN = R.event_min_molecules ?? 10, V = R.views || [], U = R.unplaced || [];
   const FAR = 100000;
-  if (!det.length) { el("tcards").innerHTML = `<div class="tcard"><h3>No HPV type detected</h3><div class="sub">No type at the molecule floor.</div></div>`; return; }
+  if (!det.length) { el("tcards").innerHTML = `<div class="tcard"><h3>No HPV type at the typing floor</h3><div class="sub">No type reaches ${fmt(R.settings.min_type_molecules)} molecules.</div></div>`; return; }
   const jump = (kind, i, label) => `<button class="link" data-open="ev-${kind}-${i}">${label}</button>`;
   el("tcards").innerHTML = det.map(r => {
     const lin = r.lineage ? `lineage ${esc(r.lineage.replace(/^[^_]+_/, ""))} · ` : "";
     const cov = r.breadth == null ? "" : `${(100 * r.breadth).toFixed(1)}% of its genome's own k-mers seen`;
-    const sub = `${fmt(r.molecules)} molecules · ${lin}${cov}`;
-    if (!R.placement) return `<div class="tcard"><h3>${esc(r.type)} detected</h3><div class="sub">${sub}</div><p class="muted">Joins to human DNA were not looked for (no --reference-positions).</p>${typeReads(r)}</div>`;
+    const sub = `${fmt(r.molecules)} molecules (typing floor ${fmt(R.settings.min_type_molecules)}) · ${lin}${cov}`;
+    if (!R.placement) return `<div class="tcard"><h3>${esc(r.type)}</h3><div class="sub">${sub}</div><p class="muted">Joins to human DNA were not looked for (no --reference-positions).</p>${typeReads(r)}</div>`;
     const sites = V.map((v, i) => [v, i]).filter(([v]) => v.type === r.type && v.molecules >= MIN);
     const pairs = vvPairs(U), paired = new Set(pairs.flat());
     const joins = U.map((u, i) => [u, i]).filter(([u, i]) => u.type === r.type && u.molecules >= MIN && !paired.has(i));
@@ -927,7 +928,7 @@ function typeCards(){
         `; largest ${fmt(big[0].molecules)} molecules at ${esc(r.type)} base ${fmt(big[0].viral_wall)} (${jump("join", big[1], "open")}).`);
     }
     const none = !sites.length ? `<p>No human site with ${MIN} or more molecules.</p>` : "";
-    return `<div class="tcard"><h3>${esc(r.type)} detected</h3><div class="sub">${sub}</div>${siteHtml}${none}` +
+    return `<div class="tcard"><h3>${esc(r.type)}</h3><div class="sub">${sub}</div>${siteHtml}${none}` +
       (also.length ? `<div class="also"><b>Also measured</b><ul>${also.map(a => `<li>${a}</li>`).join("")}</ul></div>` : "") + typeReads(r) + `</div>`;
   }).join("");
   el("tcards").addEventListener("click", ev => {
@@ -1026,7 +1027,7 @@ function events(){
       rows.sort(([a, ka], [b, kb2]) => sortDir * cmp(f(a), f(b)) || ka - kb2);
     }
     el("events").innerHTML = head() + (rows.length ? rows.map(([e, k]) => row(e, k)).join("") :
-      `<tr><td colspan="9" class="muted">${R.placement ? (E.length ? `No event with ${MIN} or more molecules. Use the switch to show filtered events.` : "No event.") : "Integration was not looked for (no --reference-positions)."}</td></tr>`);
+      `<tr><td colspan="9" class="muted">${R.placement ? (E.length ? `No event with ${MIN} or more molecules. Use the switch to show filtered events.` : "No event.") : "Joins to human DNA were not placed (no --reference-positions)."}</td></tr>`);
   };
   el("showfilt").onchange = render;
   render();
