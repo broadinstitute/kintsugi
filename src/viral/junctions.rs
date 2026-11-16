@@ -270,6 +270,40 @@ pub(crate) struct Placement {
 /// k-mer's implied junction by a base or two.
 const PLACE_SLACK: i64 = 3;
 
+/// Bases next to the wall that may be neither viral nor human (non-templated bases inserted when
+/// the virus joined the chromosome) before the human-share measure starts on a partner.
+pub(crate) const JUNCTION_INSERT_MAX: usize = 10;
+
+/// (human, total) partner k-mers for the `not_human` test. A partner whose k-mers next to the wall
+/// are absent from the human genome but which turns human within [`JUNCTION_INSERT_MAX`] k-mers is
+/// measured from that first human k-mer: every k-mer overlapping a few inserted bases at the
+/// junction is non-human, and on a 30–40-base partner they outnumber the human ones. A partner with
+/// no human k-mer that close (a vector, a contaminant) is measured whole.
+pub(crate) fn partner_human_share(
+    partners: &[(Vec<u8>, bool)],
+    k: usize,
+    is_human: impl Fn(u64) -> bool,
+) -> (usize, usize) {
+    let (mut h, mut n) = (0, 0);
+    for (p, after) in partners {
+        // ordered from the wall outward
+        let mut flags: Vec<bool> = crate::kmer::kmer_iter(p, k)
+            .map(|(km, _)| is_human(km))
+            .collect();
+        if !after {
+            flags.reverse();
+        }
+        let skip = flags
+            .iter()
+            .take(JUNCTION_INSERT_MAX + 1)
+            .position(|&x| x)
+            .unwrap_or(0);
+        h += flags[skip..].iter().filter(|&&x| x).count();
+        n += flags.len() - skip;
+    }
+    (h, n)
+}
+
 /// The partner k-mers' sampled hashes, for one batched lookup.
 pub(crate) fn partner_kmers(partners: &[(Vec<u8>, bool)], k: usize) -> Vec<u64> {
     partners
@@ -918,11 +952,9 @@ pub(crate) fn junction_rows(
     });
     let mut rows = Vec::with_capacity(keyed.len());
     for (i, ((t, wall, after), c)) in keyed.into_iter().enumerate() {
-        let human_share = rk.as_ref().map(|rk| {
-            let ks = partner_kmers(&c.all, idx.k);
-            let n = ks.iter().filter(|km| rk.contains(**km)).count();
-            (n, ks.len())
-        });
+        let human_share = rk
+            .as_ref()
+            .map(|rk| partner_human_share(&c.all, idx.k, |km| rk.contains(km)));
         let pl = rp.as_ref().and_then(|_| place(&c.all, idx.k, &hits));
         let class = classify(pl.is_some(), human_share, rp.is_some());
         let (chrom, hpos, dir, agree, placed) = match (&pl, &rp) {
@@ -1253,6 +1285,34 @@ mod tests {
         assert_eq!(classify(true, None, true), "placed");
         assert_eq!(classify(false, None, true), "unplaced");
         assert_eq!(classify(false, None, false), "NA");
+    }
+
+    #[test]
+    fn a_few_inserted_bases_at_the_wall_do_not_make_a_human_partner_not_human() {
+        let k = 11;
+        let human = seq(40, 99);
+        let set: std::collections::HashSet<u64> =
+            crate::kmer::kmer_iter(&human, k).map(|(km, _)| km).collect();
+        let is_h = |km: u64| set.contains(&km);
+        // 7 bases that are neither viral nor human, then 31 human bases: 7 of the 28 k-mers
+        // overlap the insert, and the measure starts at the first human one
+        let insert = b"GGGGGGG".to_vec();
+        let after = cat(&insert, &human[..31]);
+        assert_eq!(partner_human_share(&[(after.clone(), true)], k, is_h), (21, 21));
+        // the same partner before the wall: the insert is at its end
+        let before = cat(&human[..31], &insert);
+        assert_eq!(partner_human_share(&[(before, false)], k, is_h), (21, 21));
+        // the old measure on the same partner was 21 of 28; with a 20-base insert the measure
+        // is whole, since the partner does not turn human within JUNCTION_INSERT_MAX k-mers
+        let long = cat(&[b'G'; 20], &human[..31]);
+        let (h, n) = partner_human_share(&[(long, true)], k, is_h);
+        assert_eq!((h, n), (21, 41));
+        assert_eq!(classify(true, Some((h, n)), true), "placed");
+        // a vector-like partner with no human k-mer near the wall stays not_human
+        let vector = cat(&seq(40, 5), &human[..12]);
+        let (h, n) = partner_human_share(&[(vector, true)], k, is_h);
+        assert_eq!((h, n), (2, 42));
+        assert_eq!(classify(true, Some((h, n)), true), "not_human");
     }
 
     #[test]
