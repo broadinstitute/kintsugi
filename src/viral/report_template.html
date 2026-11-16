@@ -430,9 +430,14 @@ function contigCard(r){
       const h = r.shared_bases.length, w = r.viral_wall, vl = c.viral_left;
       const vr = vl ? `${fmt(w - h)}–${fmt(w)}` : `${fmt(w)}–${fmt(w + h)}`;
       const hp = r.human_pos, hd = r.human_direction;
-      const hr = placed && hp ? `, and the first human base one of ${esc(r.human_chrom)}:${hd === "+" ? `${fmt(hp - h)}–${fmt(hp)}` : `${fmt(hp)}–${fmt(hp + h)}`}` : "";
+      const hr = placed && hp ? `${esc(r.human_chrom)}:${hd === "+" ? `${fmt(hp - h)}–${fmt(hp)}` : `${fmt(hp)}–${fmt(hp + h)}`}` : "";
       const other = r.partner_viral ? `${esc(r.partner_viral.type)} sequence at the other side` : "the human genome";
-      return `<div class="meta">${nm(h, "base")} at the join match both ${esc(r.type)} and ${other}: <code>${esc(r.shared_bases)}</code> (orange band) · the break can sit anywhere across them: the last ${esc(r.type)} base is one of ${vr}${hr}. The positions above give them to ${esc(r.type)}.</div>`;
+      // name the bases in reading order: the virus then the human DNA (other DNA after the wall),
+      // or the human DNA then the virus (before it)
+      const ty = esc(r.type);
+      const where = vl ? `the last ${ty} base is one of ${vr}${hr ? `, and the first human base one of ${hr}` : ""}`
+        : hr ? `the last human base is one of ${hr}, and the first ${ty} base one of ${vr}` : `the first ${ty} base is one of ${vr}`;
+      return `<div class="meta">${nm(h, "base")} at the join match both ${ty} and ${other}: <code>${esc(r.shared_bases)}</code> (orange band) · the break can sit anywhere across them: ${where}. The positions above give them to ${ty}.</div>`;
     })() : "") +
     (r.unmatched_bases ? `<div class="meta">${nm(r.unmatched_bases.length, "base")} between ${esc(r.type)} base ${fmt(r.viral_wall)} and the first k-mer found in the human genome: <code>${esc(r.unmatched_bases)}</code> (grey dashed band)${placed ? ` · the human span starts after ${r.unmatched_bases.length === 1 ? "it" : "them"}` : ""}</div>` : "") +
     bar + pileSVG(r, PILES.push(r) - 1) + pileLegend(r) +
