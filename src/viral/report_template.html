@@ -734,11 +734,16 @@ const pvTxt = v => `${esc(v.type)} ${vspan(v.type, v.start, v.end, !v.same_stran
 const otherShort = r => r.partner_viral ? pvTxt(r.partner_viral) : (UNPL_SHORT[r.partner_class] || esc(r.partner_class));
 const otherWhy = r => r.partner_viral ? `${esc(r.partner_viral.type)} sequence: it matches ${pvTxt(r.partner_viral)} (${nm(r.partner_viral.bases, "base")}, ${fmt(r.partner_viral.mismatches)} mismatch${r.partner_viral.mismatches === 1 ? "" : "es"}, ${r.partner_viral.same_strand ? "on the same strand as the join's viral side" : "on the opposite strand"})` : (UNPL_WHY[r.partner_class] || esc(r.partner_class));
 /* The two sides of one join within a viral genome: two joins of a type whose other sides are that
-   type's sequence (same strand), each one's other side ending within 15 bases of the other's wall.
+   type's sequence (same strand) more than 20 bases from their own wall, each one's other side
+   ending within 15 bases of the other's wall.
    Returns [[a, b], ...] as indices into the unplaced list, a the join with the lower wall. */
 function vvPairs(U){
   const adj = r => r.partner_side === "-" ? r.partner_viral.end : r.partner_viral.start;
-  const ok = r => r.partner_viral && r.partner_viral.same_strand && r.partner_viral.type === r.type;
+  // a side whose other half carries on next to its own wall (within 20 bases) is a read the
+  // viral match broke on (an error), not one side of a jump within the genome
+  const L = r => ((R.genomes || {})[r.type] || {}).length || 0;
+  const gap = r => { const d = Math.abs(adj(r) - r.viral_wall), n = L(r); return n ? Math.min(d, n - d) : d; };
+  const ok = r => r.partner_viral && r.partner_viral.same_strand && r.partner_viral.type === r.type && gap(r) > 20;
   const out = [], used = new Set();
   U.forEach((a, i) => { if (!ok(a) || used.has(i)) return;
     const j = U.findIndex((b, k) => k !== i && !used.has(k) && ok(b) && b.type === a.type && b.partner_side !== a.partner_side &&
@@ -776,7 +781,7 @@ function unplCard(r, i){
     `<div class="meta">${fmt(r.molecules)} molecules${c ? ` · ${nm(c.distinct_spans, "distinct fragment span")} among ${nm(c.molecules_kept, "molecule")} examined` : ""} · ${fmt(r.reads)} reads · ${fmt(r.distinct_partners)} distinct partner starts${share}</div>` +
     `<p class="story">The other DNA is ${otherWhy(r)}. It lies ${r.partner_side === "+" ? "after" : "before"} ${esc(r.type)} base ${fmt(r.viral_wall)} (the arrow).</p>` +
     genomeStrip(r) +
-    `<div><button class="link" data-u="${i}">Show the reads across this join</button></div><div class="gpc" id="upc${i}"></div></div>`;
+    (c ? `<div><button class="link" data-u="${i}">Show the reads across this join</button></div><div class="gpc" id="upc${i}"></div>` : `<div>${`<span class="muted">Reads not drawn: the report draws the reads across the join for the ${fmt(R.contig_views ?? 50)} joins with no human position that have the most molecules (--site-views).</span>`}</div>`) + `</div>`;
 }
 /* One join within a viral genome, seen from both sides: the reads run from one wall straight to a
    stretch of the same genome further on, so the bases between are not in them. */
@@ -784,7 +789,7 @@ function vvCard(e){
   const a = e.r, b = e.s, ty = esc(a.type), adj = r => r.partner_side === "-" ? r.partner_viral.end : r.partner_viral.start;
   const side = (r, i) => `<li>The join at ${ty} base ${fmt(r.viral_wall)} (${nm(r.molecules, "molecule")}, ${fmt(r.reads)} reads): its other side, ${r.partner_side === "+" ? "after" : "before"} the wall, is ${otherWhy(r)}.` +
     (r.unmatched_bases ? ` ${nm(r.unmatched_bases.length, "base")} next to the wall match neither: <code>${esc(r.unmatched_bases)}</code>.` : "") +
-    ` <button class="link" data-u="${i}">Show the reads across this join</button><div class="gpc" id="upc${i}"></div></li>`;
+    (r.contig ? ` <button class="link" data-u="${i}">Show the reads across this join</button><div class="gpc" id="upc${i}"></div>` : " " + `<span class="muted">Reads not drawn: the report draws the reads across the join for the ${fmt(R.contig_views ?? 50)} joins with no human position that have the most molecules (--site-views).</span>`) + `</li>`;
   const lo = Math.min(a.viral_wall, adj(b)), hi = Math.max(adj(a), b.viral_wall);
   const same = adj(a) === b.viral_wall && adj(b) === a.viral_wall;
   return `<div class="gp"><p class="story">Reads run from ${ty} base ${fmt(a.viral_wall)} straight to ${ty} base ${fmt(adj(a))}` +
@@ -948,6 +953,7 @@ function events(){
   el("evintro").innerHTML = `An event is a placed site (joins of one HPV type whose human ends lie on one chromosome within ${fmt(R.site_window)} bases), a join within the viral genome (both of its sides found), or a join whose other DNA has no single human position. ` +
     `<b>Rule:</b> an event with ${MIN} or more molecules is listed; ${filt ? `${nm(filt, "event")} with ${LIST}–${MIN - 1} molecules ${filt === 1 ? "is" : "are"} filtered (shown with the switch below)` : `no event with ${LIST}–${MIN - 1} molecules`}` +
     (notListed ? `; ${nm(notListed, "placed site")} with fewer than ${LIST} molecules ${notListed === 1 ? "is" : "are"} not listed (sites TSV)` : "") +
+    (R.unplaced_unlisted ? `; ${nm(R.unplaced_unlisted, "join")} with no human position and fewer than ${LIST} molecules ${R.unplaced_unlisted === 1 ? "is" : "are"} not listed (junctions TSV)` : "") +
     `. Click an event to open it; click a column heading to sort by it (first order: placed human sites, then joins within the viral genome, then joins with no single human position, each by molecules; a join within the viral genome counts the larger of its two sides).`;
   const COLS = [["type", "62px"], ["where", "20%"], ["genes", "22%"], ["HPV base(s)", "12%"], ["molecules", "9%"], ["ends with 10+ molecules", "10%"], ["distinct fragment spans", "11%"], ["rule", ""]];
   // sort keys per column: numbers sort high first, text A to Z; placed sites before other joins where the column is about place

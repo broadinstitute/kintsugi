@@ -262,7 +262,9 @@ pub struct ViralArgs {
     #[arg(long, default_value_t = 10)]
     pub event_min_molecules: usize,
 
-    /// At most this many site diagrams, strongest first.
+    /// At most this many site diagrams, strongest first; and the reads across the join (its
+    /// contig) for at most this many joins with no human position, strongest first. Every such
+    /// join is still listed.
     #[arg(long, default_value_t = 50)]
     pub site_views: usize,
 

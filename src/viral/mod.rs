@@ -415,24 +415,39 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
                 })
                 .collect();
         }
-        // joins that could not be placed (no site), strongest first, each with its contig
+        // joins that could not be placed (no site), strongest first: every one with at least
+        // the listing floor of molecules, so none drops out of the report's counts; the first
+        // --site-views carry their contig (the reads across the join), the rest are listed
+        // without one
         let unplaced: Vec<junctions::JunctionRow> = jrows
             .iter()
             .filter(|r| r.partner_class != "placed" && r.molecules >= args.site_view_min_molecules)
-            .take(args.site_views)
-            .filter_map(|r| {
-                junctions::row_with_contig(
-                    &jrows,
-                    &idx,
-                    &pos,
-                    &joins,
-                    &r.ty,
-                    r.viral_wall,
-                    r.partner_side,
-                    &seeds,
-                )
+            .enumerate()
+            .map(|(i, r)| {
+                if i < args.site_views {
+                    junctions::row_with_contig(
+                        &jrows,
+                        &idx,
+                        &pos,
+                        &joins,
+                        &r.ty,
+                        r.viral_wall,
+                        r.partner_side,
+                        &seeds,
+                    )
+                    .unwrap_or_else(|| r.clone())
+                } else {
+                    let mut r = r.clone();
+                    r.contig = None;
+                    r
+                }
             })
             .collect();
+        // joins with no human position under the listing floor: counted, not listed
+        let unplaced_unlisted = jrows
+            .iter()
+            .filter(|r| r.partner_class != "placed" && r.molecules < args.site_view_min_molecules)
+            .count();
         // each type's position record, length and genes, for drawing the viral genome
         let genomes: std::collections::BTreeMap<String, report::Genome> = records
             .iter()
@@ -468,6 +483,8 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
                 event_min_molecules: args.event_min_molecules,
                 listing_min_molecules: args.site_view_min_molecules,
                 type_reads: &type_reads,
+                unplaced_unlisted,
+                contig_views: args.site_views,
             },
             &args.index,
             &args.viral_fasta,

@@ -55,6 +55,10 @@ pub(crate) struct Joins<'a> {
     pub listing_min_molecules: usize,
     /// The first fragments of each detected type, in input order ([`TypeSampler`]).
     pub type_reads: &'a BTreeMap<String, Vec<TypeFragment>>,
+    /// Joins with no human position and fewer molecules than the listing floor (counted only).
+    pub unplaced_unlisted: usize,
+    /// How many of the unplaced joins, strongest first, carry their contig.
+    pub contig_views: usize,
 }
 
 /// A viral type's position record, its length and genes, for drawing its genome.
@@ -392,6 +396,8 @@ struct Report<'a> {
     listing_min_molecules: usize,
     type_reads: &'a BTreeMap<String, Vec<TypeFragment>>,
     type_sample: usize,
+    unplaced_unlisted: usize,
+    contig_views: usize,
 }
 
 /// The coverage tracks shown: every type called `detected`, in table order.
@@ -463,6 +469,8 @@ pub(crate) fn write_report(
         listing_min_molecules: joins.listing_min_molecules,
         type_reads: joins.type_reads,
         type_sample: TYPE_SAMPLE,
+        unplaced_unlisted: joins.unplaced_unlisted,
+        contig_views: joins.contig_views,
     };
     const TEMPLATE: &str = include_str!("report_template.html");
     let json = serde_json::to_string(&rep).context("failed to serialise viral report")?;
@@ -564,6 +572,8 @@ mod tests {
                 event_min_molecules: 10,
                 listing_min_molecules: 2,
                 type_reads: &Default::default(),
+                unplaced_unlisted: 0,
+                contig_views: 50,
             },
             Path::new("i.tsv"),
             Path::new("v.fa"),
