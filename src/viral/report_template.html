@@ -686,18 +686,26 @@ function pathCard(v, vi){
   const hEnd = (e, left) => `${esc(v.chrom)}:${fmt(e.human_pos)}`;
   const vTxt = Lf && Rt ? `${esc(v.type)} ${fmt(Lf.viral_wall)} → ${fmt(Rt.viral_wall)}${Lf.viral_wall > Rt.viral_wall ? " (across the genome's start)" : ""}, ${fmt(segLen(Lf.viral_wall, Rt.viral_wall, L))} bases` :
     Lf ? `${esc(v.type)} from ${fmt(Lf.viral_wall)} → (other end not seen)` : `(other end not seen) → ${esc(v.type)} to ${fmt(Rt.viral_wall)}`;
-  const bar = `<div class="strip"><div class="${Lf ? "h" : "u"}">${Lf ? "human<br>" + hEnd(Lf) : "not seen"}</div>` +
-    `<div class="v">${vTxt}</div><div class="${Rt ? "h" : "u"}">${Rt ? "human<br>" + hEnd(Rt) : "not seen"}</div></div>`;
+  // an end under the events rule's molecule count is drawn, but greyed and marked with its count:
+  // the piece between the ends rests on it
+  const MIN = R.event_min_molecules ?? 10;
+  const weak = e => e && e.molecules < MIN;
+  const endCell = e => !e ? `<div class="u">not seen</div>` :
+    `<div class="${weak(e) ? "u" : "h"}">human<br>${hEnd(e)}${weak(e) ? `<br>(${nm(e.molecules, "molecule")}, under ${MIN})` : ""}</div>`;
+  const bar = `<div class="strip">${endCell(Lf)}<div class="v">${vTxt}</div>${endCell(Rt)}</div>`;
   let story = "";
   if (parts && v.viral_genes.length){
     const by = f => v.viral_genes.filter(g => geneFate(g, parts) === f).map(g => esc(g[0]));
     const k = by("kept"), b = by("broken"), l = by("lost");
-    story = `The piece contains ${k.length ? "<b>" + k.join(", ") + "</b> whole" : "no gene whole"}` +
+    const w = [Lf, Rt].filter(weak);
+    story = (w.length ? `If the ${w.map(e => `end at ${esc(v.type)} base ${fmt(e.viral_wall)} (${nm(e.molecules, "molecule")})`).join(" and the ")} ${w.length > 1 ? "are" : "is"} the piece's end${w.length > 1 ? "s" : ""}, the piece contains ` : "The piece contains ") +
+      `${k.length ? "<b>" + k.join(", ") + "</b> whole" : "no gene whole"}` +
       (b.length ? `; its ends fall inside <b>${b.join(", ")}</b>` : "") + (l.length ? `; it does not contain ${l.join(", ")}` : "") + ".";
   } else if (!parts) story = "Only one end of the piece was seen, so what it keeps is not known.";
   const ctx = v.genes.length || v.window ? humanContext(v) : "";
   const hidden = v.joins.length - shown.length;
-  const moreJoins = (shown.length > 2 ? ` ${shown.length - 2} more join${shown.length > 3 ? "s" : ""} at this site ${shown.length > 3 ? "are" : "is"} drawn as thinner lines and not put in the path.` : "") +
+  const offPath = shown.filter(j => !isEnd(j)).length;
+  const moreJoins = (offPath ? ` ${nm(offPath, "more join")} at this site ${offPath > 1 ? "are" : "is"} drawn but not put in the path (each line's width follows its molecules).` : "") +
     (hidden > 0 ? ` ${hidden} join${hidden > 1 ? "s" : ""} with fewer than ${floor} molecules ${hidden > 1 ? "are" : "is"} not drawn.` : "");
   const endTxt = (e, label) => {
     if (!e) return `${label}: no join drawn.`;
