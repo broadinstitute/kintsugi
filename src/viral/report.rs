@@ -66,7 +66,7 @@ pub(crate) struct Genome {
 }
 
 /// Fragments kept per type for the report's "reads for this type" view.
-pub(crate) const TYPE_SAMPLE: usize = 50;
+pub(crate) const TYPE_SAMPLE: usize = 200;
 
 /// The bases k-mers starting at `starts` cover on a circular record of length `len`, as the
 /// shortest arc holding them all: (first, last), 1-based; first > last when the arc crosses the

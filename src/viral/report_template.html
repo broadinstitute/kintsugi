@@ -111,6 +111,7 @@
   .tcard .site .loc{font-weight:600} .tcard ul{margin:4px 0 0;padding-left:18px} .tcard li{margin:2px 0}
   .tcard .also{border-top:1px solid var(--line);margin-top:6px;padding-top:6px;font-size:13px}
   .tcard .also b{font-weight:600}
+  .tcard .pairline{stroke:var(--fg);stroke-opacity:.7;stroke-width:1.6} .tcard g.tf.sel .pairline, .tcard g.tf:hover .pairline{stroke:#f59e0b;stroke-opacity:1}
   .tcard g.tf{cursor:pointer} .tcard g.tf:hover rect.kept, .tcard g.tf.sel rect.kept{fill:#f59e0b} .tcard g.tf.sel .thread{stroke:#f59e0b;stroke-opacity:1}
   .evtab th[data-s]{cursor:pointer;user-select:none} .evtab th[data-s]:hover{color:var(--fg)}
   .evtab th .arr{display:inline-block;width:10px;margin-left:2px}
@@ -543,9 +544,19 @@ function pathCard(v, vi){
   if (chrLen){
     const cx = p => x0 + p / chrLen * span;
     svg += `<text class="lab" x="${x0 - 8}" y="${y + 16}" text-anchor="end">${esc(v.chrom)}</text>`;
+    // the bands, then the centromere as the fusion report draws it: a pinch in the bar (notches
+    // cut from top and bottom) with a red bow-tie at the p/q boundary
     for (const [s, e, name, st] of v.bands)
-      svg += `<rect x="${cx(s)}" y="${y + 6}" width="${Math.max(0.5, cx(e) - cx(s))}" height="14" fill="${STAIN[st] || "#ddd"}"><title>${esc(v.chrom)} ${esc(name)} (${esc(st)})</title></rect>`;
-    svg += `<rect class="chr" x="${x0}" y="${y + 6}" width="${span}" height="14" rx="6"/>`;
+      svg += `<rect x="${cx(s)}" y="${y + 6}" width="${Math.max(0.5, cx(e) - cx(s))}" height="14" fill="${st === "acen" ? "transparent" : STAIN[st] || "#ddd"}"><title>${esc(v.chrom)} ${esc(name)} (${esc(st)})</title></rect>`;
+    const ac = v.bands.filter(b => b[3] === "acen"), pBand = ac.find(b => String(b[2]).startsWith("p"));
+    const cm = ac.length ? (pBand ? pBand[1] : (Math.min(...ac.map(b => b[0])) + Math.max(...ac.map(b => b[1]))) / 2) : null;
+    const top = y + 6, bot = y + 20, mid = y + 13, HW = 5, rr = 6;
+    if (cm != null){
+      const p = cx(cm);
+      svg += `<path d="M${p - HW},${top} L${p + HW},${top} L${p},${mid - 1.5} Z M${p - HW},${bot} L${p + HW},${bot} L${p},${mid + 1.5} Z" fill="var(--card)"/>` +
+        `<path d="M${p - HW},${top} L${p},${mid - 1.5} L${p + HW},${top} L${p + HW},${bot} L${p},${mid + 1.5} L${p - HW},${bot} Z" fill="#c0504d"><title>${esc(v.chrom)} centromere</title></path>`;
+      svg += `<path class="chr" d="M${x0 + rr},${top} L${p - HW},${top} L${p},${mid - 1.5} L${p + HW},${top} L${x1 - rr},${top} A${rr} ${rr} 0 0 1 ${x1 - rr},${bot} L${p + HW},${bot} L${p},${mid + 1.5} L${p - HW},${bot} L${x0 + rr},${bot} A${rr} ${rr} 0 0 1 ${x0 + rr},${top} Z"/>`;
+    } else svg += `<rect class="chr" x="${x0}" y="${top}" width="${span}" height="14" rx="${rr}"/>`;
     const m0 = cx(wa), m1 = Math.max(cx(wb), m0 + 2);
     svg += `<polygon class="zoom" points="${m0},${y + 22} ${m1},${y + 22} ${x1},${locusY - 8} ${x0},${locusY - 8}"/>`;
     svg += `<path class="mark" d="M${(m0 + m1) / 2 - 5},${y} L${(m0 + m1) / 2 + 5},${y} L${(m0 + m1) / 2},${y + 6} Z"/>`;
@@ -705,7 +716,7 @@ function typeReads(r){
   const cap = R.type_sample || F.length;
   const head = `Reads for ${esc(r.type)}: ${F.length < r.molecules ? `${nm(F.length, "fragment")} sampled at random from ${fmt(r.molecules)} molecules` : `all ${nm(F.length, "fragment")}`}`;
   if (!F.length || !G) return `<details class="lvl"><summary>${head}</summary><p class="muted">No fragment kept.</p></details>`;
-  const L = G.length, W = 1000, x0 = 70, x1 = 980, X = p => x0 + (p - 1) / L * (x1 - x0), RH = 9;
+  const L = G.length, W = 1000, x0 = 70, x1 = 980, X = p => x0 + (p - 1) / L * (x1 - x0), RH = 14;
   let o = `<text class="lab" x="${x0 - 8}" y="14" text-anchor="end">${esc(r.type)}</text>`;
   (G.genes || []).forEach(([name, s, e], i) => {
     const y = 4 + (i % 2) * 14;
@@ -732,9 +743,11 @@ function typeReads(r){
     const y = top + k * RH;
     let g = `<g class="tf" data-t="${esc(r.type)}" data-i="${i}">`;
     for (const [a, b] of occ) g += `<rect x="${X(a) - 2}" y="${y - 1}" width="${Math.max(4, X(b) - X(a) + 4)}" height="${RH}" fill="transparent"/>`;
-    // the line joining a pair's two reads, under the reads
-    if (sp.length === 2 && !wraps) g += `<line x1="${X(occ[0][0])}" x2="${X(occ[0][1])}" y1="${y + 2.5}" y2="${y + 2.5}" class="thread"/>`;
-    for (const s of sp) for (const [a, b] of pieces(s)) g += `<rect x="${X(a)}" y="${y}" width="${Math.max(2, X(b) - X(a))}" height="5" class="kept"/>`;
+    // a pair: read 1 on top, read 2 below, and the line joining them between the two, across the
+    // whole fragment, so it shows even when the reads overlap; a single read is one bar
+    const pair = sp.length === 2;
+    if (pair) for (const [a, b] of occ) g += `<line x1="${X(a)}" x2="${X(b)}" y1="${y + 5}" y2="${y + 5}" class="pairline"/>`;
+    sp.forEach((s, j) => { for (const [a, b] of pieces(s)) g += `<rect x="${X(a)}" y="${pair ? y + j * 7 : y + 3}" width="${Math.max(2, X(b) - X(a))}" height="3" class="kept"/>`; });
     g += `<title>${esc(f.name)}\n${f.mates.map((m, j) => `read ${j + 1}: ${m.span ? fmt(m.span[0]) + "–" + fmt(m.span[1]) : "not on the genome"}`).join("\n")}\nclick for its reads</title></g>`;
     o += g;
   }
@@ -742,7 +755,7 @@ function typeReads(r){
   o += `<line class="ax" x1="${x0}" x2="${x1}" y1="${H - 18}" y2="${H - 18}"/><text x="${x0}" y="${H - 4}">1</text><text x="${x1}" y="${H - 4}" text-anchor="end">${fmt(L)}</text>`;
   return `<details class="lvl"><summary>${head}</summary>` +
     `<div class="gp" style="margin:6px 0"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="sampled ${esc(r.type)} fragments along its genome">${o}</svg>` +
-    `<div class="legend">Fragments packed into rows, as many to a row as fit: up to ${fmt(cap)} per type, a random sample (fixed seed, so a rerun shows the same ones) of the fragments typed as ${esc(r.type)}. Each bar covers the bases a read's k-mers place on ${esc(G.record)}, a circle: a bar at both edges crosses the genome's end and start. A thin line joins the two reads of a pair. A read with no bar has no k-mer on the genome (e.g. human DNA). Click a row for its reads.</div>` +
+    `<div class="legend">Fragments packed into rows, as many to a row as fit: up to ${fmt(cap)} per type, a random sample (fixed seed, so a rerun shows the same ones) of the fragments typed as ${esc(r.type)}. Each bar covers the bases a read's k-mers place on ${esc(G.record)}, a circle: a bar at both edges crosses the genome's end and start. A pair is drawn as read 1 above read 2 with a line between them across the whole fragment. A read with no bar has no k-mer on the genome (e.g. human DNA). Click a row for its reads.</div>` +
     `<div class="fragdetail" id="tfd-${esc(r.type)}"><span class="muted">Click a row to show its reads here (selectable, with copy).</span></div></div></details>`;
 }
 // The genes at one human position (not the site's whole span): the genes containing it, with the
