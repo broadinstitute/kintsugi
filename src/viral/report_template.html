@@ -85,7 +85,10 @@
   .gp .kept{fill:#7c3aed} .gp .lost{fill:var(--line)} .gp .thread{fill:none;stroke:#7c3aed;stroke-opacity:.55}
   .gp .zoom{fill:var(--accentfill);stroke:none} .gp .mark{fill:#b3261e}
   .strip{display:grid;grid-template-columns:1fr 2fr 1fr;border-radius:4px;overflow:hidden;font-size:12px;font-weight:600;color:#fff}
-  .strip div{padding:4px 8px;text-align:center;line-height:1.3} .strip .v{background:#7c3aed} .strip .h{background:#0e7490} .strip .u{background:#6b7280}
+  .strip div{padding:4px 8px;text-align:center;line-height:1.3;overflow-wrap:normal;word-break:normal}
+  .bar.thin{height:12px} .barlab{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:12px;font-weight:600;margin:3px 0 4px}
+  .barlab > span:last-child{text-align:right;margin-left:auto} .barlab .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+  .barlab .sw.v{background:#7c3aed} .barlab .sw.h{background:#0e7490} .barlab .sw.u{background:#6b7280} .strip .v{background:#7c3aed} .strip .h{background:#0e7490} .strip .u{background:#6b7280}
   .gp .hit{cursor:pointer} .gp .hit:hover .thread, .gp .hit.sel .thread{stroke-opacity:1;stroke:#f59e0b}
   .gp .hit.sel .hj, .gp .hit:hover .hj{stroke:#f59e0b} .gp .hit.sel text, .gp .hit:hover text{fill:#d97706}
   .gpchead{display:flex;justify-content:space-between;gap:12px;font-size:12px;color:var(--muted);margin-top:10px}
@@ -391,9 +394,14 @@ function contigCard(r){
     ({not_human:"not human", human_unplaced:"human, not placeable (repeat)", too_short:"too short to place", unplaced:"not placed"}[r.partner_class] || r.partner_class);
   const title = placed ? `${esc(r.type)} bases ${fmt(Math.min(...c.viral_span))}–${fmt(Math.max(...c.viral_span))} joined to human ${esc(c.human_span[0])}:${fmt(Math.min(c.human_span[1],c.human_span[2]))}–${fmt(Math.max(c.human_span[1],c.human_span[2]))}` :
     `${esc(r.type)} bases ${fmt(Math.min(...c.viral_span))}–${fmt(Math.max(...c.viral_span))} joined to sequence that is ${oTxt}`;
-  const vBlock = `<div class="v" style="flex:${vLen}">${vTxt}</div>`;
-  const oBlock = `<div class="${placed ? "h" : "u"}" style="flex:${oLen}">${placed ? "human " + oTxt : oTxt}</div>`;
-  const bar = `<div class="bar">${c.viral_left ? vBlock + oBlock : oBlock + vBlock}</div>`;
+  // the bar shows the two parts to scale; their labels sit under it (a short part cannot hold
+  // its label), each at its own end of the bar with a key in the part's colour
+  const oCls = placed ? "h" : "u", oLab = placed ? "human " + oTxt : oTxt;
+  const vBlock = `<div class="v" style="flex:${vLen}" title="${vTxt}"></div>`;
+  const oBlock = `<div class="${oCls}" style="flex:${oLen}" title="${oLab}"></div>`;
+  const lab = (cls, txt) => `<span><span class="sw ${cls}"></span>${txt}</span>`;
+  const bar = `<div class="bar thin">${c.viral_left ? vBlock + oBlock : oBlock + vBlock}</div>` +
+    `<div class="barlab">${c.viral_left ? lab("v", vTxt) + lab(oCls, oLab) : lab(oCls, oLab) + lab("v", vTxt)}</div>`;
   const F = c.frags, both = F.filter(f => f.mate === "found").length, off = F.filter(f => f.mate === "off_contig").length, miss = F.filter(f => f.mate === "missing").length;
   const mates = `${fmt(both)} of ${fmt(F.length)} fragments drawn with both reads` + (off ? ` · ${fmt(off)} whose mate shares too little with the contig to place` : "") + (miss ? ` · ${fmt(miss)} whose mate was not found` : "");
   const shown = F.length < r.molecules ? `Showing ${fmt(F.length)} of ${fmt(r.molecules)} molecules, those reaching furthest across the join. ` : "";
