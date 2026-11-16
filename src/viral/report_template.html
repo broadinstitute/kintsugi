@@ -395,11 +395,11 @@ function contigCard(r){
   const c = r.contig, n = c.seq.length, J = c.junction;
   const vLen = c.viral_left ? J : n - J, oLen = n - vLen;
   const placed = r.partner_class === "placed" && c.human_span;
-  const vTxt = `${esc(r.type)} ${fmt(c.viral_span[0])}–${fmt(c.viral_span[1])}`;
+  const vTxt = `${esc(r.type)} ${vspan(r.type, c.viral_span[0], c.viral_span[1], false)}`;
   const oTxt = placed ? `${esc(c.human_span[0])}:${fmt(c.human_span[1])}–${fmt(c.human_span[2])}` : r.partner_viral ? pvTxt(r.partner_viral) :
     ({not_human:"not human", human_unplaced:"human, not placeable (repeat)", too_short:"too short to place", unplaced:"not placed"}[r.partner_class] || r.partner_class);
-  const title = placed ? `${esc(r.type)} bases ${fmt(Math.min(...c.viral_span))}–${fmt(Math.max(...c.viral_span))} joined to human ${esc(c.human_span[0])}:${fmt(Math.min(c.human_span[1],c.human_span[2]))}–${fmt(Math.max(c.human_span[1],c.human_span[2]))}` :
-    `${esc(r.type)} bases ${fmt(Math.min(...c.viral_span))}–${fmt(Math.max(...c.viral_span))} joined to ${r.partner_viral ? oTxt : "sequence that is " + oTxt}`;
+  const title = placed ? `${esc(r.type)} bases ${vspan(r.type, c.viral_span[0], c.viral_span[1], false)} joined to human ${esc(c.human_span[0])}:${fmt(Math.min(c.human_span[1],c.human_span[2]))}–${fmt(Math.max(c.human_span[1],c.human_span[2]))}` :
+    `${esc(r.type)} bases ${vspan(r.type, c.viral_span[0], c.viral_span[1], false)} joined to ${r.partner_viral ? oTxt : "sequence that is " + oTxt}`;
   // the bar shows the two parts to scale; their labels sit under it (a short part cannot hold
   // its label), each at its own end of the bar with a key in the part's colour
   const oCls = placed ? "h" : "u", oLab = placed ? "human " + oTxt : oTxt;
@@ -440,6 +440,15 @@ function contigCard(r){
     `<div class="legend">${shown}Each row is a fragment (read pair); hover a row for its read name. The contig is built from the junction reads and the mates placed on it, so it reaches past one read length. Reads are placed without gaps: an insertion or deletion shows as a run of mismatches after it.</div></div>`;
 }
 
+/* A stretch of a circular viral genome, from base a to base b along the forward strand (or down
+   it, when `down`). A stretch that passes the genome's end continues at base 1 (forward), or
+   passes base 1 and continues from the end (down): written as its two pieces. */
+function vspan(ty, a, b, down){
+  const L = ((R.genomes || {})[ty] || {}).length;
+  const across = down ? a < b : a > b;
+  if (!across || !L) return `${fmt(a)}–${fmt(b)}`;
+  return down ? `${fmt(a)}–1, ${fmt(L)}–${fmt(b)} (across ${esc(ty)}'s start)` : `${fmt(a)}–${fmt(L)}, 1–${fmt(b)} (across ${esc(ty)}'s start)`;
+}
 const nm = (n, w) => `${fmt(n)} ${w}${n === 1 ? "" : "s"}`;
 const FILTER_MEANING = t => {
   const out = [];
@@ -716,7 +725,7 @@ const UNPL_WHY = {
 };
 const UNPL_SHORT = {human_unplaced: "human repeat", not_human: "not human", too_short: "too short to tell", unplaced: "not placed", viral: "viral"};
 // a join whose other side is viral sequence: where on which genome
-const pvTxt = v => `${esc(v.type)} ${fmt(v.start)}–${fmt(v.end)}`;
+const pvTxt = v => `${esc(v.type)} ${vspan(v.type, v.start, v.end, !v.same_strand)}`;
 const otherShort = r => r.partner_viral ? pvTxt(r.partner_viral) : (UNPL_SHORT[r.partner_class] || esc(r.partner_class));
 const otherWhy = r => r.partner_viral ? `${esc(r.partner_viral.type)} sequence: it matches ${pvTxt(r.partner_viral)} (${nm(r.partner_viral.bases, "base")}, ${fmt(r.partner_viral.mismatches)} mismatch${r.partner_viral.mismatches === 1 ? "" : "es"}, ${r.partner_viral.same_strand ? "on the same strand as the join's viral side" : "on the opposite strand"})` : (UNPL_WHY[r.partner_class] || esc(r.partner_class));
 /* The two sides of one join within a viral genome: two joins of a type whose other sides are that
