@@ -753,7 +753,8 @@ const otherWhy = r => r.partner_viral ? `${esc(r.partner_viral.type)} sequence: 
 /* The two sides of one join within a viral genome: two joins of a type whose other sides are that
    type's sequence (same strand) more than 20 bases from their own wall, each one's other side
    ending within 15 bases of the other's wall.
-   Returns [[a, b], ...] as indices into the unplaced list, a the join with the lower wall. */
+   Returns [[a, b], ...] as indices into the unplaced list, a the join with the other DNA after its
+   wall (its reads run forward from the wall into the jump), b the other. */
 function vvPairs(U){
   const adj = r => r.partner_side === "-" ? r.partner_viral.end : r.partner_viral.start;
   // a side whose other half carries on next to its own wall (within 20 bases) is a read the
@@ -765,7 +766,7 @@ function vvPairs(U){
   U.forEach((a, i) => { if (!ok(a) || used.has(i)) return;
     const j = U.findIndex((b, k) => k !== i && !used.has(k) && ok(b) && b.type === a.type && b.partner_side !== a.partner_side &&
       Math.abs(adj(a) - b.viral_wall) <= 15 && Math.abs(adj(b) - a.viral_wall) <= 15);
-    if (j >= 0){ used.add(i); used.add(j); out.push(a.viral_wall <= U[j].viral_wall ? [i, j] : [j, i]); } });
+    if (j >= 0){ used.add(i); used.add(j); out.push(a.partner_side === "+" ? [i, j] : [j, i]); } });
   return out;
 }
 function genomeStrip(r){
@@ -807,12 +808,27 @@ function vvCard(e){
   const side = (r, i) => `<li>The join at ${ty} base ${fmt(r.viral_wall)} (${nm(r.molecules, "molecule")}, ${fmt(r.reads)} reads): its other side, ${r.partner_side === "+" ? "after" : "before"} the wall, is ${otherWhy(r)}.` +
     (r.unmatched_bases ? ` ${nm(r.unmatched_bases.length, "base")} next to the wall match neither: <code>${esc(r.unmatched_bases)}</code>.` : "") +
     (r.contig ? ` <button class="link" data-u="${i}">Show the reads across this join</button><div class="gpc" id="upc${i}"></div>` : " " + `<span class="muted">Reads not drawn: the report draws the reads across the join for the ${fmt(R.contig_views ?? 50)} joins with no human position that have the most molecules (--site-views).</span>`) + `</li>`;
-  const lo = Math.min(a.viral_wall, adj(b)), hi = Math.max(adj(a), b.viral_wall);
   const same = adj(a) === b.viral_wall && adj(b) === a.viral_wall;
   return `<div class="gp"><p class="story">Reads run from ${ty} base ${fmt(a.viral_wall)} straight to ${ty} base ${fmt(adj(a))}` +
     (same ? "" : `; at the other side, from base ${fmt(adj(b))} to base ${fmt(b.viral_wall)}`) + `: one join within the ${ty} genome, found from both sides. ` +
-    `${ty} bases ${fmt(lo + 1)}–${fmt(hi - 1)} (about ${fmt(hi - lo - 1)} bases) are not in these reads.</p>` +
+    `${vvStep(a)}</p>` +
     `<ul class="joinlist" style="list-style:disc;padding-left:18px">${side(a, e.i)}${side(b, e.j)}</ul>` + genomeStrip(a) + `</div>`;
+}
+/* Where the reads at a join within a viral genome go: from the + join's wall to the base its other
+   side starts at. On the circle, the shorter way round says whether that skips forward (the bases
+   between are not in these reads) or steps back (the stretch between is on both sides of the
+   join). */
+function vvStep(P){
+  const ty = esc(P.type), L = ((R.genomes || {})[P.type] || {}).length || 0;
+  const from = P.viral_wall, to = P.partner_viral.start;
+  const wrap = x => L ? ((x - 1) % L + L) % L + 1 : x;
+  const d = L ? ((to - from) % L + L) % L : to - from;
+  if (d > 0 && (!L || d <= L / 2)){
+    const n = d - 1;
+    return n > 0 ? `${ty} bases ${vspan(P.type, wrap(from + 1), wrap(to - 1), false)} (${nm(n, "base")}) are not in these reads.` : `No ${ty} base is skipped.`;
+  }
+  const back = L ? (L - d) % L : from - to;
+  return `The reads step back ${nm(back, "base")} along the genome: ${ty} bases ${vspan(P.type, to, from, false)} are on both sides of the join.`;
 }
 let EVENTS = [], EVENTS_RENDER = null;
 /* A type's sampled fragments along its genome: one row per fragment, each read as a bar over the
@@ -921,7 +937,7 @@ function typeCards(){
     if (sites.length > 1) also.push(`${esc(r.type)} is joined to human DNA at ${sites.length} placed sites: ${sites.map(([v]) => esc(v.chrom)).join(", ")}.`);
     for (const [a, b] of vvs){
       const A = U[a], B = U[b], adj = x => x.partner_side === "-" ? x.partner_viral.end : x.partner_viral.start;
-      also.push(`${esc(r.type)} joined to itself: base ${fmt(A.viral_wall)} straight to base ${fmt(adj(A))}, found from both sides (${fmt(A.molecules)} and ${fmt(B.molecules)} molecules); the bases between are not in these reads (${jump("vv", a, "open")}).`);
+      also.push(`${esc(r.type)} joined to itself: base ${fmt(A.viral_wall)} straight to base ${fmt(adj(A))}, found from both sides (${fmt(A.molecules)} and ${fmt(B.molecules)} molecules). ${vvStep(A)} (${jump("vv", a, "open")})`);
     }
     if (joins.length){
       const by = {}; for (const [u] of joins) by[u.partner_class] = (by[u.partner_class] || 0) + 1;
