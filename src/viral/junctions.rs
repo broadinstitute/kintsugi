@@ -274,8 +274,34 @@ const PLACE_SLACK: i64 = 3;
 /// the virus joined the chromosome) before the human-share measure starts on a partner.
 pub(crate) const JUNCTION_INSERT_MAX: usize = 10;
 
+/// A partner's k-mers as (bases between the wall and the k-mer, in the human genome).
+fn partner_kmer_flags(
+    p: &[u8],
+    after: bool,
+    k: usize,
+    is_human: &impl Fn(u64) -> bool,
+) -> Vec<(usize, bool)> {
+    crate::kmer::kmer_iter(p, k)
+        .map(|(km, o)| {
+            let d = if after { o } else { p.len() - (o + k) };
+            (d, is_human(km))
+        })
+        .collect()
+}
+
+/// Bases between the wall and a partner's nearest human k-mer, when that k-mer starts within
+/// [`JUNCTION_INSERT_MAX`] bases of the wall; 0 otherwise (none, or none that close).
+fn unmatched_len(flags: &[(usize, bool)]) -> usize {
+    flags
+        .iter()
+        .filter(|&&(d, h)| h && d <= JUNCTION_INSERT_MAX)
+        .map(|&(d, _)| d)
+        .min()
+        .unwrap_or(0)
+}
+
 /// (human, total) partner k-mers for the `not_human` test. A partner whose k-mers next to the wall
-/// are absent from the human genome but which turns human within [`JUNCTION_INSERT_MAX`] k-mers is
+/// are absent from the human genome but which turns human within [`JUNCTION_INSERT_MAX`] bases is
 /// measured from that first human k-mer: every k-mer overlapping a few inserted bases at the
 /// junction is non-human, and on a 30–40-base partner they outnumber the human ones. A partner with
 /// no human k-mer that close (a vector, a contaminant) is measured whole.
@@ -286,22 +312,40 @@ pub(crate) fn partner_human_share(
 ) -> (usize, usize) {
     let (mut h, mut n) = (0, 0);
     for (p, after) in partners {
-        // ordered from the wall outward
-        let mut flags: Vec<bool> = crate::kmer::kmer_iter(p, k)
-            .map(|(km, _)| is_human(km))
-            .collect();
-        if !after {
-            flags.reverse();
+        let flags = partner_kmer_flags(p, *after, k, &is_human);
+        let m = unmatched_len(&flags);
+        for &(d, x) in &flags {
+            if d >= m {
+                n += 1;
+                h += usize::from(x);
+            }
         }
-        let skip = flags
-            .iter()
-            .take(JUNCTION_INSERT_MAX + 1)
-            .position(|&x| x)
-            .unwrap_or(0);
-        h += flags[skip..].iter().filter(|&&x| x).count();
-        n += flags.len() - skip;
     }
     (h, n)
+}
+
+/// The cluster's bases between the wall and the first human k-mer: the most common count among
+/// its partners (ties to the smaller), so one read's error near the wall does not set it.
+pub(crate) fn cluster_unmatched(
+    partners: &[(Vec<u8>, bool)],
+    k: usize,
+    is_human: impl Fn(u64) -> bool,
+) -> usize {
+    let mut n: HashMap<usize, usize> = HashMap::new();
+    for (p, after) in partners {
+        *n.entry(unmatched_len(&partner_kmer_flags(p, *after, k, &is_human)))
+            .or_default() += 1;
+    }
+    n.into_iter()
+        .max_by_key(|&(m, c)| (c, std::cmp::Reverse(m)))
+        .map_or(0, |(m, _)| m)
+}
+
+/// The `m` partner bases next to the wall (its start when after, its end when before).
+fn wall_bases(p: &[u8], after: bool, m: usize) -> String {
+    let m = m.min(p.len());
+    let b = if after { &p[..m] } else { &p[p.len() - m..] };
+    String::from_utf8_lossy(b).into_owned()
 }
 
 /// The partner k-mers' sampled hashes, for one batched lookup.
@@ -363,6 +407,16 @@ pub(crate) fn place(
         agree,
         placed,
     })
+}
+
+/// `pos` moved `m` bases away from the wall along the human direction (`downstream`: higher
+/// coordinates).
+fn shift_from_wall(pos: u32, downstream: bool, m: usize) -> u32 {
+    if downstream {
+        pos + m as u32
+    } else {
+        pos.saturating_sub(m as u32).max(1)
+    }
 }
 
 /// A cluster's partner class. Most partner k-mers absent from the human genome make it
@@ -802,6 +856,7 @@ fn make_contig(
     chrom: Option<&str>,
     hpos: Option<u32>,
     dir: Option<&'static str>,
+    unmatched: usize,
 ) -> Option<Contig> {
     let (t, wall, after) = (&t, &wall, &after);
     contig_with_mates(&c.pile, &c.mates).map(
@@ -821,12 +876,13 @@ fn make_contig(
                 (Some(ch), Some(p), Some(d)) => {
                     let p = p as i64;
                     let step = if d == "+" { 1 } else { -1 };
-                    // human bases: right of the junction (after) or left of it (before);
-                    // the junction base is the one next to the wall, then away from it
+                    let u = unmatched as i64;
+                    // human bases: right of the junction (after) or left of it (before), from
+                    // `p` (the first human base, `u` unmatched bases past the wall) outward
                     let (first, last) = if *after {
-                        (p, p + step * (n - jn - 1))
+                        (p, p + step * (n - jn - 1 - u))
                     } else {
-                        (p + step * (jn - 1), p)
+                        (p + step * (jn - 1 - u), p)
                     };
                     Some((ch.to_string(), first.max(1) as u32, last.max(1) as u32))
                 }
@@ -876,6 +932,7 @@ pub(crate) fn row_with_contig(
             row.human_chrom.as_deref(),
             row.human_pos,
             row.human_direction,
+            row.unmatched_bases.as_ref().map_or(0, |s| s.len()),
         );
     }
     Some(row)
@@ -902,6 +959,10 @@ pub(crate) struct JunctionRow {
     pub placed_kmers: Option<usize>,
     pub partner_human_kmer_share: Option<f64>,
     pub partner_seq: String,
+    /// Bases between the wall and the first partner k-mer found in the human genome (within
+    /// `JUNCTION_INSERT_MAX`), from the longest partner; `human_pos` is the base after them. Bases
+    /// inserted at the junction, or a variant or error next to it, leave these.
+    pub unmatched_bases: Option<String>,
     /// The junction contig (filled for the report's top rows only).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub contig: Option<Contig>,
@@ -957,10 +1018,14 @@ pub(crate) fn junction_rows(
             .map(|rk| partner_human_share(&c.all, idx.k, |km| rk.contains(km)));
         let pl = rp.as_ref().and_then(|_| place(&c.all, idx.k, &hits));
         let class = classify(pl.is_some(), human_share, rp.is_some());
+        let unmatched = rk
+            .as_ref()
+            .map_or(0, |rk| cluster_unmatched(&c.all, idx.k, |km| rk.contains(km)));
         let (chrom, hpos, dir, agree, placed) = match (&pl, &rp) {
             (Some(p), Some(rp)) => (
                 Some(rp.contig_name(p.chrom_id).unwrap_or("?").to_string()),
-                Some(p.pos),
+                // the first human base: past the unmatched bases, away from the wall
+                Some(shift_from_wall(p.pos, p.downstream, unmatched)),
                 Some(if p.downstream { "+" } else { "-" }),
                 Some(p.agree),
                 Some(p.placed),
@@ -969,10 +1034,12 @@ pub(crate) fn junction_rows(
         };
         let share = human_share.and_then(|(h, n)| (n > 0).then(|| h as f64 / n as f64));
         let contig = if i < evidence_rows {
-            make_contig(c, pos, *t, *wall, *after, chrom.as_deref(), hpos, dir)
+            make_contig(c, pos, *t, *wall, *after, chrom.as_deref(), hpos, dir, unmatched)
         } else {
             None
         };
+        let unmatched_bases =
+            (unmatched > 0).then(|| wall_bases(&c.longest, *after, unmatched));
         rows.push(JunctionRow {
             ty: idx.types[*t as usize].clone(),
             position_record: pos.records[*t as usize].clone(),
@@ -990,6 +1057,7 @@ pub(crate) fn junction_rows(
             placed_kmers: placed,
             partner_human_kmer_share: share,
             partner_seq: String::from_utf8_lossy(&c.longest).into_owned(),
+            unmatched_bases,
             contig,
         });
     }
@@ -1024,13 +1092,14 @@ pub(crate) fn write_junctions_table(
         w,
         "sample_id\ttype\tposition_record\tviral_wall\tpartner_side\tmolecules\treads\t\
          distinct_partners\ttop_partner_molecules\tpartner_class\thuman_chrom\thuman_pos\t\
-         human_direction\tplaced_kmers_agree\tplaced_kmers\tpartner_human_kmer_share\tpartner_seq"
+         human_direction\tplaced_kmers_agree\tplaced_kmers\tpartner_human_kmer_share\tpartner_seq\t\
+         unmatched_bases"
     )?;
     let na = |o: Option<String>| o.unwrap_or_else(|| "NA".into());
     for r in rows {
         writeln!(
             w,
-            "{sample_id}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            "{sample_id}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
             r.ty,
             r.position_record,
             r.viral_wall,
@@ -1047,6 +1116,7 @@ pub(crate) fn write_junctions_table(
             na(r.placed_kmers.map(|v| v.to_string())),
             na(r.partner_human_kmer_share.map(|v| format!("{v:.3}"))),
             r.partner_seq,
+            r.unmatched_bases.as_deref().unwrap_or("-"),
         )?;
     }
     w.commit()?;
@@ -1313,6 +1383,35 @@ mod tests {
         let (h, n) = partner_human_share(&[(vector, true)], k, is_h);
         assert_eq!((h, n), (2, 42));
         assert_eq!(classify(true, Some((h, n)), true), "not_human");
+    }
+
+    #[test]
+    fn the_human_position_starts_after_the_bases_inserted_at_the_wall() {
+        let k = 11;
+        let human = seq(40, 99);
+        let set: std::collections::HashSet<u64> =
+            crate::kmer::kmer_iter(&human, k).map(|(km, _)| km).collect();
+        let is_h = |km: u64| set.contains(&km);
+        let ins = b"GGGGGGG".to_vec();
+        let after = cat(&ins, &human[..31]);
+        let before = cat(&human[..31], &ins);
+        assert_eq!(cluster_unmatched(&[(after.clone(), true)], k, is_h), 7);
+        assert_eq!(cluster_unmatched(&[(before.clone(), false)], k, is_h), 7);
+        assert_eq!(wall_bases(&after, true, 7), "GGGGGGG");
+        assert_eq!(wall_bases(&before, false, 7), "GGGGGGG");
+        // the most common count wins: one read with an error two bases from the wall does not
+        // move a join whose other reads start human at the wall
+        let mut err = human[..31].to_vec();
+        err[1] = if err[1] == b'A' { b'C' } else { b'A' };
+        let clean = (human[..31].to_vec(), true);
+        let parts = [clean.clone(), clean, (err, true)];
+        assert_eq!(cluster_unmatched(&parts, k, is_h), 0);
+        // a partner with no human k-mer near the wall keeps its position
+        assert_eq!(cluster_unmatched(&[(cat(&[b'G'; 20], &human[..31]), true)], k, is_h), 0);
+        // moved away from the wall along the human direction
+        assert_eq!(shift_from_wall(85_381_189, false, 7), 85_381_182);
+        assert_eq!(shift_from_wall(1_000, true, 7), 1_007);
+        assert_eq!(shift_from_wall(3, false, 7), 1);
     }
 
     #[test]

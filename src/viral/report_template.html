@@ -388,6 +388,7 @@ function contigCard(r){
   return `<div class="ev"><h4>${title}</h4>` +
     `<div class="meta">${fmt(r.molecules)} molecules · ${fmt(r.reads)} reads · ${fmt(r.distinct_partners)} distinct partner starts` +
     (placed ? ` · ${fmt(r.placed_kmers_agree)} of ${fmt(r.placed_kmers)} placed k-mers agree` : "") + ` · contig ${fmt(n)} bases · ${mates}</div>` +
+    (r.unmatched_bases ? `<div class="meta">${nm(r.unmatched_bases.length, "base")} between ${esc(r.type)} base ${fmt(r.viral_wall)} and the first k-mer found in the human genome: <code>${esc(r.unmatched_bases)}</code>${placed ? ` · the human span starts after ${r.unmatched_bases.length === 1 ? "it" : "them"}` : ""}</div>` : "") +
     bar + pileSVG(r, PILES.push(r) - 1) + pileLegend(r) +
     `<div class="fragdetail"><span class="muted">Click a read pair in the pileup to pin its reads here (selectable, with copy).</span></div>` +
     `<div class="legend">${shown}Each row is a fragment (read pair); hover a row for its read name. The contig is built from the junction reads and the mates placed on it, so it reaches past one read length. Reads are placed without gaps: an insertion or deletion shows as a run of mismatches after it.</div></div>`;
