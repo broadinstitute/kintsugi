@@ -497,6 +497,10 @@ const PLACE_SLACK: i64 = 3;
 /// the virus joined the chromosome) before the human-share measure starts on a partner.
 pub(crate) const JUNCTION_INSERT_MAX: usize = 10;
 
+/// The most bases between the wall and a viral match for the other side to count as viral: more
+/// is other DNA (an adapter, say) that happens to carry viral sequence further on.
+pub(crate) const VIRAL_NEAR_WALL_MAX: usize = 30;
+
 /// The shortest viral stretch next to the wall that lets the human-share measure start past it.
 pub(crate) const WALL_VIRAL_MIN: usize = 18;
 
@@ -1509,6 +1513,8 @@ pub(crate) fn junction_rows(
             (class != "placed")
                 .then(|| viral_match(&c.longest, &seeds, pos, &idx.types))
                 .flatten()
+                // the viral stretch must be what the wall joins: near it, not after other DNA
+                .filter(|m| m.bases_to_wall(*after) <= VIRAL_NEAR_WALL_MAX)
         });
         let class = match &partner_viral {
             Some(pv)
