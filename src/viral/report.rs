@@ -18,7 +18,7 @@
 //! where the sample's lineage differs from the position record, or whose k-mers are not in the
 //! index (shared with the human genome), so a gap is a prompt to look, not a finding.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -341,6 +341,106 @@ impl CoverageAcc {
     }
 }
 
+/// Per-base read coverage along every record of the viral FASTA (each lineage record in its own
+/// coordinates), for how much of a type's genome its reads cover: measured on the record the
+/// sample's reads match best, so a lineage that differs from the type's reference in a stretch
+/// is not undercounted there (reads from that stretch carry the lineage's k-mers, not the
+/// reference's).
+pub(crate) struct RecordCoverage {
+    k: usize,
+    /// k-mer (canonical) -> (record, 0-based start) for every place it occurs.
+    map: HashMap<u64, Vec<(u16, u32)>>,
+    names: Vec<String>,
+    diff: Vec<Vec<i64>>,
+}
+
+impl RecordCoverage {
+    /// Only k-mers the index gives to the record's type alone count (`type_kmer(km, type)`):
+    /// a k-mer shared with another type would let that type's reads cover this one.
+    pub(crate) fn new(
+        records: &[super::Record],
+        k: usize,
+        record_type: impl Fn(&str) -> Option<u16>,
+        type_kmer: impl Fn(u64, u16) -> bool,
+    ) -> Self {
+        let mut map: HashMap<u64, Vec<(u16, u32)>> = HashMap::new();
+        for (r, rec) in records.iter().enumerate() {
+            let Some(t) = record_type(&rec.name) else {
+                continue;
+            };
+            for (km, o) in crate::kmer::kmer_iter(&rec.seq, k) {
+                if type_kmer(km, t) {
+                    map.entry(km).or_default().push((r as u16, o as u32));
+                }
+            }
+        }
+        RecordCoverage {
+            k,
+            map,
+            names: records.iter().map(|r| r.name.clone()).collect(),
+            diff: records
+                .iter()
+                .map(|r| vec![0i64; r.seq.len() + 1])
+                .collect(),
+        }
+    }
+
+    /// Add one calling read: the union of the bases its k-mers cover, per record.
+    pub(crate) fn observe(&mut self, seq: &[u8]) {
+        let k = self.k as u32;
+        let mut spans: Vec<(u16, u32, u32)> = Vec::new();
+        for (km, _) in crate::kmer::kmer_iter(seq, self.k) {
+            if let Some(v) = self.map.get(&km) {
+                spans.extend(v.iter().map(|&(r, o)| (r, o, o + k)));
+            }
+        }
+        if spans.is_empty() {
+            return;
+        }
+        spans.sort_unstable();
+        let mut cur: Option<(u16, u32, u32)> = None;
+        for (r, s, e) in spans {
+            match cur {
+                Some((cr, cs, ce)) if cr == r && s <= ce => cur = Some((cr, cs, ce.max(e))),
+                Some(c) => {
+                    self.add(c);
+                    cur = Some((r, s, e));
+                }
+                None => cur = Some((r, s, e)),
+            }
+        }
+        if let Some(c) = cur {
+            self.add(c);
+        }
+    }
+
+    fn add(&mut self, (r, s, e): (u16, u32, u32)) {
+        let d = &mut self.diff[r as usize];
+        let last = d.len() - 1;
+        d[s as usize] += 1;
+        d[(e as usize).min(last)] -= 1;
+    }
+
+    /// The share of the named record's bases with at least one read.
+    pub(crate) fn covered(&self, name: &str) -> Option<f64> {
+        let r = self.names.iter().position(|n| n == name)?;
+        let d = &self.diff[r];
+        let len = d.len().saturating_sub(1);
+        if len == 0 {
+            return None;
+        }
+        let mut run = 0i64;
+        let covered = d[..len]
+            .iter()
+            .filter(|v| {
+                run += **v;
+                run > 0
+            })
+            .count();
+        Some(covered as f64 / len as f64)
+    }
+}
+
 /// Depth along one type's genome, binned for the page.
 #[derive(Debug, Serialize)]
 pub(crate) struct CoverageTrack {
@@ -513,6 +613,48 @@ pub(crate) fn write_report(
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn coverage_is_measured_on_each_record_in_its_own_coordinates() {
+        let k = 11;
+        let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut next = || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            b"ACGT"[(x % 4) as usize]
+        };
+        let refseq: Vec<u8> = (0..300).map(|_| next()).collect();
+        // a lineage that differs from the reference over bases 100..140 (every 4th base changed)
+        let mut lin = refseq.clone();
+        for i in (100..140).step_by(4) {
+            lin[i] = if lin[i] == b'A' { b'C' } else { b'A' };
+        }
+        let recs = vec![
+            super::super::Record {
+                name: "T_Ref".into(),
+                seq: refseq.clone(),
+            },
+            super::super::Record {
+                name: "T_L1".into(),
+                seq: lin.clone(),
+            },
+        ];
+        let mut c = RecordCoverage::new(&recs, k, |_| Some(0), |_, _| true);
+        // reads that tile the lineage: they match the reference outside the changed stretch only
+        for s in (0..=300 - 60).step_by(20) {
+            c.observe(&lin[s..s + 60]);
+        }
+        let on_ref = c.covered("T_Ref").unwrap();
+        let on_lin = c.covered("T_L1").unwrap();
+        assert!(on_lin > 0.99, "{on_lin}");
+        assert!(on_ref < 0.95, "{on_ref}");
+        assert_eq!(c.covered("absent"), None);
+        // a k-mer the index does not give to the record's type alone does not count
+        let mut c2 = RecordCoverage::new(&recs, k, |_| Some(0), |_, _| false);
+        c2.observe(&lin[..60]);
+        assert_eq!(c2.covered("T_L1"), Some(0.0));
+    }
 
     fn pos_one(len: u32, kmers: &[(u64, u32)]) -> Positions {
         Positions {

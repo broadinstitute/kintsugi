@@ -263,13 +263,17 @@ pub(crate) fn assign(
 
 /// A type's call from its assigned molecules: `detected` at or above the floor, `below_floor`
 /// when some but fewer, `not_detected` at zero.
-/// Each type's covered share (`covered(type_id)`: positions with a read over the record's
-/// length), and `low_coverage` for a type at the molecule floor below `min`: a few molecules
-/// scattered over a sliver of the genome (cross-talk or contamination from another sample) are
-/// not taken as the type being present.
-pub(crate) fn apply_coverage(typing: &mut Typing, covered: impl Fn(u16) -> Option<f64>, min: f64) {
+/// Each type's covered share (`covered(row)`: bases with a read over the record's length), and
+/// `low_coverage` for a type at the molecule floor below `min`: a few molecules scattered over a
+/// sliver of the genome (cross-talk or contamination from another sample) are not taken as the
+/// type being present.
+pub(crate) fn apply_coverage(
+    typing: &mut Typing,
+    covered: impl Fn(&TypingRow) -> Option<f64>,
+    min: f64,
+) {
     for r in &mut typing.rows {
-        r.covered = covered(r.type_id);
+        r.covered = covered(r);
         if r.call == "detected" && r.covered.is_some_and(|c| c < min) {
             r.call = "low_coverage";
         }
@@ -456,8 +460,9 @@ pub(crate) struct TypingRow {
     pub best_record_seen: Option<usize>,
     pub breadth: Option<f64>,
     pub lineage: Option<String>,
-    /// The share of the type's position record with at least one read ([`apply_coverage`]);
-    /// none without the positions (`viral-count`).
+    /// The share of a record's bases with at least one read ([`apply_coverage`]): the type's
+    /// best-matching record (`best_record`), else its position record; none without the viral
+    /// FASTA (`viral-count`).
     pub covered: Option<f64>,
 }
 
@@ -675,7 +680,7 @@ mod tests {
             ],
         };
         let cov = [Some(0.99), Some(0.07), Some(0.001), None];
-        apply_coverage(&mut t, |id| cov[id as usize], 0.10);
+        apply_coverage(&mut t, |r| cov[r.type_id as usize], 0.10);
         let got: Vec<_> = t.rows.iter().map(|r| (r.call, r.covered)).collect();
         assert_eq!(got[0], ("detected", Some(0.99)));
         assert_eq!(got[1], ("low_coverage", Some(0.07)));

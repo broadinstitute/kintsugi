@@ -352,6 +352,17 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
     // per-base depth: for the report's tracks, and to tell a gap the sample's genome lacks from a
     // rearrangement among its copies
     let mut cov = Some(report::CoverageAcc::new(&pos));
+    let mut rec_cov = report::RecordCoverage::new(
+        &read_fasta(&args.viral_fasta)?,
+        idx.k,
+        |name| {
+            idx.records
+                .iter()
+                .position(|r| r == name)
+                .map(|r| idx.record_type[r])
+        },
+        |km, t| idx.kmers.get(&km).is_some_and(|ts| ts.as_slice() == [t]),
+    );
     let mut sampler = args
         .html_report
         .as_ref()
@@ -365,19 +376,27 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
         if let Some(c) = cov.as_mut() {
             c.observe(&idx, &pos, s);
         }
+        rec_cov.observe(s);
     })?;
     let mut table = count::tally(&idx, &typing, totals.fragments, &rules);
-    if let Some(c) = &cov {
-        count::apply_coverage(
-            &mut table,
-            |t| {
-                let d = c.depth(t);
-                (!d.is_empty())
-                    .then(|| d.iter().filter(|&&x| x > 0).count() as f64 / d.len() as f64)
-            },
-            rules.min_covered,
-        );
-    }
+    // how much of each type's genome the reads cover: on its best-matching record (a lineage, in
+    // its own coordinates), else on its position record
+    count::apply_coverage(
+        &mut table,
+        |r| {
+            r.best_record
+                .as_deref()
+                .and_then(|b| rec_cov.covered(b))
+                .or_else(|| {
+                    cov.as_ref().and_then(|c| {
+                        let d = c.depth(r.type_id);
+                        (!d.is_empty())
+                            .then(|| d.iter().filter(|&&x| x > 0).count() as f64 / d.len() as f64)
+                    })
+                })
+        },
+        rules.min_covered,
+    );
     count::write_typing_table(
         &table,
         &totals,
