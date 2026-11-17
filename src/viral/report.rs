@@ -60,6 +60,9 @@ pub(crate) struct Joins<'a> {
     /// Breaks where the reads carry on along the same viral genome past a variant next to the
     /// wall (class `viral_variant`): not joins, listed apart, strongest first.
     pub variants: &'a [JunctionRow],
+    /// Turns onto the other strand nearby in a small share of the molecules (class
+    /// `viral_foldback`): counted only.
+    pub foldbacks: usize,
     /// How many of the unplaced joins, strongest first, carry their contig.
     pub contig_views: usize,
     /// A gene annotation was given (--gene-annotation): without one, sites have no genes to name.
@@ -403,6 +406,7 @@ struct Report<'a> {
     type_sample: usize,
     unplaced_unlisted: usize,
     variants: &'a [JunctionRow],
+    foldbacks: usize,
     contig_views: usize,
     gene_annotation: bool,
 }
@@ -486,6 +490,7 @@ pub(crate) fn write_report(
         type_sample: TYPE_SAMPLE,
         unplaced_unlisted: joins.unplaced_unlisted,
         variants: joins.variants,
+        foldbacks: joins.foldbacks,
         contig_views: joins.contig_views,
         gene_annotation: joins.gene_annotation,
     };
@@ -591,6 +596,7 @@ mod tests {
                 type_reads: &Default::default(),
                 unplaced_unlisted: 0,
                 variants: &[],
+                foldbacks: 0,
                 contig_views: 50,
                 gene_annotation: true,
             },

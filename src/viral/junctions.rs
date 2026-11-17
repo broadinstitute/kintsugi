@@ -1581,6 +1581,10 @@ pub(crate) struct JunctionRow {
     /// share of the depth at the joint ([`mark_fixed_gaps`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gap_depth_ratio: Option<f64>,
+    /// A turn back onto the other strand nearby: the join's reads as a share of the depth at the
+    /// wall ([`mark_foldbacks`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub foldback_share: Option<f64>,
     /// A piece of viral sequence between the wall and the other DNA ([`wall_viral`]), when the
     /// other side is not itself viral: the human measures start past it.
     pub wall_viral: Option<PartnerViral>,
@@ -1782,6 +1786,7 @@ pub(crate) fn junction_rows(
             unmatched_bases,
             shared_bases,
             gap_depth_ratio: None,
+            foldback_share: None,
             wall_viral: carry.filter(|_| partner_viral.is_none()),
             partner_viral,
             contig,
@@ -1848,6 +1853,52 @@ pub(crate) fn mark_fixed_gaps(rows: &mut [JunctionRow], depth: impl Fn(&str) -> 
         r.gap_depth_ratio = Some(ratio);
         if ratio < FIXED_GAP_RATIO {
             r.partner_class = "viral_variant";
+        }
+    }
+}
+
+/// How near its own wall (bases, either way along the genome) a turn onto the other strand lands
+/// to count as a fold-back.
+pub(crate) const FOLDBACK_MAX: i64 = 500;
+/// The share of the depth at the wall below which such a turn is reclassed `viral_foldback`.
+pub(crate) const FOLDBACK_SHARE: f64 = 0.05;
+
+/// Joins within the viral genome that turn onto the other strand of their own genome within
+/// [`FOLDBACK_MAX`] bases of the wall: record their reads as a share of the depth at the wall,
+/// and reclass them `viral_foldback` under [`FOLDBACK_SHARE`]. A molecule folding back on itself
+/// (a hairpin) is made during library preparation from single-stranded ends, and gives exactly
+/// this: the same sequence read forward then back, in a small share of the molecules there. An
+/// inversion carried by the sample's genome is not distinguished by sequence, only by its share.
+pub(crate) fn mark_foldbacks(rows: &mut [JunctionRow], depth: impl Fn(&str) -> Option<Vec<u64>>) {
+    for r in rows.iter_mut().filter(|r| r.partner_class == "viral") {
+        let Some(pv) = &r.partner_viral else { continue };
+        if pv.ty != r.ty || pv.same_strand {
+            continue;
+        }
+        let Some(d) = depth(&r.ty) else { continue };
+        let len = d.len() as i64;
+        if len == 0 {
+            continue;
+        }
+        let w = r.viral_wall as i64;
+        // the other side's base nearest the wall, either way round the circle
+        let near = if r.partner_side == "+" {
+            pv.start
+        } else {
+            pv.end
+        } as i64;
+        let dist = (near - w).rem_euclid(len);
+        if dist.min(len - dist) > FOLDBACK_MAX {
+            continue;
+        }
+        let at = d[(w - 1).rem_euclid(len) as usize];
+        if at == 0 {
+            continue;
+        }
+        let share = r.reads as f64 / at as f64;
+        r.foldback_share = Some(share);
+        if share < FOLDBACK_SHARE {
+            r.partner_class = "viral_foldback";
         }
     }
 }
@@ -2438,6 +2489,7 @@ mod tests {
             unmatched_bases: None,
             shared_bases: None,
             gap_depth_ratio: None,
+            foldback_share: None,
             wall_viral: None,
             partner_viral: Some(PartnerViral {
                 ty: "T".into(),
@@ -2469,6 +2521,62 @@ mod tests {
         assert_eq!(got[0], ("viral_variant", Some(0.02)));
         assert_eq!(got[1], ("viral_variant", Some(0.02)));
         assert_eq!(got[2], ("viral", Some(0.6)));
+        assert_eq!(got[3], ("viral", None));
+    }
+
+    #[test]
+    fn a_rare_turn_onto_the_other_strand_nearby_is_a_foldback() {
+        let row = |wall: u32, side: &'static str, start: u32, end: u32, same: bool, reads: u64| {
+            JunctionRow {
+                ty: "T".into(),
+                position_record: "T_Ref".into(),
+                viral_wall: wall,
+                partner_side: side,
+                molecules: reads as usize,
+                reads,
+                distinct_partners: 1,
+                top_partner_molecules: 1,
+                partner_class: "viral",
+                human_chrom: None,
+                human_pos: None,
+                human_direction: None,
+                placed_kmers_agree: None,
+                placed_kmers: None,
+                partner_human_kmer_share: None,
+                partner_seq: String::new(),
+                unmatched_bases: None,
+                shared_bases: None,
+                gap_depth_ratio: None,
+                foldback_share: None,
+                wall_viral: None,
+                partner_viral: Some(PartnerViral {
+                    ty: "T".into(),
+                    start,
+                    end,
+                    same_strand: same,
+                    bases: 30,
+                    mismatches: 0,
+                    lead: 0,
+                    trail: 0,
+                }),
+                contig: None,
+            }
+        };
+        let d = vec![1000u64; 2000];
+        let mut rows = vec![
+            row(500, "-", 560, 531, false, 20), // turns back 31 bases on, 2%: a fold-back
+            row(500, "-", 560, 531, false, 300), // the same turn in 30%: kept as a join
+            row(500, "-", 1800, 1771, false, 20), // the other strand 700 bases on: kept
+            row(500, "+", 560, 590, true, 20),  // the same strand: not a turn
+        ];
+        mark_foldbacks(&mut rows, |_| Some(d.clone()));
+        let got: Vec<_> = rows
+            .iter()
+            .map(|r| (r.partner_class, r.foldback_share))
+            .collect();
+        assert_eq!(got[0], ("viral_foldback", Some(0.02)));
+        assert_eq!(got[1], ("viral", Some(0.3)));
+        assert_eq!(got[2], ("viral", None));
         assert_eq!(got[3], ("viral", None));
     }
 

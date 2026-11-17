@@ -349,12 +349,14 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
         evidence,
     )?;
     if let Some(c) = &cov {
-        junctions::mark_fixed_gaps(&mut jrows, |ty| {
+        let depth = |ty: &str| {
             idx.types
                 .iter()
                 .position(|x| x == ty)
                 .map(|t| c.depth(t as u16))
-        });
+        };
+        junctions::mark_fixed_gaps(&mut jrows, depth);
+        junctions::mark_foldbacks(&mut jrows, depth);
     }
     junctions::write_junctions_table(
         &jrows,
@@ -429,8 +431,10 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
         let mut unplaced: Vec<junctions::JunctionRow> = jrows
             .iter()
             .filter(|r| {
-                !matches!(r.partner_class, "placed" | "viral_variant")
-                    && r.molecules >= args.site_view_min_molecules
+                !matches!(
+                    r.partner_class,
+                    "placed" | "viral_variant" | "viral_foldback"
+                ) && r.molecules >= args.site_view_min_molecules
             })
             .enumerate()
             .map(|(i, r)| {
@@ -468,8 +472,10 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
         let unplaced_unlisted = jrows
             .iter()
             .filter(|r| {
-                !matches!(r.partner_class, "placed" | "viral_variant")
-                    && r.molecules < args.site_view_min_molecules
+                !matches!(
+                    r.partner_class,
+                    "placed" | "viral_variant" | "viral_foldback"
+                ) && r.molecules < args.site_view_min_molecules
             })
             .count();
         // the viral genome read through a variant next to the wall: not joins, listed apart
@@ -518,6 +524,10 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
                 type_reads: &type_reads,
                 unplaced_unlisted,
                 variants: &variants,
+                foldbacks: jrows
+                    .iter()
+                    .filter(|r| r.partner_class == "viral_foldback")
+                    .count(),
                 contig_views: args.site_views,
                 gene_annotation: args.gene_annotation.is_some(),
             },
