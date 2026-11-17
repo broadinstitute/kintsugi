@@ -182,7 +182,19 @@ pub(crate) fn viral_match(
     pos: &Positions,
     types: &[String],
 ) -> Option<PartnerViral> {
-    if other.len() < VIRAL_MATCH_MIN {
+    viral_match_min(other, seeds, pos, types, VIRAL_MATCH_MIN)
+}
+
+/// [`viral_match`] with its own minimum length (at least the seed length).
+pub(crate) fn viral_match_min(
+    other: &[u8],
+    seeds: &ViralSeeds,
+    pos: &Positions,
+    types: &[String],
+    min: usize,
+) -> Option<PartnerViral> {
+    let min = min.max(VIRAL_SEED);
+    if other.len() < min {
         return None;
     }
     let mut best: Option<(i64, PartnerViral)> = None;
@@ -227,7 +239,7 @@ pub(crate) fn viral_match(
                 }
                 let (score, a, e) = top;
                 let n = e.saturating_sub(a);
-                if n < VIRAL_MATCH_MIN {
+                if n < min {
                     continue;
                 }
                 let mm = (a..e)
@@ -485,6 +497,43 @@ const PLACE_SLACK: i64 = 3;
 /// the virus joined the chromosome) before the human-share measure starts on a partner.
 pub(crate) const JUNCTION_INSERT_MAX: usize = 10;
 
+/// The shortest viral stretch next to the wall that lets the human-share measure start past it.
+pub(crate) const WALL_VIRAL_MIN: usize = 18;
+
+/// A stretch of viral sequence between the wall and the other DNA (a piece of a viral genome, of
+/// either strand, joined in between): [`WALL_VIRAL_MIN`] or more bases of the partner matching a
+/// viral genome, starting within 2 bases of the wall and leaving at least a k-mer past it. The
+/// genome is the join's own (`ty`): a stretch that short matching another type is left alone. The
+/// human-share measure and the first human base then start past it.
+pub(crate) fn wall_viral(
+    ty: &str,
+    partner: &[u8],
+    after: bool,
+    k: usize,
+    seeds: &ViralSeeds,
+    pos: &Positions,
+    types: &[String],
+) -> Option<PartnerViral> {
+    // the bases next to the wall, as the partner reads (its start when after, its end when before)
+    let w = partner.len().min(60);
+    let win = if after {
+        &partner[..w]
+    } else {
+        &partner[partner.len() - w..]
+    };
+    let m = viral_match_min(win, seeds, pos, types, WALL_VIRAL_MIN)?;
+    if m.ty != ty {
+        return None;
+    }
+    let (near, far) = if after {
+        (m.lead, m.trail)
+    } else {
+        (m.trail, m.lead)
+    };
+    let past = far + (partner.len() - w);
+    (near <= 2 && past >= k).then_some(m)
+}
+
 /// A partner's k-mers as (bases between the wall and the k-mer, in the human genome).
 fn partner_kmer_flags(
     p: &[u8],
@@ -501,30 +550,34 @@ fn partner_kmer_flags(
 }
 
 /// Bases between the wall and a partner's nearest human k-mer, when that k-mer starts within
-/// [`JUNCTION_INSERT_MAX`] bases of the wall; 0 otherwise (none, or none that close).
-fn unmatched_len(flags: &[(usize, bool)]) -> usize {
+/// `insert_max` bases of the wall; `None` when none is that close.
+fn unmatched_len(flags: &[(usize, bool)], insert_max: usize) -> Option<usize> {
     flags
         .iter()
-        .filter(|&&(d, h)| h && d <= JUNCTION_INSERT_MAX)
+        .filter(|&&(d, h)| h && d <= insert_max)
         .map(|&(d, _)| d)
         .min()
-        .unwrap_or(0)
 }
 
 /// (human, total) partner k-mers for the `not_human` test. A partner whose k-mers next to the wall
-/// are absent from the human genome but which turns human within [`JUNCTION_INSERT_MAX`] bases is
+/// are absent from the human genome but which turns human within `insert_max` bases is
 /// measured from that first human k-mer: every k-mer overlapping a few inserted bases at the
 /// junction is non-human, and on a 30–40-base partner they outnumber the human ones. A partner with
 /// no human k-mer that close (a vector, a contaminant) is measured whole.
+///
+/// `piece`: bases next to the wall that are a piece of viral sequence ([`wall_viral`]; 0 for
+/// none). The insert allowance starts past them, and a partner with no human k-mer that close is
+/// measured past them: a k-mer on the piece says nothing about the other DNA.
 pub(crate) fn partner_human_share(
     partners: &[(Vec<u8>, bool)],
     k: usize,
+    piece: usize,
     is_human: impl Fn(u64) -> bool,
 ) -> (usize, usize) {
     let (mut h, mut n) = (0, 0);
     for (p, after) in partners {
         let flags = partner_kmer_flags(p, *after, k, &is_human);
-        let m = unmatched_len(&flags);
+        let m = unmatched_len(&flags, piece + JUNCTION_INSERT_MAX).unwrap_or(piece);
         for &(d, x) in &flags {
             if d >= m {
                 n += 1;
@@ -536,16 +589,26 @@ pub(crate) fn partner_human_share(
 }
 
 /// The cluster's bases between the wall and the first human k-mer: the most common count among
-/// its partners (ties to the smaller), so one read's error near the wall does not set it.
+/// its partners (ties to the smaller), so one read's error near the wall does not set it. A
+/// partner with no human k-mer near the wall counts as 0, unless a viral `piece` sits at the
+/// wall ([`partner_human_share`]): then it has too little past the piece to say, and no vote.
 pub(crate) fn cluster_unmatched(
     partners: &[(Vec<u8>, bool)],
     k: usize,
+    piece: usize,
     is_human: impl Fn(u64) -> bool,
 ) -> usize {
     let mut n: HashMap<usize, usize> = HashMap::new();
     for (p, after) in partners {
-        *n.entry(unmatched_len(&partner_kmer_flags(p, *after, k, &is_human)))
-            .or_default() += 1;
+        let m = unmatched_len(
+            &partner_kmer_flags(p, *after, k, &is_human),
+            piece + JUNCTION_INSERT_MAX,
+        );
+        match m {
+            Some(m) => *n.entry(m).or_default() += 1,
+            None if piece == 0 => *n.entry(0).or_default() += 1,
+            None => {}
+        }
     }
     n.into_iter()
         .max_by_key(|&(m, c)| (c, std::cmp::Reverse(m)))
@@ -721,7 +784,7 @@ pub(crate) fn viral_shared(
 
 /// `pos` moved `m` bases away from the wall along the human direction (`downstream`: higher
 /// coordinates).
-fn shift_bases_to_wall(pos: u32, downstream: bool, m: usize) -> u32 {
+fn shift_from_wall(pos: u32, downstream: bool, m: usize) -> u32 {
     if downstream {
         pos + m as u32
     } else {
@@ -1348,6 +1411,9 @@ pub(crate) struct JunctionRow {
     /// Bases at the wall both sides spell (microhomology), on the viral forward strand: the viral
     /// side's by convention (they end at `viral_wall`), but the break can sit anywhere across them.
     pub shared_bases: Option<String>,
+    /// A piece of viral sequence between the wall and the other DNA ([`wall_viral`]), when the
+    /// other side is not itself viral: the human measures start past it.
+    pub wall_viral: Option<PartnerViral>,
     /// Where the other side matches a viral genome: a join within the virus (class `viral`), or
     /// the same genome carrying on past a variant next to the wall (class `viral_variant`).
     pub partner_viral: Option<PartnerViral>,
@@ -1407,16 +1473,43 @@ pub(crate) fn junction_rows(
     });
     let mut rows = Vec::with_capacity(keyed.len());
     for (i, ((t, wall, after), c)) in keyed.into_iter().enumerate() {
+        // a piece of viral sequence between the wall and the other DNA: measure past it
+        let wv = rk.as_ref().and_then(|_| {
+            wall_viral(
+                &idx.types[*t as usize],
+                &c.longest,
+                *after,
+                idx.k,
+                &seeds,
+                pos,
+                &idx.types,
+            )
+        });
+        // the same genome carrying on past a variant: the other DNA starts past it. Any other
+        // piece (the other strand, or a jump along the genome) is what the wall joins to: a join
+        // within the viral genome, whatever lies past it (that is another join's wall)
+        let tlen = pos.seqs[*t as usize].len();
+        let (carry, jump) = match wv {
+            Some(m) if is_viral_variant(&idx.types[*t as usize], *wall, *after, &m, tlen) => {
+                (Some(m), None)
+            }
+            other => (None, other),
+        };
+        let piece = carry
+            .as_ref()
+            .map_or(0, |m| m.bases_to_wall(*after) + m.bases);
         let human_share = rk
             .as_ref()
-            .map(|rk| partner_human_share(&c.all, idx.k, |km| rk.contains(km)));
+            .map(|rk| partner_human_share(&c.all, idx.k, piece, |km| rk.contains(km)));
         let pl = rp.as_ref().and_then(|_| place(&c.all, idx.k, &hits));
         let class = classify(pl.is_some(), human_share, rp.is_some());
         // a partner that is viral sequence after all: its k-mers broke on an N, a variant or a
         // read end, so no read showed a whole viral k-mer there (a join within the viral genome)
-        let partner_viral = (class != "placed")
-            .then(|| viral_match(&c.longest, &seeds, pos, &idx.types))
-            .flatten();
+        let partner_viral = jump.or_else(|| {
+            (class != "placed")
+                .then(|| viral_match(&c.longest, &seeds, pos, &idx.types))
+                .flatten()
+        });
         let class = match &partner_viral {
             Some(pv)
                 if is_viral_variant(
@@ -1437,14 +1530,14 @@ pub(crate) fn junction_rows(
             // (the human k-mer count means nothing there)
             Some(pv) if class == "viral" => pv.bases_to_wall(*after),
             _ => rk.as_ref().map_or(0, |rk| {
-                cluster_unmatched(&c.all, idx.k, |km| rk.contains(km))
+                cluster_unmatched(&c.all, idx.k, piece, |km| rk.contains(km))
             }),
         };
         let (chrom, hpos, dir, agree, placed) = match (&pl, &rp) {
             (Some(p), Some(rp)) => (
                 Some(rp.contig_name(p.chrom_id).unwrap_or("?").to_string()),
                 // the first human base: past the unmatched bases, away from the wall
-                Some(shift_bases_to_wall(p.pos, p.downstream, unmatched)),
+                Some(shift_from_wall(p.pos, p.downstream, unmatched)),
                 Some(if p.downstream { "+" } else { "-" }),
                 Some(p.agree),
                 Some(p.placed),
@@ -1516,11 +1609,27 @@ pub(crate) fn junction_rows(
             partner_seq: String::from_utf8_lossy(&c.longest).into_owned(),
             unmatched_bases,
             shared_bases,
+            wall_viral: carry.filter(|_| partner_viral.is_none()),
             partner_viral,
             contig,
         });
     }
     Ok(rows)
+}
+
+/// A viral match for the TSV: `type:start-end:strand:bases/mismatches`, or `-`.
+fn pv_txt(v: &Option<PartnerViral>) -> String {
+    v.as_ref().map_or("-".to_string(), |v| {
+        format!(
+            "{}:{}-{}:{}:{}/{}",
+            v.ty,
+            v.start,
+            v.end,
+            if v.same_strand { "same" } else { "opposite" },
+            v.bases,
+            v.mismatches
+        )
+    })
 }
 
 /// Write the junctions TSV.
@@ -1552,13 +1661,13 @@ pub(crate) fn write_junctions_table(
         "sample_id\ttype\tposition_record\tviral_wall\tpartner_side\tmolecules\treads\t\
          distinct_partners\ttop_partner_molecules\tpartner_class\thuman_chrom\thuman_pos\t\
          human_direction\tplaced_kmers_agree\tplaced_kmers\tpartner_human_kmer_share\tpartner_seq\t\
-         unmatched_bases\tpartner_viral\tshared_bases"
+         unmatched_bases\tpartner_viral\tshared_bases\twall_viral"
     )?;
     let na = |o: Option<String>| o.unwrap_or_else(|| "NA".into());
     for r in rows {
         writeln!(
             w,
-            "{sample_id}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            "{sample_id}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
             r.ty,
             r.position_record,
             r.viral_wall,
@@ -1576,16 +1685,9 @@ pub(crate) fn write_junctions_table(
             na(r.partner_human_kmer_share.map(|v| format!("{v:.3}"))),
             r.partner_seq,
             r.unmatched_bases.as_deref().unwrap_or("-"),
-            r.partner_viral.as_ref().map_or("-".to_string(), |v| format!(
-                "{}:{}-{}:{}:{}/{}",
-                v.ty,
-                v.start,
-                v.end,
-                if v.same_strand { "same" } else { "opposite" },
-                v.bases,
-                v.mismatches
-            )),
+            pv_txt(&r.partner_viral),
             r.shared_bases.as_deref().unwrap_or("-"),
+            pv_txt(&r.wall_viral),
         )?;
     }
     w.commit()?;
@@ -1830,6 +1932,29 @@ mod tests {
     }
 
     #[test]
+    fn a_viral_piece_at_the_wall_is_left_out_of_the_human_measures() {
+        let k = 11;
+        let human = seq(60, 99);
+        let set: std::collections::HashSet<u64> = crate::kmer::kmer_iter(&human, k)
+            .map(|(km, _)| km)
+            .collect();
+        let is_h = |km: u64| set.contains(&km);
+        let piece = seq(20, 3); // a 20-base viral piece next to the wall
+                                // a long partner (human, then the piece, before the wall) and two short ones whose
+                                // human part is too short for a k-mer
+        let long = (cat(&human[..50], &piece), false);
+        let short = (cat(&human[..8], &piece), false);
+        let parts = [long.clone(), short.clone(), short.clone()];
+        // without the piece: every short partner's k-mers count, and they vote 0
+        let (h, n) = partner_human_share(&parts, k, 0, is_h);
+        assert!(h * 2 < n);
+        assert_eq!(cluster_unmatched(&parts, k, 0, is_h), 0);
+        // with it: measured past the piece, the short partners have nothing to say
+        assert_eq!(partner_human_share(&parts, k, 20, is_h), (40, 40));
+        assert_eq!(cluster_unmatched(&parts, k, 20, is_h), 20);
+    }
+
+    #[test]
     fn a_few_inserted_bases_at_the_wall_do_not_make_a_human_partner_not_human() {
         let k = 11;
         let human = seq(40, 99);
@@ -1842,21 +1967,24 @@ mod tests {
         let insert = b"GGGGGGG".to_vec();
         let after = cat(&insert, &human[..31]);
         assert_eq!(
-            partner_human_share(&[(after.clone(), true)], k, is_h),
+            partner_human_share(&[(after.clone(), true)], k, 0, is_h),
             (21, 21)
         );
         // the same partner before the wall: the insert is at its end
         let before = cat(&human[..31], &insert);
-        assert_eq!(partner_human_share(&[(before, false)], k, is_h), (21, 21));
+        assert_eq!(
+            partner_human_share(&[(before, false)], k, 0, is_h),
+            (21, 21)
+        );
         // the old measure on the same partner was 21 of 28; with a 20-base insert the measure
         // is whole, since the partner does not turn human within JUNCTION_INSERT_MAX k-mers
         let long = cat(&[b'G'; 20], &human[..31]);
-        let (h, n) = partner_human_share(&[(long, true)], k, is_h);
+        let (h, n) = partner_human_share(&[(long, true)], k, 0, is_h);
         assert_eq!((h, n), (21, 41));
         assert_eq!(classify(true, Some((h, n)), true), "placed");
         // a vector-like partner with no human k-mer near the wall stays not_human
         let vector = cat(&seq(40, 5), &human[..12]);
-        let (h, n) = partner_human_share(&[(vector, true)], k, is_h);
+        let (h, n) = partner_human_share(&[(vector, true)], k, 0, is_h);
         assert_eq!((h, n), (2, 42));
         assert_eq!(classify(true, Some((h, n)), true), "not_human");
     }
@@ -1872,8 +2000,8 @@ mod tests {
         let ins = b"GGGGGGG".to_vec();
         let after = cat(&ins, &human[..31]);
         let before = cat(&human[..31], &ins);
-        assert_eq!(cluster_unmatched(&[(after.clone(), true)], k, is_h), 7);
-        assert_eq!(cluster_unmatched(&[(before.clone(), false)], k, is_h), 7);
+        assert_eq!(cluster_unmatched(&[(after.clone(), true)], k, 0, is_h), 7);
+        assert_eq!(cluster_unmatched(&[(before.clone(), false)], k, 0, is_h), 7);
         assert_eq!(wall_bases(&after, true, 7), "GGGGGGG");
         assert_eq!(wall_bases(&before, false, 7), "GGGGGGG");
         // the most common count wins: one read with an error two bases from the wall does not
@@ -1882,16 +2010,16 @@ mod tests {
         err[1] = if err[1] == b'A' { b'C' } else { b'A' };
         let clean = (human[..31].to_vec(), true);
         let parts = [clean.clone(), clean, (err, true)];
-        assert_eq!(cluster_unmatched(&parts, k, is_h), 0);
+        assert_eq!(cluster_unmatched(&parts, k, 0, is_h), 0);
         // a partner with no human k-mer near the wall keeps its position
         assert_eq!(
-            cluster_unmatched(&[(cat(&[b'G'; 20], &human[..31]), true)], k, is_h),
+            cluster_unmatched(&[(cat(&[b'G'; 20], &human[..31]), true)], k, 0, is_h),
             0
         );
         // moved away from the wall along the human direction
-        assert_eq!(shift_bases_to_wall(85_381_189, false, 7), 85_381_182);
-        assert_eq!(shift_bases_to_wall(1_000, true, 7), 1_007);
-        assert_eq!(shift_bases_to_wall(3, false, 7), 1);
+        assert_eq!(shift_from_wall(85_381_189, false, 7), 85_381_182);
+        assert_eq!(shift_from_wall(1_000, true, 7), 1_007);
+        assert_eq!(shift_from_wall(3, false, 7), 1);
     }
 
     #[test]
@@ -2050,6 +2178,64 @@ mod tests {
         assert!(read_joins(&idx, &pos, &cat(&v[40..100], &h[..20]), 5, 30).is_empty());
         // a viral deletion: the far side is viral sequence, not another molecule's DNA
         assert!(read_joins(&idx, &pos, &cat(&v[20..80], &v[100..150]), 5, 30).is_empty());
+    }
+
+    #[test]
+    fn a_viral_piece_at_the_wall_is_found_and_the_rest_left_to_measure() {
+        let v = seq(300, 41);
+        let pos = Positions {
+            seqs: vec![v.clone()],
+            records: vec!["V1_Ref".into()],
+            lengths: vec![300],
+            ..Default::default()
+        };
+        let seeds = ViralSeeds::new(&pos);
+        let types = vec!["V1".to_string()];
+        let other = seq(60, 9); // the other DNA
+                                // before the wall: other DNA, then 20 viral bases of the opposite strand, then the wall
+        let piece = revcomp(&v[113..133]);
+        let p = cat(&other, &piece);
+        let m = wall_viral("V1", &p, false, 23, &seeds, &pos, &types).expect("piece");
+        assert_eq!((m.start, m.end, m.same_strand), (133, 114, false));
+        assert!(m.bases_to_wall(false) == 0 && m.bases >= 20);
+        // after the wall: the piece first
+        let p = cat(&v[200..220], &other);
+        let m = wall_viral("V1", &p, true, 23, &seeds, &pos, &types).expect("piece");
+        assert_eq!(
+            (m.start, m.same_strand, m.bases_to_wall(true)),
+            (201, true, 0)
+        );
+        // too short, too little past it, or not at the wall: none
+        assert!(wall_viral(
+            "V1",
+            &cat(&other, &v[113..128]),
+            false,
+            23,
+            &seeds,
+            &pos,
+            &types
+        )
+        .is_none());
+        assert!(wall_viral(
+            "V1",
+            &cat(&other[..10], &piece),
+            false,
+            23,
+            &seeds,
+            &pos,
+            &types
+        )
+        .is_none());
+        assert!(wall_viral(
+            "V1",
+            &cat(&piece, &other[..30]),
+            false,
+            23,
+            &seeds,
+            &pos,
+            &types
+        )
+        .is_none());
     }
 
     #[test]

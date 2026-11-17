@@ -443,7 +443,7 @@ function contigCard(r){
         : hr ? `the last human base is one of ${hr}, and the first ${ty} base one of ${vr}` : `the first ${ty} base is one of ${vr}`;
       return `<div class="meta">${nm(h, "base")} at the join match both ${ty} and ${other}: <code>${esc(r.shared_bases)}</code> (orange band) · the break can sit anywhere across them: ${where}. The positions above give them to ${ty}.</div>`;
     })() : "") +
-    (r.unmatched_bases ? `<div class="meta">${nm(r.unmatched_bases.length, "base")} between ${esc(r.type)} base ${fmt(r.viral_wall)} and ${r.partner_viral ? `the other side's match to ${esc(r.partner_viral.type)}` : "the first k-mer found in the human genome"}: <code>${esc(r.unmatched_bases)}</code> (grey dashed band)${placed ? ` · the human span starts after ${r.unmatched_bases.length === 1 ? "it" : "them"}` : ""}</div>` : "") +
+    (r.unmatched_bases ? `<div class="meta">${nm(r.unmatched_bases.length, "base")} between ${esc(r.type)} base ${fmt(r.viral_wall)} and ${r.partner_viral ? `the other side's match to ${esc(r.partner_viral.type)}` : "the first k-mer found in the human genome"}: <code>${esc(r.unmatched_bases)}</code> (grey dashed band)${wallViralTxt(r)}${placed ? ` · the human span starts after ${r.unmatched_bases.length === 1 ? "it" : "them"}` : ""}</div>` : "") +
     bar + pileSVG(r, PILES.push(r) - 1) + pileLegend(r) +
     `<div class="fragdetail"><span class="muted">Click a read pair in the pileup to pin its reads here (selectable, with copy).</span></div>` +
     `<div class="legend">${shown}Each row is a fragment (read pair); hover a row for its read name. The contig is built from the junction reads and the mates placed on it, so it reaches past one read length. Reads are placed without gaps: an insertion or deletion shows as a run of mismatches after it.</div></div>`;
@@ -753,6 +753,9 @@ const varTxt = x => { const v = x.partner_viral, near = x.partner_side === "-" ?
   return `the other side matches ${esc(v.type)} ${vspan(v.type, v.start, v.end, false)} (${nm(v.bases, "base")}, ${fmt(v.mismatches)} mismatch${v.mismatches === 1 ? "" : "es"}), ` +
     `picking up at base ${fmt(near)}, next to the break: the sequence there differs from the ${esc(v.type)} reference`; };
 const UNPL_SHORT = {human_unplaced: "human repeat", not_human: "not human", too_short: "too short to tell", unplaced: "not placed", viral: "viral"};
+// viral sequence between the wall and the other DNA (a piece of a viral genome joined in between)
+const wallViralTxt = r => { const w = r.wall_viral; if (!w) return "";
+  return ` · ${nm(w.bases, "base")} next to the wall match ${pvTxt(w)} (${fmt(w.mismatches)} mismatch${w.mismatches === 1 ? "" : "es"}, ${w.same_strand ? "on the same strand as the join's viral side" : "on the opposite strand"})`; };
 // a join whose other side is viral sequence: where on which genome
 const pvTxt = v => `${esc(v.type)} ${vspan(v.type, v.start, v.end, !v.same_strand)}`;
 const otherShort = r => r.partner_viral ? pvTxt(r.partner_viral) : (UNPL_SHORT[r.partner_class] || esc(r.partner_class));
