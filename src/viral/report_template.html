@@ -748,6 +748,10 @@ const UNPL_WHY = {
   too_short: "too little sequence past the wall to tell what it is",
   unplaced: "DNA that was not placed (no --reference-positions)",
 };
+// a break where the reads carry on along the same genome next to the wall: what the other side matches
+const varTxt = x => { const v = x.partner_viral, near = x.partner_side === "-" ? v.end : v.start;
+  return `the other side matches ${esc(v.type)} ${vspan(v.type, v.start, v.end, false)} (${nm(v.bases, "base")}, ${fmt(v.mismatches)} mismatch${v.mismatches === 1 ? "" : "es"}), ` +
+    `picking up at base ${fmt(near)}, next to the break: the sequence there differs from the ${esc(v.type)} reference`; };
 const UNPL_SHORT = {human_unplaced: "human repeat", not_human: "not human", too_short: "too short to tell", unplaced: "not placed", viral: "viral"};
 // a join whose other side is viral sequence: where on which genome
 const pvTxt = v => `${esc(v.type)} ${vspan(v.type, v.start, v.end, !v.same_strand)}`;
@@ -949,6 +953,8 @@ function typeCards(){
         Object.entries(by).map(([c, n]) => `${fmt(n)} ${UNPL_SHORT[c] || esc(c)}`).join(", ") +
         `; largest ${fmt(big[0].molecules)} molecules at ${esc(r.type)} base ${fmt(big[0].viral_wall)} (${jump("join", big[1], "open")}).`);
     }
+    for (const x of (R.variants || []).filter(x => x.type === r.type && x.molecules >= MIN))
+      also.push(`Not a join: at ${esc(r.type)} base ${fmt(x.viral_wall)}, ${nm(x.molecules, "molecule")} read ${esc(r.type)} on both sides of a break in the k-mer match; ${varTxt(x)}.`);
     const none = !sites.length ? `<p>No human site with ${MIN} or more molecules.</p>` : "";
     return `<div class="tcard"><h3>${esc(r.type)}</h3><div class="sub">${sub}</div>${siteHtml}${none}` +
       (also.length ? `<div class="also"><b>Also measured</b><ul>${also.map(a => `<li>${a}</li>`).join("")}</ul></div>` : "") + typeReads(r) + `</div>`;
@@ -989,6 +995,7 @@ function events(){
   el("evintro").innerHTML = `An event is a placed site (joins of one HPV type on one chromosome, each human end within ${fmt(R.site_window)} bases of the next, so a site can be wider), a join within the viral genome (both of its sides found), or a join whose other DNA has no single human position. ` +
     `<b>Rule:</b> an event with ${MIN} or more molecules is listed; ${filt ? `${nm(filt, "event")} with ${LIST}–${MIN - 1} molecules ${filt === 1 ? "is" : "are"} filtered (shown with the switch below)` : `no event with ${LIST}–${MIN - 1} molecules`}` +
     (notListed ? `; ${nm(notListed, "placed site")} with fewer than ${LIST} molecules ${notListed === 1 ? "is" : "are"} not listed (sites TSV)` : "") +
+    ((R.variants || []).length ? `; ${nm(R.variants.length, "break")} where the reads carry on along the same viral genome within 20 bases of the break ${R.variants.length === 1 ? "is" : "are"} a difference from the reference, not a join, and ${R.variants.length === 1 ? "is" : "are"} not events (those with ${MIN} or more molecules are named on their type's card; all are in the junctions TSV as viral_variant)` : "") +
     (R.unplaced_unlisted ? `; ${nm(R.unplaced_unlisted, "join")} with no human position and fewer than ${LIST} molecules ${R.unplaced_unlisted === 1 ? "is" : "are"} not listed (junctions TSV)` : "") +
     `. Click an event to open it; click a column heading to sort by it (first order: placed human sites, then joins within the viral genome, then joins with no single human position, each by molecules; a join within the viral genome counts the larger of its two sides).`;
   const COLS = [["type", "62px"], ["where", "20%"], ["genes", "22%"], ["HPV base(s)", "12%"], ["molecules", "9%"], [`ends with ${MIN}+ molecules`, "10%"], ["distinct fragment spans", "11%"], ["rule", ""]];

@@ -57,6 +57,9 @@ pub(crate) struct Joins<'a> {
     pub type_reads: &'a BTreeMap<String, Vec<TypeFragment>>,
     /// Joins with no human position and fewer molecules than the listing floor (counted only).
     pub unplaced_unlisted: usize,
+    /// Breaks where the reads carry on along the same viral genome past a variant next to the
+    /// wall (class `viral_variant`): not joins, listed apart, strongest first.
+    pub variants: &'a [JunctionRow],
     /// How many of the unplaced joins, strongest first, carry their contig.
     pub contig_views: usize,
     /// A gene annotation was given (--gene-annotation): without one, sites have no genes to name.
@@ -399,6 +402,7 @@ struct Report<'a> {
     type_reads: &'a BTreeMap<String, Vec<TypeFragment>>,
     type_sample: usize,
     unplaced_unlisted: usize,
+    variants: &'a [JunctionRow],
     contig_views: usize,
     gene_annotation: bool,
 }
@@ -481,6 +485,7 @@ pub(crate) fn write_report(
         type_reads: joins.type_reads,
         type_sample: TYPE_SAMPLE,
         unplaced_unlisted: joins.unplaced_unlisted,
+        variants: joins.variants,
         contig_views: joins.contig_views,
         gene_annotation: joins.gene_annotation,
     };
@@ -585,6 +590,7 @@ mod tests {
                 listing_min_molecules: 2,
                 type_reads: &Default::default(),
                 unplaced_unlisted: 0,
+                variants: &[],
                 contig_views: 50,
                 gene_annotation: true,
             },
@@ -614,7 +620,9 @@ mod tests {
         let mut x: u64 = 7;
         let v: Vec<u8> = (0..200)
             .map(|_| {
-                x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                x = x
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
                 b"ACGT"[(x >> 33) as usize % 4]
             })
             .collect();
@@ -643,14 +651,20 @@ mod tests {
         let got = s.for_types(&["V1".into()], &["V1".into()]);
         let f = &got["V1"];
         assert_eq!(f.len(), 3);
-        assert_eq!(f[2].mates[0].span, Some((181, 30)), "first > last: crosses the end");
+        assert_eq!(
+            f[2].mates[0].span,
+            Some((181, 30)),
+            "first > last: crosses the end"
+        );
         assert_eq!((f[0].name.as_str(), f[0].mates.len()), ("a", 2));
         assert_eq!((f[0].mates[0].span, f[0].mates[0].kmers), (None, 0));
         assert_eq!(f[0].mates[1].span, Some((11, 60)));
         assert_eq!(f[1].mates[0].span, Some((101, 150)));
         assert_eq!(f[1].mates[1].span, Some((151, 190)));
         // a type not asked for is left out
-        assert!(TypeSampler::new(1, 5, 2).for_types(&["V1".into()], &[]).is_empty());
+        assert!(TypeSampler::new(1, 5, 2)
+            .for_types(&["V1".into()], &[])
+            .is_empty());
     }
 
     #[test]
@@ -677,7 +691,10 @@ mod tests {
         };
         let a = run();
         assert_eq!(a.len(), 5);
-        assert!(a.iter().all(|(_, m)| *m == 2), "each kept fragment has both reads");
+        assert!(
+            a.iter().all(|(_, m)| *m == 2),
+            "each kept fragment has both reads"
+        );
         assert_ne!(
             a.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
             ["r0", "r1", "r2", "r3", "r4"],
@@ -698,7 +715,10 @@ mod tests {
 
     #[test]
     fn the_page_names_input_files_without_their_paths() {
-        assert_eq!(file_name(Path::new("/home/u/ref/hpv.viral_index.tsv")), "hpv.viral_index.tsv");
+        assert_eq!(
+            file_name(Path::new("/home/u/ref/hpv.viral_index.tsv")),
+            "hpv.viral_index.tsv"
+        );
         assert_eq!(file_name(Path::new("a/../b/hpv.fa")), "hpv.fa");
         assert_eq!(file_name(Path::new("hpv.fa")), "hpv.fa");
     }

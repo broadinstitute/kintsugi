@@ -421,7 +421,10 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
         // without one
         let unplaced: Vec<junctions::JunctionRow> = jrows
             .iter()
-            .filter(|r| r.partner_class != "placed" && r.molecules >= args.site_view_min_molecules)
+            .filter(|r| {
+                !matches!(r.partner_class, "placed" | "viral_variant")
+                    && r.molecules >= args.site_view_min_molecules
+            })
             .enumerate()
             .map(|(i, r)| {
                 if i < args.site_views {
@@ -446,8 +449,20 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
         // joins with no human position under the listing floor: counted, not listed
         let unplaced_unlisted = jrows
             .iter()
-            .filter(|r| r.partner_class != "placed" && r.molecules < args.site_view_min_molecules)
+            .filter(|r| {
+                !matches!(r.partner_class, "placed" | "viral_variant")
+                    && r.molecules < args.site_view_min_molecules
+            })
             .count();
+        // the viral genome read through a variant next to the wall: not joins, listed apart
+        let variants: Vec<junctions::JunctionRow> = jrows
+            .iter()
+            .filter(|r| r.partner_class == "viral_variant")
+            .map(|r| junctions::JunctionRow {
+                contig: None,
+                ..r.clone()
+            })
+            .collect();
         // each type's position record, length and genes, for drawing the viral genome
         let genomes: std::collections::BTreeMap<String, report::Genome> = records
             .iter()
@@ -484,6 +499,7 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
                 listing_min_molecules: args.site_view_min_molecules,
                 type_reads: &type_reads,
                 unplaced_unlisted,
+                variants: &variants,
                 contig_views: args.site_views,
                 gene_annotation: args.gene_annotation.is_some(),
             },
