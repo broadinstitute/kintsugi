@@ -174,6 +174,45 @@ impl ViralSeeds {
     }
 }
 
+/// How many of a join's reads (the longest distinct ones) are tried for its viral match.
+pub(crate) const VIRAL_MATCH_READS: usize = 8;
+
+/// The best viral match among a join's reads: the longest read, then the next longest distinct
+/// ones (up to [`VIRAL_MATCH_READS`] in all), each matched as [`viral_match`] does and kept only
+/// when it starts within [`VIRAL_NEAR_WALL_MAX`] bases of the wall. Best: most bases matched, then
+/// fewest mismatches, then nearest the wall. Returns the match and the read it came from.
+pub(crate) fn best_viral_match<'a>(
+    longest: &'a [u8],
+    all: &'a [(Vec<u8>, bool)],
+    after: bool,
+    seeds: &ViralSeeds,
+    pos: &Positions,
+    types: &[String],
+) -> Option<(PartnerViral, &'a [u8])> {
+    let mut reads: Vec<&[u8]> = vec![longest];
+    let mut rest: Vec<&[u8]> = all.iter().map(|(p, _)| p.as_slice()).collect();
+    rest.sort_by(|a, b| b.len().cmp(&a.len()).then(a.cmp(b)));
+    rest.dedup();
+    reads.extend(
+        rest.into_iter()
+            .filter(|r| *r != longest)
+            .take(VIRAL_MATCH_READS - 1),
+    );
+    reads
+        .into_iter()
+        .filter_map(|r| {
+            viral_match(r, seeds, pos, types)
+                .filter(|m| m.bases_to_wall(after) <= VIRAL_NEAR_WALL_MAX)
+                .map(|m| (m, r))
+        })
+        .max_by(|(a, _), (b, _)| {
+            a.bases
+                .cmp(&b.bases)
+                .then(b.mismatches.cmp(&a.mismatches))
+                .then(b.bases_to_wall(after).cmp(&a.bases_to_wall(after)))
+        })
+}
+
 /// The best ungapped match of `other` (on the join's viral forward strand) to any viral genome,
 /// either strand, of at least [`VIRAL_MATCH_MIN`] bases with at most one mismatch per ten.
 pub(crate) fn viral_match(
@@ -1684,12 +1723,16 @@ pub(crate) fn junction_rows(
         let class = classify(pl.is_some(), human_share, rp.is_some());
         // a partner that is viral sequence after all: its k-mers broke on an N, a variant or a
         // read end, so no read showed a whole viral k-mer there (a join within the viral genome)
+        let mut pv_seq: &[u8] = &c.longest;
         let partner_viral = jump.or_else(|| {
-            (class != "placed")
-                .then(|| viral_match(&c.longest, &seeds, pos, &idx.types))
-                .flatten()
-                // the viral stretch must be what the wall joins: near it, not after other DNA
-                .filter(|m| m.bases_to_wall(*after) <= VIRAL_NEAR_WALL_MAX)
+            if class == "placed" {
+                return None;
+            }
+            // several of the join's reads, not only the longest: a long read whose tail is
+            // poor (errors, a run of one base) can fail the match its neighbours make
+            let (m, s) = best_viral_match(&c.longest, &c.all, *after, &seeds, pos, &idx.types)?;
+            pv_seq = s;
+            Some(m)
         });
         let class = match &partner_viral {
             Some(pv)
@@ -1743,7 +1786,9 @@ pub(crate) fn junction_rows(
         } else {
             None
         };
-        let unmatched_bases = (unmatched > 0).then(|| wall_bases(&c.longest, *after, unmatched));
+        // the bases between the wall and the viral match come from the read that gave the match
+        let unmatched_src: &[u8] = if class == "viral" { pv_seq } else { &c.longest };
+        let unmatched_bases = (unmatched > 0).then(|| wall_bases(unmatched_src, *after, unmatched));
         // bases at the wall both sides spell (none when unmatched bases sit between them)
         let rec = &pos.seqs[*t as usize];
         let shared = if unmatched > 0 {
@@ -2743,6 +2788,36 @@ mod tests {
                              // reported joint: left last base at offset 3 (G), right first at offset 5 (C): slide -1
         assert_eq!(splice_fit(at(l3, 3), at(r3, 5)), None);
         assert_eq!(splice_fit(at(l3, 2), at(r3, 4)), Some(0));
+    }
+
+    #[test]
+    fn the_viral_match_is_tried_on_several_reads_not_only_the_longest() {
+        let v = seq(300, 41);
+        let pos = Positions {
+            seqs: vec![v.clone()],
+            records: vec!["V1_Ref".into()],
+            lengths: vec![300],
+            ..Default::default()
+        };
+        let seeds = ViralSeeds::new(&pos);
+        let types = vec!["V1".to_string()];
+        // the longest read: viral for 20 bases (too few), then a poor tail of one base
+        let mut longest = v[100..120].to_vec();
+        longest.extend(std::iter::repeat_n(b'A', 60));
+        // a shorter read of the same join: 40 clean viral bases
+        let short = v[100..140].to_vec();
+        assert!(viral_match(&longest, &seeds, &pos, &types).is_none());
+        let all = vec![(longest.clone(), true), (short.clone(), true)];
+        let (m, from) =
+            best_viral_match(&longest, &all, true, &seeds, &pos, &types).expect("match");
+        assert_eq!((m.start, m.bases), (101, 40));
+        assert_eq!(from, short.as_slice());
+        // nothing viral in any read: none
+        let other = seq(60, 9);
+        assert!(
+            best_viral_match(&other, &[(other.clone(), true)], true, &seeds, &pos, &types)
+                .is_none()
+        );
     }
 
     #[test]
