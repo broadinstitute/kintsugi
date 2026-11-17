@@ -253,8 +253,11 @@ pub(crate) struct ReadTotals {
     pub skipped: u64,
 }
 
+/// Seconds between scan progress lines.
+const PROGRESS_SECS: f64 = 30.0;
+
 /// One pass over a BAM/CRAM: every calling record's name, sequence and whether it is paired go
-/// to `f`. Secondary and
+/// to `f`, with a progress line every [`PROGRESS_SECS`]. Secondary and
 /// supplementary records are the aligner's copies and are skipped silently; duplicate-flagged
 /// and QC-fail records are skipped and counted. Shared by every viral command, so a combined run
 /// sees exactly the reads each separate command sees.
@@ -269,8 +272,43 @@ pub(crate) fn scan_bam(
     let mut reader = crate::reads_input::open(bam, reference)?;
     let mut rec = rust_htslib::bam::Record::new();
     let mut t = ReadTotals::default();
+    // Progress every PROGRESS_SECS: records read, and for a BAM the share of the file read (the
+    // high 48 bits of the BGZF virtual offset are the compressed byte position; a CRAM's are
+    // not, so a CRAM reports throughput only).
+    let is_bam = bam
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("bam"));
+    let bytes_total = std::fs::metadata(bam).map(|m| m.len()).unwrap_or(0);
+    let start = std::time::Instant::now();
+    let mut next_log = PROGRESS_SECS;
+    let mut seen: u64 = 0;
     while let Some(r) = reader.read(&mut rec) {
         r.context("BAM read failed")?;
+        seen += 1;
+        if seen.is_multiple_of(100_000) {
+            let secs = start.elapsed().as_secs_f64();
+            if secs >= next_log {
+                next_log = secs + PROGRESS_SECS;
+                let per_sec = (seen as f64 / secs) as u64;
+                let frac = (is_bam && bytes_total > 0)
+                    .then(|| ((reader.tell() >> 16) as f64 / bytes_total as f64).clamp(0.0, 1.0));
+                match frac {
+                    Some(f) if f > 0.0 => tracing::info!(
+                        records = seen,
+                        percent = format!("{:.1}", 100.0 * f),
+                        eta_min = format!("{:.1}", secs * (1.0 - f) / f / 60.0),
+                        records_per_sec = per_sec,
+                        "viral scan progress"
+                    ),
+                    _ => tracing::info!(
+                        records = seen,
+                        records_per_sec = per_sec,
+                        "viral scan progress"
+                    ),
+                }
+            }
+        }
         let flags = rec.flags();
         if flags & crate::read_policy::ALIGNER_COPY != 0 {
             continue;
