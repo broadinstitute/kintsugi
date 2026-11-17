@@ -724,7 +724,7 @@ function pathCard(v, vi){
   };
   // which way the human DNA runs away from the HPV piece at each end (measured, per join)
   const dirW = e => e.human_direction === "+" ? "higher" : "lower";
-  const flankLine = Lf && Rt ? `Human DNA past each end, running away from the ${esc(v.type)} piece: at the start, toward ${dirW(Lf)} coordinates from ${esc(v.chrom)}:${fmt(Lf.human_pos)}; at the end, toward ${dirW(Rt)} coordinates from ${esc(v.chrom)}:${fmt(Rt.human_pos)}. The two run in ${Lf.human_direction === Rt.human_direction ? "the same direction" : "opposite directions"}.` : "";
+  const flankLine = Lf && Rt ? `Human DNA past each end, running away from the ${esc(v.type)} piece: at the start, toward ${dirW(Lf)} coordinates from ${esc(v.chrom)}:${fmt(Lf.human_pos)}; at the end, toward ${dirW(Rt)} coordinates from ${esc(v.chrom)}:${fmt(Rt.human_pos)}. The two run in ${runTxt(Lf, Rt)}.` : "";
   const F = hoodFacts(v);
   // the genes at the strongest end's position (the one the page names); the site's whole span is
   // drawn under "Genes around the site"
@@ -909,6 +909,16 @@ function pointContext(v, p){
   if (l && r) return `between ${esc(l.name)} (${kb(p - l.end)} away) and ${esc(r.name)} (${kb(r.start - p)} away)`;
   return near ? `${kb(near[1])} from ${esc(near[0].name)}` : "no protein-coding gene within 1 Mb";
 }
+/* How the human DNA past two ends of one site runs (each end's human_direction: + toward higher
+   coordinates): the same direction, or opposite directions, either each toward the other end
+   (over the human DNA between them) or each away from it. */
+function runTxt(a, b){
+  if (a.human_direction === b.human_direction) return "the same direction";
+  if (a.human_pos === b.human_pos) return "opposite directions";
+  const lo = a.human_pos < b.human_pos ? a : b;
+  return lo.human_direction === "+" ? "opposite directions, each toward the other end (over the human DNA between them)"
+    : "opposite directions, each away from the other end (not over the human DNA between them)";
+}
 /* One card per detected HPV type: what was found, then each of its events with 10 or more molecules,
    stated as measurements (where, which ends are seen, how the ends lie), then what else was
    measured for the type. No call is made. */
@@ -939,7 +949,7 @@ function typeCards(){
       } else lines.push(`<b>No end with ${MIN} or more molecules</b>; ${nm(v.molecules, "molecule")} over the site's joins.`);
       if (seen.length === 2){
         const same = v.left.human_direction === v.right.human_direction, d = Math.abs(v.left.human_pos - v.right.human_pos);
-        lines.push(`Ends ${kb(d)} apart on ${esc(v.chrom)}; the human DNA past them runs in ${same ? "the same direction" : "opposite directions"}.`);
+        lines.push(`Ends ${kb(d)} apart on ${esc(v.chrom)}; the human DNA past them runs in ${runTxt(v.left, v.right)}.`);
         if (same) also.push(`At ${esc(v.chrom)}:${fmt(F.p)} the human DNA past both ends runs in the same direction.`);
         if (d > FAR) also.push(`At ${esc(v.chrom)}:${fmt(F.p)} the two ends are ${kb(d)} apart (more than ${kb(FAR)}).`);
       }
