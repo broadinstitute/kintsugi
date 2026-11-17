@@ -453,6 +453,9 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
                 .chain(views.iter_mut().flat_map(|v| v.drawn.iter_mut())),
             args.reference_positions.as_deref(),
             idx.k,
+            &seeds,
+            &pos,
+            &idx.types,
         )?;
         // joins with no human position under the listing floor: counted, not listed
         let unplaced_unlisted = jrows

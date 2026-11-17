@@ -1007,6 +1007,13 @@ pub(crate) struct Contig {
     /// Human coordinates of the other part's first and last base as drawn, left to right, when
     /// the join is placed.
     pub human_span: Option<(String, u32, u32)>,
+    /// A join within the viral genome: the other part's bases past its viral match (away from
+    /// the junction), when a k-mer's worth or more ([`place_rests`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub other_rest: Option<ContigRest>,
+    /// That other part's viral match over the whole contig (the row's is from one read).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub other_match: Option<PartnerViral>,
     pub frags: Vec<PileFrag>,
     pub reads_kept: usize,
     /// Molecules among the kept reads (one per read name), and how many distinct contig spans
@@ -1266,23 +1273,69 @@ pub(crate) struct ContigRest {
     pub seq: Vec<u8>,
 }
 
-/// Place each contig's rest ([`ContigRest`]) that matches no viral genome in the human genome,
+/// Place each contig's rest ([`ContigRest`]) that matches no viral genome in the human genome
+/// (the viral side's past its record, and for a join within the viral genome the other side's
+/// past its viral match, filled here),
 /// with the reference positions: a placement most of whose placed k-mers agree (and at least
 /// two) gives its human span.
 pub(crate) fn place_rests<'a>(
     rows: impl IntoIterator<Item = &'a mut JunctionRow>,
     reference_positions: Option<&std::path::Path>,
     k: usize,
+    seeds: &ViralSeeds,
+    pos: &Positions,
+    types: &[String],
 ) -> Result<()> {
     let Some(path) = reference_positions else {
         return Ok(());
     };
-    let mut rests: Vec<&mut ContigRest> = rows
-        .into_iter()
-        .filter_map(|r| r.contig.as_mut())
-        .filter_map(|c| c.viral_rest.as_mut())
-        .filter(|r| r.matches.is_none() && r.human.is_none() && r.seq.len() >= k)
-        .collect();
+    let mut rests: Vec<&mut ContigRest> = Vec::new();
+    for r in rows {
+        let Some(c) = r.contig.as_mut() else { continue };
+        // a join within the viral genome: the other part past its viral match
+        if let (Some(pv), "viral", None) = (&r.partner_viral, r.partner_class, &c.other_rest) {
+            let after = r.partner_side == "+";
+            let n = c.seq.len();
+            // the other part, from the contig, matched again: it can run past one read's match
+            let oseq = if c.viral_left {
+                &c.seq.as_bytes()[c.junction..]
+            } else {
+                &c.seq.as_bytes()[..c.junction]
+            };
+            let m = viral_match(oseq, seeds, pos, types)
+                .filter(|m| m.ty == pv.ty && m.bases_to_wall(after) <= VIRAL_NEAR_WALL_MAX);
+            let piece = m.as_ref().map_or(pv.bases_to_wall(after) + pv.bases, |m| {
+                m.bases_to_wall(after) + m.bases
+            });
+            c.other_match = m;
+            let other = if c.viral_left {
+                n - c.junction
+            } else {
+                c.junction
+            };
+            if other >= piece + k {
+                let seq = if c.viral_left {
+                    c.seq.as_bytes()[c.junction + piece..].to_vec()
+                } else {
+                    c.seq.as_bytes()[..c.junction - piece].to_vec()
+                };
+                c.other_rest = Some(ContigRest {
+                    bases: seq.len(),
+                    matches: None,
+                    human: None,
+                    seq,
+                });
+            }
+        }
+        for rest in [c.viral_rest.as_mut(), c.other_rest.as_mut()]
+            .into_iter()
+            .flatten()
+        {
+            if rest.matches.is_none() && rest.human.is_none() && rest.seq.len() >= k {
+                rests.push(rest);
+            }
+        }
+    }
     if rests.is_empty() {
         return Ok(());
     }
@@ -1395,6 +1448,8 @@ fn make_contig(
                 viral_span,
                 viral_rest,
                 human_span,
+                other_rest: None,
+                other_match: None,
                 frags,
                 reads_kept: c.pile.len(),
                 molecules_kept,
