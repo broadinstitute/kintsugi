@@ -853,26 +853,53 @@ pub(crate) struct JunctionAcc {
     pending_q: Vec<u8>,
 }
 
-/// The start of the Illumina adapter (TruSeq and Nextera share `AGATCGGAAGAG`): a read whose
-/// fragment is shorter than the read runs into it. Adapter is neither viral nor human, so a viral
-/// read running into it looks like a join to non-human DNA.
-/// The reverse complement catches a read stored
-/// reverse-complemented in an aligned BAM, where the adapter sits at the start.
-const ADAPTER: &[u8] = b"AGATCGGAAGAG";
-const ADAPTER_RC: &[u8] = b"CTCTTCCGATCT";
+/// The Illumina TruSeq adapters as read after the insert (read 1, read 2): a read whose fragment is
+/// shorter than the read runs into one. Adapter is neither viral nor human, so a viral read running
+/// into it looks like a join to non-human DNA.
+/// Both start `AGATCGGAAGAG`.
+const ADAPTERS: [&[u8]; 2] = [
+    b"AGATCGGAAGAGCACACGTCTGAACTCCAGTCAC",
+    b"AGATCGGAAGAGCGTCGTGTAGGGAAAGAGTGT",
+];
+/// Fewest adapter bases matched for a cut (at a read's end, fewer are left uncut).
+const ADAPTER_MIN: usize = 12;
+/// Adapter bases compared at most: an insertion or deletion further into the adapter (common in
+/// read-through tails) must not hide it.
+const ADAPTER_CMP: usize = 20;
 
-/// The read without adapter read-through: cut at the adapter's start (forward, keep what is
-/// before it) or after its reverse complement's end (keep what is after it). `None` when the read
+/// Where an adapter starts in `seq`, leftmost: its first [`ADAPTER_CMP`] bases (or all that
+/// remain at the read's end, at least [`ADAPTER_MIN`]) matching one of [`ADAPTERS`] with at most
+/// one mismatch per ten bases (at least one): a sequencing error in the adapter must not hide it.
+fn adapter_start(seq: &[u8]) -> Option<usize> {
+    let up = |b: u8| b.to_ascii_uppercase();
+    (0..=seq.len().saturating_sub(ADAPTER_MIN)).find(|&i| {
+        ADAPTERS.iter().any(|a| {
+            let l = a.len().min(seq.len() - i).min(ADAPTER_CMP);
+            let allowed = (l / 10).max(1);
+            let mut mm = 0;
+            for (x, y) in seq[i..i + l].iter().zip(a.iter()) {
+                if up(*x) != *y {
+                    mm += 1;
+                    if mm > allowed {
+                        return false;
+                    }
+                }
+            }
+            true
+        })
+    })
+}
+
+/// The read without adapter read-through: cut at the adapter's start (keep what is before it)
+/// or, for a read stored reverse-complemented in an aligned BAM where the adapter sits at the
+/// start, after its reverse complement's end (keep what is after it). `None` when the read
 /// carries neither.
 pub(crate) fn trim_adapter(seq: &[u8]) -> Option<&[u8]> {
-    let find = |pat: &[u8]| {
-        seq.windows(pat.len())
-            .position(|w| w.iter().zip(pat).all(|(a, b)| a.to_ascii_uppercase() == *b))
-    };
-    if let Some(i) = find(ADAPTER) {
+    if let Some(i) = adapter_start(seq) {
         return Some(&seq[..i]);
     }
-    find(ADAPTER_RC).map(|i| &seq[i + ADAPTER_RC.len()..])
+    let rc = revcomp(seq);
+    adapter_start(&rc).map(|i| &seq[seq.len() - i..])
 }
 
 impl JunctionAcc {
@@ -2257,6 +2284,22 @@ mod tests {
             "case-insensitive"
         );
         assert_eq!(trim_adapter(b"ACGTACGTACGT"), None);
+        // one mismatch in the adapter's first bases (a sequencing error) still cuts
+        assert_eq!(
+            trim_adapter(b"ACGTAGATAGGAAGAGCGTCGTGTAGGG"),
+            Some(&b"ACGT"[..])
+        );
+        assert_eq!(
+            trim_adapter(b"CCCTACACGACGCTCTTCCAATCTTTGCA"),
+            Some(&b"TTGCA"[..])
+        );
+        // a deletion past the adapter's first 20 bases still cuts
+        assert_eq!(
+            trim_adapter(b"TTGCAGATCGGAAGAGCACACGCTGAACTCCAGTCAC"),
+            Some(&b"TTGC"[..])
+        );
+        // two mismatches in 12 bases at the read's end are not adapter
+        assert_eq!(trim_adapter(b"ACGTACGTAGATAGGAAGTG"), None);
         let (idx, pos, v, h) = setup();
         let s = JunctionSettings {
             block: 5,
