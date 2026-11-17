@@ -471,7 +471,7 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
             .filter(|r| {
                 !matches!(
                     r.partner_class,
-                    "placed" | "viral_variant" | "viral_foldback"
+                    "placed" | "viral_variant" | "viral_foldback" | "viral_splice"
                 ) && r.molecules >= args.site_view_min_molecules
             })
             .enumerate()
@@ -512,7 +512,7 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
             .filter(|r| {
                 !matches!(
                     r.partner_class,
-                    "placed" | "viral_variant" | "viral_foldback"
+                    "placed" | "viral_variant" | "viral_foldback" | "viral_splice"
                 ) && r.molecules < args.site_view_min_molecules
             })
             .count();
@@ -565,6 +565,10 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
                 foldbacks: jrows
                     .iter()
                     .filter(|r| r.partner_class == "viral_foldback")
+                    .count(),
+                splices: jrows
+                    .iter()
+                    .filter(|r| r.partner_class == "viral_splice")
                     .count(),
                 contig_views: args.site_views,
                 gene_annotation: args.gene_annotation.is_some(),

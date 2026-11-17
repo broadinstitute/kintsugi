@@ -1585,6 +1585,11 @@ pub(crate) struct JunctionRow {
     /// wall ([`mark_foldbacks`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub foldback_share: Option<f64>,
+    /// Splice signals at the joint ([`splice_fit`]): the joint may sit this many bases over (within
+    /// bases both sides share) so that the left part is followed by GT in its own genome and the
+    /// right part preceded by AG: an intron removed from an RNA.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub splice_shift: Option<i64>,
     /// A piece of viral sequence between the wall and the other DNA ([`wall_viral`]), when the
     /// other side is not itself viral: the human measures start past it.
     pub wall_viral: Option<PartnerViral>,
@@ -1787,10 +1792,31 @@ pub(crate) fn junction_rows(
             shared_bases,
             gap_depth_ratio: None,
             foldback_share: None,
+            splice_shift: None,
             wall_viral: carry.filter(|_| partner_viral.is_none()),
             partner_viral,
             contig,
         });
+    }
+    // splice signals: a join within the virus with them is an intron spliced out of an RNA
+    // (viral_splice); a placed join keeps its class and carries the shift
+    let seq_of = |ty: &str| {
+        idx.types
+            .iter()
+            .position(|x| x == ty)
+            .map(|t| pos.seqs[t].clone())
+    };
+    for r in rows.iter_mut() {
+        let Some(t) = idx.types.iter().position(|x| *x == r.ty) else {
+            continue;
+        };
+        if !matches!(r.partner_class, "viral" | "placed") {
+            continue;
+        }
+        r.splice_shift = row_splice(r, &pos.seqs[t], seq_of, fasta.as_mut());
+        if r.splice_shift.is_some() && r.partner_class == "viral" {
+            r.partner_class = "viral_splice";
+        }
     }
     Ok(rows)
 }
@@ -1854,6 +1880,116 @@ pub(crate) fn mark_fixed_gaps(rows: &mut [JunctionRow], depth: impl Fn(&str) -> 
         if ratio < FIXED_GAP_RATIO {
             r.partner_class = "viral_variant";
         }
+    }
+}
+
+/// How far a joint may slide (within bases both sides share) to meet splice signals.
+pub(crate) const SPLICE_SLIDE: i64 = 3;
+
+/// Splice signals at a joint: the shift `s` (|s| <= [`SPLICE_SLIDE`], sliding only through bases
+/// both sides share, so the joined sequence is unchanged) at which the left part's own genome
+/// continues with GT and the right part's own genome has AG just before it: the ends of an intron
+/// spliced out of an RNA. `left(i)`: the left part's genome at offset i from its last base
+/// (i > 0 past it, in the molecule's reading direction); `right(i)`: the right part's genome at
+/// offset i from its first base (i < 0 before it).
+pub(crate) fn splice_fit(
+    left: impl Fn(i64) -> Option<u8>,
+    right: impl Fn(i64) -> Option<u8>,
+) -> Option<i64> {
+    (-SPLICE_SLIDE..=SPLICE_SLIDE).find(|&s| {
+        let slid = if s > 0 { 1..=s } else { s + 1..=0 }
+            .all(|i| left(i).is_some() && left(i) == right(i - 1));
+        slid && left(s + 1) == Some(b'G')
+            && left(s + 2) == Some(b'T')
+            && right(s - 2) == Some(b'A')
+            && right(s - 1) == Some(b'G')
+    })
+}
+
+fn comp_base(b: u8) -> u8 {
+    match b {
+        b'A' => b'T',
+        b'C' => b'G',
+        b'G' => b'C',
+        b'T' => b'A',
+        x => x,
+    }
+}
+
+/// [`splice_fit`] for one row: a join within the viral genome on the same strand of its own
+/// type, or a placed join (its human DNA read along the molecule from the reference), with no
+/// unmatched bases between the two sides.
+fn row_splice(
+    r: &JunctionRow,
+    rec: &[u8],
+    seq_of: impl Fn(&str) -> Option<Vec<u8>>,
+    fasta: Option<&mut crate::build_fusion_index::IndexedFasta>,
+) -> Option<i64> {
+    if r.unmatched_bases.is_some() || rec.is_empty() {
+        return None;
+    }
+    let w = r.viral_wall as i64;
+    let after = r.partner_side == "+";
+    let viral = |i: i64| Some(rec_base(rec, w + i));
+    if let Some(pv) = &r.partner_viral {
+        if pv.ty != r.ty || !pv.same_strand || pv.bases_to_wall(after) > 0 {
+            return None;
+        }
+        let prec = seq_of(&pv.ty)?;
+        if prec.is_empty() {
+            return None;
+        }
+        return if after {
+            let b = pv.start as i64;
+            splice_fit(viral, |i| Some(rec_base(&prec, b + i)))
+        } else {
+            let a = pv.end as i64;
+            splice_fit(|i| Some(rec_base(&prec, a + i)), viral)
+        };
+    }
+    let (Some(ch), Some(hp), Some(dir), Some(f)) = (
+        r.human_chrom.as_deref(),
+        r.human_pos,
+        r.human_direction,
+        fasta,
+    ) else {
+        return None;
+    };
+    let span = (SPLICE_SLIDE + 3) as usize;
+    let hp = hp as usize;
+    if hp <= span {
+        return None;
+    }
+    // 1-based hp-span ..= hp+span
+    let win = f.fetch(ch, hp - 1 - span, hp - 1 + span).ok()?;
+    let h = |p: i64| -> Option<u8> {
+        let o = p - (hp - span) as i64;
+        win.get(usize::try_from(o).ok()?)
+            .map(|b| b.to_ascii_uppercase())
+    };
+    let hp = hp as i64;
+    let up = dir == "+";
+    // the human part along the molecule: after the wall it runs away from it in `dir`; before the
+    // wall the molecule reaches it moving against `dir`
+    if after {
+        splice_fit(viral, |i| {
+            if up {
+                h(hp + i)
+            } else {
+                h(hp - i).map(comp_base)
+            }
+        })
+    } else {
+        splice_fit(
+            |i| {
+                if up {
+                    h(hp - i).map(comp_base)
+                } else {
+                    h(hp + i)
+                }
+            },
+            viral,
+        )
     }
 }
 
@@ -1932,13 +2068,13 @@ pub(crate) fn write_junctions_table(
         "sample_id\ttype\tposition_record\tviral_wall\tpartner_side\tmolecules\treads\t\
          distinct_partners\ttop_partner_molecules\tpartner_class\thuman_chrom\thuman_pos\t\
          human_direction\tplaced_kmers_agree\tplaced_kmers\tpartner_human_kmer_share\tpartner_seq\t\
-         unmatched_bases\tpartner_viral\tshared_bases\twall_viral"
+         unmatched_bases\tpartner_viral\tshared_bases\twall_viral\tsplice_motif"
     )?;
     let na = |o: Option<String>| o.unwrap_or_else(|| "NA".into());
     for r in rows {
         writeln!(
             w,
-            "{sample_id}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            "{sample_id}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
             r.ty,
             r.position_record,
             r.viral_wall,
@@ -1959,6 +2095,8 @@ pub(crate) fn write_junctions_table(
             pv_txt(&r.partner_viral),
             r.shared_bases.as_deref().unwrap_or("-"),
             pv_txt(&r.wall_viral),
+            r.splice_shift
+                .map_or("-".to_string(), |sh| format!("GT-AG:{sh:+}")),
         )?;
     }
     w.commit()?;
@@ -2490,6 +2628,7 @@ mod tests {
             shared_bases: None,
             gap_depth_ratio: None,
             foldback_share: None,
+            splice_shift: None,
             wall_viral: None,
             partner_viral: Some(PartnerViral {
                 ty: "T".into(),
@@ -2548,6 +2687,7 @@ mod tests {
                 shared_bases: None,
                 gap_depth_ratio: None,
                 foldback_share: None,
+                splice_shift: None,
                 wall_viral: None,
                 partner_viral: Some(PartnerViral {
                     ty: "T".into(),
@@ -2578,6 +2718,31 @@ mod tests {
         assert_eq!(got[1], ("viral", Some(0.3)));
         assert_eq!(got[2], ("viral", None));
         assert_eq!(got[3], ("viral", None));
+    }
+
+    #[test]
+    fn splice_signals_are_found_through_shared_bases_only() {
+        let at = |s: &'static [u8], first: i64| move |i: i64| s.get((first + i) as usize).copied();
+        // left ...ACC|GTAAG..., right ...TTTAG|CCA...: GT after the left, AG before the right
+        let left = b"AAACCGTAAG";
+        let right = b"TTTAGCCA";
+        assert_eq!(splice_fit(at(left, 4), at(right, 5)), Some(0));
+        // the joint reported one base late (the shared C): found by sliding back one
+        let left2 = b"AAACCGTAAG"; // last kept base reported at the second C (offset 4) ...
+        let right2 = b"TTTAGCCA"; // ... and the right part's first base at offset 5
+        assert_eq!(
+            splice_fit(at(left2, 3), at(right2, 4)),
+            None,
+            "no shared base to slide over"
+        );
+        // no AG before the right part: no splice
+        assert_eq!(splice_fit(at(left, 4), at(b"TTTCCCCA", 5)), None);
+        // sliding needs the shared bases: left continues C, right starts C, so the joint can move
+        let l3 = b"AAAGTCC"; // GT after base 2 (A)
+        let r3 = b"TTAGCCA"; // AG before base 4 (C)
+                             // reported joint: left last base at offset 3 (G), right first at offset 5 (C): slide -1
+        assert_eq!(splice_fit(at(l3, 3), at(r3, 5)), None);
+        assert_eq!(splice_fit(at(l3, 2), at(r3, 4)), Some(0));
     }
 
     #[test]

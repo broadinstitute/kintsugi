@@ -442,6 +442,7 @@ mod tests {
             partner_viral: None,
             gap_depth_ratio: None,
             foldback_share: None,
+            splice_shift: None,
             wall_viral: None,
             contig: None,
         }

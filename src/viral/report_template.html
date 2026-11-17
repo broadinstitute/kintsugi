@@ -733,7 +733,8 @@ function pathCard(v, vi){
     const c = r && r.contig;
     return `${label} (${esc(v.type)} base ${fmt(e.viral_wall)}, human ${esc(v.chrom)}:${fmt(e.human_pos)}): ${nm(e.molecules, "molecule")}` +
       (c ? `, ${nm(c.distinct_spans, "distinct fragment span")} among ${nm(c.molecules_kept, "molecule")} examined` : "") +
-      (r && r.placed_kmers != null ? `, ${fmt(r.placed_kmers_agree)} of ${fmt(r.placed_kmers)} placed k-mers give this position` : "") + ".";
+      (r && r.placed_kmers != null ? `, ${fmt(r.placed_kmers_agree)} of ${fmt(r.placed_kmers)} placed k-mers give this position` : "") +
+      (r && r.splice_shift != null ? `; splice signals at the joint (GT after the ${r.partner_side === "+" ? esc(v.type) : "human"} part, AG before the ${r.partner_side === "+" ? "human" : esc(v.type)} part${r.splice_shift ? `, the joint placed ${Math.abs(r.splice_shift)} base${Math.abs(r.splice_shift) === 1 ? "" : "s"} over within shared bases` : ""}), as an intron spliced out of an RNA leaves` : "") + ".";
   };
   // which way the human DNA runs away from the HPV piece at each end (measured, per join)
   const dirW = e => e.human_direction === "+" ? "higher" : "lower";
@@ -1033,6 +1034,7 @@ function events(){
     `<b>Rule:</b> an event with ${MIN} or more molecules is listed; ${filt ? `${nm(filt, "event")} with ${LIST}–${MIN - 1} molecules ${filt === 1 ? "is" : "are"} filtered (shown with the switch below)` : `no event with ${LIST}–${MIN - 1} molecules`}` +
     (notListed ? `; ${nm(notListed, "placed site")} with fewer than ${LIST} molecules ${notListed === 1 ? "is" : "are"} not listed (sites TSV)` : "") +
     ((R.variants || []).length ? `; ${nm(R.variants.length, "break")} where the reads carry on along the same viral genome within 20 bases of the break ${R.variants.length === 1 ? "is" : "are"} a difference from the reference, not a join, and ${R.variants.length === 1 ? "is" : "are"} not events (those with ${MIN} or more molecules are named on their type's card; all are in the junctions TSV as viral_variant)` : "") +
+    (R.splices ? `; ${nm(R.splices, "join")} within the viral genome ha${R.splices === 1 ? "s" : "ve"} splice signals at the joint (GT after the first part, AG before the second, as an intron spliced out of an RNA leaves) and ${R.splices === 1 ? "is" : "are"} not events (junctions TSV, viral_splice)` : "") +
     (R.foldbacks ? `; ${nm(R.foldbacks, "join")} that turn${R.foldbacks === 1 ? "s" : ""} onto the other strand of the same genome within 500 bases, in under 5% of the reads there, ${R.foldbacks === 1 ? "is" : "are"} not events (such a turn is what a molecule folding back on itself in library preparation gives; junctions TSV, viral_foldback)` : "") +
     (R.unplaced_unlisted ? `; ${nm(R.unplaced_unlisted, "join")} with no human position and fewer than ${LIST} molecules ${R.unplaced_unlisted === 1 ? "is" : "are"} not listed (junctions TSV)` : "") +
     `. Click an event to open it; click a column heading to sort by it (first order: placed human sites, then joins within the viral genome, then joins with no single human position, each by molecules; a join within the viral genome counts the larger of its two sides).`;

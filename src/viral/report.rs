@@ -63,6 +63,8 @@ pub(crate) struct Joins<'a> {
     /// Turns onto the other strand nearby in a small share of the molecules (class
     /// `viral_foldback`): counted only.
     pub foldbacks: usize,
+    /// Joins within the virus with splice signals (class `viral_splice`): counted only.
+    pub splices: usize,
     /// How many of the unplaced joins, strongest first, carry their contig.
     pub contig_views: usize,
     /// A gene annotation was given (--gene-annotation): without one, sites have no genes to name.
@@ -407,6 +409,7 @@ struct Report<'a> {
     unplaced_unlisted: usize,
     variants: &'a [JunctionRow],
     foldbacks: usize,
+    splices: usize,
     contig_views: usize,
     gene_annotation: bool,
 }
@@ -491,6 +494,7 @@ pub(crate) fn write_report(
         unplaced_unlisted: joins.unplaced_unlisted,
         variants: joins.variants,
         foldbacks: joins.foldbacks,
+        splices: joins.splices,
         contig_views: joins.contig_views,
         gene_annotation: joins.gene_annotation,
     };
@@ -597,6 +601,7 @@ mod tests {
                 unplaced_unlisted: 0,
                 variants: &[],
                 foldbacks: 0,
+                splices: 0,
                 contig_views: 50,
                 gene_annotation: true,
             },
