@@ -763,8 +763,13 @@ const UNPL_WHY = {
 };
 // a break where the reads carry on along the same genome next to the wall: what the other side matches
 const varTxt = x => { const v = x.partner_viral, near = x.partner_side === "-" ? v.end : v.start;
-  return `the other side matches ${esc(v.type)} ${vspan(v.type, v.start, v.end, false)} (${nm(v.bases, "base")}, ${fmt(v.mismatches)} mismatch${v.mismatches === 1 ? "" : "es"}), ` +
-    `picking up at base ${fmt(near)}, next to the break: the sequence there differs from the ${esc(v.type)} reference`; };
+  const head = `the other side matches ${esc(v.type)} ${vspan(v.type, v.start, v.end, false)} (${nm(v.bases, "base")}, ${fmt(v.mismatches)} mismatch${v.mismatches === 1 ? "" : "es"}), `;
+  if (x.gap_depth_ratio != null){
+    // a skipped stretch nearly no read covers: this sample's genome lacks it
+    const a = x.partner_side === "+" ? x.viral_wall : v.end, b = x.partner_side === "+" ? v.start : x.viral_wall;
+    return head + `so the reads skip ${esc(v.type)} bases ${fmt(a + 1)}–${fmt(b - 1)} (${nm(b - a - 1, "base")}); those bases are covered by ${(100 * x.gap_depth_ratio).toFixed(1)}% of the depth at the joint: this sample's ${esc(v.type)} lacks them (a deletion from the reference in nearly every copy)`;
+  }
+  return head + `picking up at base ${fmt(near)}, next to the break: the sequence there differs from the ${esc(v.type)} reference`; };
 const UNPL_SHORT = {human_unplaced: "human repeat", not_human: "not human", too_short: "too short to tell", unplaced: "not placed", viral: "viral"};
 // viral sequence between the wall and the other DNA (a piece of a viral genome joined in between)
 const wallViralTxt = r => { const w = r.wall_viral; if (!w) return "";

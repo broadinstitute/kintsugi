@@ -432,11 +432,37 @@ pub(crate) fn read_joins(
             .all(|b| matches!(b | 0x20, b'a' | b'c' | b'g' | b't'))
     };
     let no_viral = |lo: usize, hi: usize| !hits.iter().any(|(p, _, _)| *p + k > lo && *p < hi);
-    let clean_left = a >= min_foreign && acgt(a - min_foreign..a) && no_viral(0, a);
-    let clean_right = n > b
-        && n - (b + 1) >= min_foreign
-        && acgt(b + 1..b + 1 + min_foreign)
-        && no_viral(b + 1, n);
+    // A side whose viral k-mers do not carry on the segment's genome: its nearest viral k-mer to
+    // the wall is another type, the other strand, or more than VARIANT_GAP_MAX bases from where
+    // the segment would be. That side is still other DNA for this wall: a join within the viral
+    // genome (a deletion, inversion or duplication), not a variant or a sequencing error, which
+    // shift the position by a few bases or not at all.
+    let jumps = |near: Option<&(usize, u64, bool)>| -> bool {
+        let Some(&(p, km, read_canon)) = near else {
+            return false;
+        };
+        let Some((t, vs, _, rec_canon)) = pos.map.get(&km) else {
+            return false;
+        };
+        if *t != ty || (read_canon == *rec_canon) != read_fwd {
+            return true;
+        }
+        let Some(expect) = coord(p) else {
+            return false;
+        };
+        let actual = if read_fwd {
+            *vs as i64
+        } else {
+            *vs as i64 + k as i64 - 1
+        };
+        let d = (actual - expect).rem_euclid(len);
+        d.min(len - d) > VARIANT_GAP_MAX as i64
+    };
+    let left_ok = no_viral(0, a) || jumps(hits.iter().rev().find(|(p, _, _)| *p + k <= a));
+    let right_ok = no_viral(b + 1, n) || jumps(hits.iter().find(|(p, _, _)| *p > b));
+    let clean_left = a >= min_foreign && acgt(a - min_foreign..a) && left_ok;
+    let clean_right =
+        n > b && n - (b + 1) >= min_foreign && acgt(b + 1..b + 1 + min_foreign) && right_ok;
     // On the viral forward strand: the part before the segment and the part after it, each with
     // the read base at its wall.
     let (before, after) = if read_fwd {
@@ -1551,6 +1577,10 @@ pub(crate) struct JunctionRow {
     /// Bases at the wall both sides spell (microhomology), on the viral forward strand: the viral
     /// side's by convention (they end at `viral_wall`), but the break can sit anywhere across them.
     pub shared_bases: Option<String>,
+    /// A join that skips forward along its own genome: the depth over the skipped bases as a
+    /// share of the depth at the joint ([`mark_fixed_gaps`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gap_depth_ratio: Option<f64>,
     /// A piece of viral sequence between the wall and the other DNA ([`wall_viral`]), when the
     /// other side is not itself viral: the human measures start past it.
     pub wall_viral: Option<PartnerViral>,
@@ -1751,6 +1781,7 @@ pub(crate) fn junction_rows(
             partner_seq: String::from_utf8_lossy(&c.longest).into_owned(),
             unmatched_bases,
             shared_bases,
+            gap_depth_ratio: None,
             wall_viral: carry.filter(|_| partner_viral.is_none()),
             partner_viral,
             contig,
@@ -1772,6 +1803,53 @@ fn pv_txt(v: &Option<PartnerViral>) -> String {
             v.mismatches
         )
     })
+}
+
+/// A skipped stretch counts as missing from the sample's genome when its depth is below this
+/// share of the depth at the joint.
+pub(crate) const FIXED_GAP_RATIO: f64 = 0.1;
+
+/// Joins within the viral genome that skip forward along their own genome (same type and
+/// strand, more than [`VARIANT_GAP_MAX`] bases, less than half the genome): record the median
+/// depth over the skipped bases as a share of the lower depth at the two sides of the joint, and
+/// reclass the join `viral_variant` when that share is under [`FIXED_GAP_RATIO`]: nearly every
+/// copy lacks those bases, so they are a difference of this sample's genome from the record (a
+/// deletion), not a rearrangement among its copies. `depth(type)` gives the per-base depth.
+pub(crate) fn mark_fixed_gaps(rows: &mut [JunctionRow], depth: impl Fn(&str) -> Option<Vec<u64>>) {
+    for r in rows.iter_mut().filter(|r| r.partner_class == "viral") {
+        let Some(pv) = &r.partner_viral else { continue };
+        if pv.ty != r.ty || !pv.same_strand {
+            continue;
+        }
+        let Some(d) = depth(&r.ty) else { continue };
+        let len = d.len() as i64;
+        if len == 0 {
+            continue;
+        }
+        let w = r.viral_wall as i64;
+        // the last base before the gap and the first after it, along the genome (1-based)
+        let (a, b) = if r.partner_side == "+" {
+            (w, pv.start as i64)
+        } else {
+            (pv.end as i64, w)
+        };
+        let gap = (b - a - 1).rem_euclid(len);
+        if gap <= VARIANT_GAP_MAX as i64 || gap >= len / 2 {
+            continue;
+        }
+        let at = |p: i64| d[(p - 1).rem_euclid(len) as usize];
+        let mut inner: Vec<u64> = (1..=gap).map(|i| at(a + i)).collect();
+        inner.sort_unstable();
+        let joint = at(a).min(at(b));
+        if joint == 0 {
+            continue;
+        }
+        let ratio = inner[inner.len() / 2] as f64 / joint as f64;
+        r.gap_depth_ratio = Some(ratio);
+        if ratio < FIXED_GAP_RATIO {
+            r.partner_class = "viral_variant";
+        }
+    }
 }
 
 /// Write the junctions TSV.
@@ -2334,8 +2412,90 @@ mod tests {
         assert!(read_joins(&idx, &pos, &wrap, 5, 30).is_empty());
         // a tail shorter than --min-foreign
         assert!(read_joins(&idx, &pos, &cat(&v[40..100], &h[..20]), 5, 30).is_empty());
-        // a viral deletion: the far side is viral sequence, not another molecule's DNA
+        // a viral deletion of up to VARIANT_GAP_MAX bases: a variant's size, not a join
         assert!(read_joins(&idx, &pos, &cat(&v[20..80], &v[100..150]), 5, 30).is_empty());
+    }
+
+    #[test]
+    fn a_gap_nearly_no_copy_covers_is_the_samples_genome_not_a_join() {
+        let row = |wall: u32, side: &'static str, start: u32, end: u32| JunctionRow {
+            ty: "T".into(),
+            position_record: "T_Ref".into(),
+            viral_wall: wall,
+            partner_side: side,
+            molecules: 10,
+            reads: 10,
+            distinct_partners: 1,
+            top_partner_molecules: 10,
+            partner_class: "viral",
+            human_chrom: None,
+            human_pos: None,
+            human_direction: None,
+            placed_kmers_agree: None,
+            placed_kmers: None,
+            partner_human_kmer_share: None,
+            partner_seq: String::new(),
+            unmatched_bases: None,
+            shared_bases: None,
+            gap_depth_ratio: None,
+            wall_viral: None,
+            partner_viral: Some(PartnerViral {
+                ty: "T".into(),
+                start,
+                end,
+                same_strand: true,
+                bases: 30,
+                mismatches: 0,
+                lead: 0,
+                trail: 0,
+            }),
+            contig: None,
+        };
+        // depth 100 everywhere except bases 301-327 (2) and 501-600 (60)
+        let mut d = vec![100u64; 1000];
+        d[300..327].iter_mut().for_each(|x| *x = 2);
+        d[500..600].iter_mut().for_each(|x| *x = 60);
+        let mut rows = vec![
+            row(300, "+", 328, 357), // skips 301-327: barely covered, the sample's genome
+            row(328, "-", 271, 300), // the same gap seen from its far side
+            row(500, "+", 601, 630), // skips 501-600: mostly covered, a rearrangement
+            row(700, "+", 712, 740), // a 11-base step: a variant's size, left alone
+        ];
+        mark_fixed_gaps(&mut rows, |_| Some(d.clone()));
+        let got: Vec<_> = rows
+            .iter()
+            .map(|r| (r.partner_class, r.gap_depth_ratio))
+            .collect();
+        assert_eq!(got[0], ("viral_variant", Some(0.02)));
+        assert_eq!(got[1], ("viral_variant", Some(0.02)));
+        assert_eq!(got[2], ("viral", Some(0.6)));
+        assert_eq!(got[3], ("viral", None));
+    }
+
+    #[test]
+    fn a_deletion_within_the_viral_genome_is_a_join() {
+        let (idx, pos, v, _) = setup();
+        // bases 61..=60+gap deleted; the gap chosen so no base is shared at the joint (a shared
+        // base would rightly move the wall)
+        let gap = (30..55)
+            .find(|g| v[59] != v[59 + g] && v[60] != v[60 + g])
+            .expect("a gap without microhomology");
+        let far = 60 + gap; // 0-based index of the first base after the deletion
+                            // the near side longer: the join is found from base 60, the far side as its other DNA
+        let read = cat(&v[10..60], &v[far..far + 40]);
+        let j = read_joins(&idx, &pos, &read, 5, 30);
+        assert_eq!(j.len(), 1);
+        assert_eq!((j[0].wall, j[0].after), (60, true));
+        assert_eq!(j[0].partner, v[far..far + 40].to_vec());
+        // the same molecule read on the other strand gives the same join
+        let j = read_joins(&idx, &pos, &revcomp(&read), 5, 30);
+        assert_eq!(j.len(), 1);
+        assert_eq!((j[0].wall, j[0].after), (60, true));
+        // the far side longer: the join is found from that side's wall instead
+        let j = read_joins(&idx, &pos, &cat(&v[25..60], &v[far..far + 45]), 5, 30);
+        assert_eq!(j.len(), 1);
+        assert_eq!((j[0].wall, j[0].after), (far as u32 + 1, false));
+        assert_eq!(j[0].partner, v[25..60].to_vec());
     }
 
     #[test]

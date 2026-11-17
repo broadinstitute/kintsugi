@@ -440,6 +440,7 @@ mod tests {
             unmatched_bases: None,
             shared_bases: None,
             partner_viral: None,
+            gap_depth_ratio: None,
             wall_viral: None,
             contig: None,
         }

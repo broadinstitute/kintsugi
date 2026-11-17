@@ -308,10 +308,9 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
     };
     let mut typing = count::TypingAcc::new(idx.types.len(), rules.ratio);
     let mut joins = junctions::JunctionAcc::default();
-    let mut cov = args
-        .html_report
-        .as_ref()
-        .map(|_| report::CoverageAcc::new(&pos));
+    // per-base depth: for the report's tracks, and to tell a gap the sample's genome lacks from a
+    // rearrangement among its copies
+    let mut cov = Some(report::CoverageAcc::new(&pos));
     let mut sampler = args
         .html_report
         .as_ref()
@@ -339,7 +338,7 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
     } else {
         0
     };
-    let jrows = junctions::junction_rows(
+    let mut jrows = junctions::junction_rows(
         &idx,
         &pos,
         &joins,
@@ -349,6 +348,14 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
         args.reference.as_deref(),
         evidence,
     )?;
+    if let Some(c) = &cov {
+        junctions::mark_fixed_gaps(&mut jrows, |ty| {
+            idx.types
+                .iter()
+                .position(|x| x == ty)
+                .map(|t| c.depth(t as u16))
+        });
+    }
     junctions::write_junctions_table(
         &jrows,
         totals.records,
