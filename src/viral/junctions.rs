@@ -1258,6 +1258,58 @@ fn anchored_extent(v: &[u8], rec_at: impl Fn(usize) -> u8) -> usize {
 pub(crate) struct ContigRest {
     pub bases: usize,
     pub matches: Option<PartnerViral>,
+    /// Where it places in the human genome ([`place_rests`]): chromosome and the human positions
+    /// of its first and last base in contig order.
+    pub human: Option<(String, u32, u32)>,
+    /// Its bases, in contig order (for placing it).
+    #[serde(skip)]
+    pub seq: Vec<u8>,
+}
+
+/// Place each contig's rest ([`ContigRest`]) that matches no viral genome in the human genome,
+/// with the reference positions: a placement most of whose placed k-mers agree (and at least
+/// two) gives its human span.
+pub(crate) fn place_rests<'a>(
+    rows: impl IntoIterator<Item = &'a mut JunctionRow>,
+    reference_positions: Option<&std::path::Path>,
+    k: usize,
+) -> Result<()> {
+    let Some(path) = reference_positions else {
+        return Ok(());
+    };
+    let mut rests: Vec<&mut ContigRest> = rows
+        .into_iter()
+        .filter_map(|r| r.contig.as_mut())
+        .filter_map(|c| c.viral_rest.as_mut())
+        .filter(|r| r.matches.is_none() && r.human.is_none() && r.seq.len() >= k)
+        .collect();
+    if rests.is_empty() {
+        return Ok(());
+    }
+    let rp = crate::reference_positions::ReferencePositions::open(path, k as u8)?;
+    let all: Vec<u64> = rests
+        .iter()
+        .flat_map(|r| crate::kmer::kmer_iter(&r.seq, k).map(|(km, _)| km))
+        .collect();
+    let hits = rp.lookup(&all)?;
+    for r in rests.iter_mut() {
+        // anchored at the rest's first base; "downstream": the genome runs on along the contig
+        let Some(p) = place(&[(r.seq.clone(), true)], k, &hits) else {
+            continue;
+        };
+        if p.agree < 2 || p.agree * 2 < p.placed {
+            continue;
+        }
+        let n = r.seq.len() as i64 - 1;
+        let first = p.pos as i64;
+        let last = if p.downstream { first + n } else { first - n };
+        if last < 1 {
+            continue;
+        }
+        let chrom = rp.contig_name(p.chrom_id).unwrap_or("?").to_string();
+        r.human = Some((chrom, first as u32, last as u32));
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1315,6 +1367,8 @@ fn make_contig(
                 ContigRest {
                     bases: rest.len(),
                     matches: seeds.and_then(|s| viral_match(&rest, s, pos, types)),
+                    human: None,
+                    seq: rest,
                 }
             });
             let human_span = match (chrom, hpos, dir) {

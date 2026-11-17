@@ -419,7 +419,7 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
         // the listing floor of molecules, so none drops out of the report's counts; the first
         // --site-views carry their contig (the reads across the join), the rest are listed
         // without one
-        let unplaced: Vec<junctions::JunctionRow> = jrows
+        let mut unplaced: Vec<junctions::JunctionRow> = jrows
             .iter()
             .filter(|r| {
                 !matches!(r.partner_class, "placed" | "viral_variant")
@@ -446,6 +446,14 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
                 }
             })
             .collect();
+        // a drawn contig's stretch past its viral genome: where it is human, name it
+        junctions::place_rests(
+            unplaced
+                .iter_mut()
+                .chain(views.iter_mut().flat_map(|v| v.drawn.iter_mut())),
+            args.reference_positions.as_deref(),
+            idx.k,
+        )?;
         // joins with no human position under the listing floor: counted, not listed
         let unplaced_unlisted = jrows
             .iter()
