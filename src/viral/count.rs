@@ -263,6 +263,19 @@ pub(crate) fn assign(
 
 /// A type's call from its assigned molecules: `detected` at or above the floor, `below_floor`
 /// when some but fewer, `not_detected` at zero.
+/// Each type's covered share (`covered(type_id)`: positions with a read over the record's
+/// length), and `low_coverage` for a type at the molecule floor below `min`: a few molecules
+/// scattered over a sliver of the genome (cross-talk or contamination from another sample) are
+/// not taken as the type being present.
+pub(crate) fn apply_coverage(typing: &mut Typing, covered: impl Fn(u16) -> Option<f64>, min: f64) {
+    for r in &mut typing.rows {
+        r.covered = covered(r.type_id);
+        if r.call == "detected" && r.covered.is_some_and(|c| c < min) {
+            r.call = "low_coverage";
+        }
+    }
+}
+
 pub(crate) fn call(molecules: u64, floor: u64) -> &'static str {
     match molecules {
         0 => "not_detected",
@@ -420,6 +433,9 @@ pub(crate) struct TypingRules {
     pub ratio: f64,
     pub min_type_molecules: u64,
     pub min_lineage_molecules: u64,
+    /// The share of a type's genome positions with at least one read below which a type at the
+    /// molecule floor is `low_coverage` instead of `detected` ([`apply_coverage`]; 0 = no rule).
+    pub min_covered: f64,
 }
 
 /// One type's row of the typing table.
@@ -440,6 +456,9 @@ pub(crate) struct TypingRow {
     pub best_record_seen: Option<usize>,
     pub breadth: Option<f64>,
     pub lineage: Option<String>,
+    /// The share of the type's position record with at least one read ([`apply_coverage`]);
+    /// none without the positions (`viral-count`).
+    pub covered: Option<f64>,
 }
 
 /// The typing result: molecule totals and one row per type, in table order.
@@ -504,6 +523,7 @@ pub(crate) fn tally(
                 best_record_seen: best.as_ref().map(|b| b.2),
                 breadth: best.as_ref().map(|b| b.3),
                 lineage,
+                covered: None,
             }
         })
         .collect();
@@ -551,18 +571,18 @@ pub(crate) fn write_typing_table(
     writeln!(
         w,
         "# rules: min_type_ratio={} min_type_molecules={} min_lineage_molecules={} \
-         (defaults are placeholders, not calibrated on negative samples)",
-        rules.ratio, rules.min_type_molecules, rules.min_lineage_molecules
+         min_type_covered={} (defaults are placeholders, not calibrated on negative samples)",
+        rules.ratio, rules.min_type_molecules, rules.min_lineage_molecules, rules.min_covered
     )?;
     writeln!(
         w,
-        "sample_id\ttype\tcall\tmolecules\tmolecules_typed\tper_million_fragments\ttype_kmers_seen\ttype_kmers\tbest_record\tbest_record_kmers\tbest_record_seen\tbreadth\tlineage"
+        "sample_id\ttype\tcall\tmolecules\tmolecules_typed\tper_million_fragments\ttype_kmers_seen\ttype_kmers\tbest_record\tbest_record_kmers\tbest_record_seen\tbreadth\tlineage\tcovered"
     )?;
     let na = |o: Option<String>| o.unwrap_or_else(|| "NA".into());
     for r in &typing.rows {
         writeln!(
             w,
-            "{sample_id}\t{}\t{}\t{}\t{}\t{:.3}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            "{sample_id}\t{}\t{}\t{}\t{}\t{:.3}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
             r.ty,
             r.call,
             r.molecules,
@@ -575,6 +595,7 @@ pub(crate) fn write_typing_table(
             na(r.best_record_seen.map(|v| v.to_string())),
             na(r.breadth.map(|v| format!("{v:.4}"))),
             na(r.lineage.clone()),
+            na(r.covered.map(|v| format!("{v:.4}"))),
         )?;
     }
     w.commit()?;
@@ -609,6 +630,8 @@ pub fn run_viral_count(args: &ViralCountArgs) -> Result<()> {
         ratio: args.min_type_ratio,
         min_type_molecules: args.min_type_molecules,
         min_lineage_molecules: args.min_lineage_molecules,
+        // the standalone count has no positions, so no coverage and no coverage rule
+        min_covered: 0.0,
     };
     let mut acc = TypingAcc::new(idx.types.len(), rules.ratio);
     let totals = super::scan_bam(&args.bam, args.reference.as_deref(), |q, s, paired| {
@@ -620,6 +643,45 @@ pub fn run_viral_count(args: &ViralCountArgs) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_type_at_the_floor_over_a_sliver_of_its_genome_is_low_coverage() {
+        let row = |id: u16, call: &'static str, m: u64| TypingRow {
+            ty: format!("T{id}"),
+            type_id: id,
+            call,
+            molecules: m,
+            molecules_typed: m,
+            per_million_fragments: 0.0,
+            type_kmers_seen: 0,
+            type_kmers: 0,
+            best_record: None,
+            best_record_kmers: None,
+            best_record_seen: None,
+            breadth: None,
+            lineage: None,
+            covered: None,
+        };
+        let mut t = Typing {
+            viral_molecules: 0,
+            unassigned: 0,
+            multi_typed: 0,
+            ambiguous: 0,
+            rows: vec![
+                row(0, "detected", 5000),
+                row(1, "detected", 18),
+                row(2, "below_floor", 1),
+                row(3, "detected", 30),
+            ],
+        };
+        let cov = [Some(0.99), Some(0.07), Some(0.001), None];
+        apply_coverage(&mut t, |id| cov[id as usize], 0.10);
+        let got: Vec<_> = t.rows.iter().map(|r| (r.call, r.covered)).collect();
+        assert_eq!(got[0], ("detected", Some(0.99)));
+        assert_eq!(got[1], ("low_coverage", Some(0.07)));
+        assert_eq!(got[2], ("below_floor", Some(0.001)));
+        assert_eq!(got[3], ("detected", None), "no positions: no rule");
+    }
 
     fn index(k: usize, rows: &[(&str, &[u16])], types: &[&str]) -> LoadedIndex {
         let mut kmers = HashMap::new();
@@ -738,6 +800,7 @@ mod tests {
             ratio: 2.0,
             min_type_molecules: 2,
             min_lineage_molecules: 10,
+            min_covered: 0.0,
         };
         // (name, seq, paired): a viral pair, a pair whose viral read comes second, a pair
         // whose mate never arrives, an unpaired viral read, a non-viral pair

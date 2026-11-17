@@ -38,7 +38,7 @@
   th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
   th{color:var(--muted);font-weight:600;font-size:12px} td.n{text-align:right}
   .pill{display:inline-block;border-radius:999px;padding:1px 8px;font-size:12px;font-weight:600}
-  .pill.detected{background:var(--goodbg);color:var(--good)} .pill.below_floor{background:var(--warnbg);color:var(--warn)}
+  .pill.detected{background:var(--goodbg);color:var(--good)} .pill.below_floor{background:var(--warnbg);color:var(--warn)} .pill.low_coverage{background:var(--warnbg);color:var(--warn)}
   .pill.not_detected{color:var(--muted);border:1px solid var(--line)}
   .track{margin:14px 0 22px} .track svg{width:100%;height:auto;display:block}
   .track .axis{stroke:var(--line)} .track text{fill:var(--muted);font-size:11px}
@@ -170,13 +170,14 @@ function header(){
 function types(){
   const rows = R.typing.rows.filter(r => r.molecules_typed > 0);
   const show = rows.slice(0, 12);
-  const head = "<tr><th>type</th><th>floor</th><th>molecules</th><th>typed</th><th>per M fragments</th><th>best record</th><th>breadth</th><th>lineage</th></tr>";
-  const FLOOR_TXT = {detected: "at or above", below_floor: "below", not_detected: "0 assigned"};
+  const head = "<tr><th>type</th><th>floor</th><th>molecules</th><th>typed</th><th>per M fragments</th><th>best record</th><th>breadth</th><th>covered</th><th>lineage</th></tr>";
+  const FLOOR_TXT = {detected: "at or above", below_floor: "below", not_detected: "0 assigned", low_coverage: "too little covered"};
   const row = r => `<tr><td>${esc(r.type)}</td><td><span class="pill ${r.call}">${FLOOR_TXT[r.call] || esc(r.call)}</span></td>` +
     `<td class="n">${fmt(r.molecules)}</td><td class="n">${fmt(r.molecules_typed)}</td><td class="n">${r.per_million_fragments.toLocaleString("en-US", {minimumFractionDigits: 1, maximumFractionDigits: 1})}</td>` +
     `<td>${r.best_record ? esc(r.best_record) : "—"}</td><td class="n">${r.breadth == null ? "—" : (100*r.breadth).toFixed(1) + "%"}</td>` +
+    `<td class="n">${r.covered == null ? "—" : (100*r.covered).toFixed(1) + "%"}</td>` +
     `<td>${r.lineage ? esc(r.lineage) : "—"}</td></tr>`;
-  const render = list => { el("types").innerHTML = head + (list.length ? list.map(row).join("") : `<tr><td colspan="8" class="muted">No typed viral molecule.</td></tr>`); };
+  const render = list => { el("types").innerHTML = head + (list.length ? list.map(row).join("") : `<tr><td colspan="9" class="muted">No typed viral molecule.</td></tr>`); };
   render(show);
   if (rows.length > show.length) {
     el("moretypes").innerHTML = `<button class="link" id="more">Show all ${rows.length} types</button>`;
@@ -494,7 +495,9 @@ function summary(){
     const cov = r.breadth == null ? "" : `, ${(100 * r.breadth).toFixed(1)}% of its genome's own k-mers seen`;
     return `<b>${esc(r.type)}</b>: ${fmt(r.molecules)} molecules (${pct(r.molecules / tot)} of viral molecules)${lin}${cov}`;
   }).join("<br>") : "No HPV type at the molecule floor.";
-  const belowLine = below.length ? `<br><span class="muted">Below the molecule floor: ${below.map(r => `${esc(r.type)} (${fmt(r.molecules)})`).join(", ")}.</span>` : "";
+  const low = t.rows.filter(r => r.call === "low_coverage"), minCov = R.settings.min_type_covered;
+  const belowLine = (below.length ? `<br><span class="muted">Below the molecule floor: ${below.map(r => `${esc(r.type)} (${fmt(r.molecules)})`).join(", ")}.</span>` : "") +
+    (low.length ? `<br><span class="muted">At the molecule floor but covering under ${(100 * minCov).toFixed(0)}% of the genome, so not counted as detected: ${low.map(r => `${esc(r.type)} (${fmt(r.molecules)} molecules, ${(100 * r.covered).toFixed(1)}% covered)`).join(", ")}.</span>` : "");
   let siteHtml = "";
   if (!R.placement) siteHtml = "<p>Joins to human DNA were not placed (no --reference-positions).</p>";
   else {
@@ -952,7 +955,7 @@ function typeCards(){
   const jump = (kind, i, label) => `<button class="link" data-open="ev-${kind}-${i}">${label}</button>`;
   el("tcards").innerHTML = det.map(r => {
     const lin = r.lineage ? `lineage ${esc(r.lineage.replace(/^[^_]+_/, ""))} · ` : "";
-    const cov = r.breadth == null ? "" : `${(100 * r.breadth).toFixed(1)}% of its genome's own k-mers seen`;
+    const cov = (r.covered == null ? "" : `${(100 * r.covered).toFixed(1)}% of its genome covered by reads · `) + (r.breadth == null ? "" : `${(100 * r.breadth).toFixed(1)}% of its genome's own k-mers seen`);
     const sub = `${fmt(r.molecules)} molecules (typing floor ${fmt(R.settings.min_type_molecules)}) · ${lin}${cov}`;
     if (!R.placement) return `<div class="tcard"><h3>${esc(r.type)}</h3><div class="sub">${sub}</div><p class="muted">Joins to human DNA were not looked for (no --reference-positions).</p>${typeReads(r)}</div>`;
     const sites = V.map((v, i) => [v, i]).filter(([v]) => v.type === r.type && v.molecules >= MIN);

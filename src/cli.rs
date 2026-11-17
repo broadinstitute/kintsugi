@@ -298,6 +298,13 @@ pub struct ViralArgs {
     #[arg(long, default_value_t = 10)]
     pub min_lineage_molecules: u64,
 
+    /// The share of a type's genome positions that need at least one read for `call =
+    /// detected`; a type at the molecule floor that covers less is `low_coverage` (`viral-count`
+    /// has no positions and does not apply this). 0 turns the rule off. The default follows one
+    /// published HPV liquid-biopsy assay's detection rule; it is not calibrated here.
+    #[arg(long, default_value_t = 0.10)]
+    pub min_type_covered: f64,
+
     /// As `viral-junctions --min-foreign`.
     #[arg(long, default_value_t = 30)]
     pub min_foreign: usize,

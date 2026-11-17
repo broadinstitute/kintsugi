@@ -326,9 +326,11 @@ pub(crate) fn scan_bam(
     Ok(t)
 }
 
-/// Run `kintsugi experimental viral`: typing and junctions from one pass over the BAM. Each
-/// output is byte-identical to what `viral-count` and `viral-junctions` write with the same
-/// settings: the same per-read code and the same writers.
+/// Run `kintsugi experimental viral`: typing and junctions from one pass over the BAM, with the
+/// same per-read code and writers as `viral-count` and `viral-junctions`. It also measures
+/// per-base depth along each type's record, which the separate commands do not, and uses it: the
+/// typing table's `covered` column and `low_coverage` call, and the junction labels that need
+/// depth (`viral_variant` for a gap the sample's genome lacks, `viral_foldback`).
 pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
     tracing::warn!("kintsugi experimental viral: {RESEARCH_NOTICE}");
     let idx = count::load_index(&args.index)?;
@@ -338,6 +340,7 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
         ratio: args.min_type_ratio,
         min_type_molecules: args.min_type_molecules,
         min_lineage_molecules: args.min_lineage_molecules,
+        min_covered: args.min_type_covered,
     };
     let js = junctions::JunctionSettings {
         block: args.min_kmer_block,
@@ -363,7 +366,18 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
             c.observe(&idx, &pos, s);
         }
     })?;
-    let table = count::tally(&idx, &typing, totals.fragments, &rules);
+    let mut table = count::tally(&idx, &typing, totals.fragments, &rules);
+    if let Some(c) = &cov {
+        count::apply_coverage(
+            &mut table,
+            |t| {
+                let d = c.depth(t);
+                (!d.is_empty())
+                    .then(|| d.iter().filter(|&&x| x > 0).count() as f64 / d.len() as f64)
+            },
+            rules.min_covered,
+        );
+    }
     count::write_typing_table(
         &table,
         &totals,

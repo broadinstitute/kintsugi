@@ -377,6 +377,7 @@ struct Settings {
     min_type_ratio: f64,
     min_type_molecules: u64,
     min_lineage_molecules: u64,
+    min_type_covered: f64,
 }
 
 #[derive(Debug, Serialize)]
@@ -472,6 +473,7 @@ pub(crate) fn write_report(
             min_type_ratio: rules.ratio,
             min_type_molecules: rules.min_type_molecules,
             min_lineage_molecules: rules.min_lineage_molecules,
+            min_type_covered: rules.min_covered,
         },
         typing,
         coverage,
@@ -573,6 +575,7 @@ mod tests {
             ratio: 2.0,
             min_type_molecules: 2,
             min_lineage_molecules: 10,
+            min_covered: 0.1,
         };
         let dir = std::env::temp_dir().join(format!("viral_report_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
