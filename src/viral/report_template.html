@@ -443,7 +443,7 @@ function contigCard(r){
         : hr ? `the last human base is one of ${hr}, and the first ${ty} base one of ${vr}` : `the first ${ty} base is one of ${vr}`;
       return `<div class="meta">${nm(h, "base")} at the join match both ${ty} and ${other}: <code>${esc(r.shared_bases)}</code> (orange band) · the break can sit anywhere across them: ${where}. The positions above give them to ${ty}.</div>`;
     })() : "") +
-    (r.unmatched_bases ? `<div class="meta">${nm(r.unmatched_bases.length, "base")} between ${esc(r.type)} base ${fmt(r.viral_wall)} and the first k-mer found in the human genome: <code>${esc(r.unmatched_bases)}</code> (grey dashed band)${placed ? ` · the human span starts after ${r.unmatched_bases.length === 1 ? "it" : "them"}` : ""}</div>` : "") +
+    (r.unmatched_bases ? `<div class="meta">${nm(r.unmatched_bases.length, "base")} between ${esc(r.type)} base ${fmt(r.viral_wall)} and ${r.partner_viral ? `the other side's match to ${esc(r.partner_viral.type)}` : "the first k-mer found in the human genome"}: <code>${esc(r.unmatched_bases)}</code> (grey dashed band)${placed ? ` · the human span starts after ${r.unmatched_bases.length === 1 ? "it" : "them"}` : ""}</div>` : "") +
     bar + pileSVG(r, PILES.push(r) - 1) + pileLegend(r) +
     `<div class="fragdetail"><span class="muted">Click a read pair in the pileup to pin its reads here (selectable, with copy).</span></div>` +
     `<div class="legend">${shown}Each row is a fragment (read pair); hover a row for its read name. The contig is built from the junction reads and the mates placed on it, so it reaches past one read length. Reads are placed without gaps: an insertion or deletion shows as a run of mismatches after it.</div></div>`;
@@ -816,10 +816,16 @@ function vvCard(e){
     (r.unmatched_bases ? ` ${nm(r.unmatched_bases.length, "base")} next to the wall match neither: <code>${esc(r.unmatched_bases)}</code>.` : "") +
     (r.contig ? ` <button class="link" data-u="${i}">Show the reads across this join</button><div class="gpc" id="upc${i}"></div>` : " " + `<span class="muted">Reads not drawn: the report draws the reads across the join for the ${fmt(R.contig_views ?? 50)} joins with no human position that have the most molecules (--site-views).</span>`) + `</li>`;
   const same = adj(a) === b.viral_wall && adj(b) === a.viral_wall;
-  return `<div class="gp"><p class="story">Reads run from ${ty} base ${fmt(a.viral_wall)} straight to ${ty} base ${fmt(adj(a))}` +
+  return `<div class="gp"><p class="story">Reads run from ${ty} base ${fmt(a.viral_wall)}${vvMid(a, b)} ${ty} base ${fmt(adj(a))}` +
     (same ? "" : `; at the other side, from base ${fmt(adj(b))} to base ${fmt(b.viral_wall)}`) + `: one join within the ${ty} genome, found from both sides. ` +
     `${vvStep(a)}</p>` +
     `<ul class="joinlist" style="list-style:disc;padding-left:18px">${side(a, e.i)}${side(b, e.j)}</ul>` + genomeStrip(a) + `</div>`;
+}
+/* What lies between the two sides of a join within a viral genome: "straight to", or the bases
+   in the reads that neither side's genome stretch has (from the + side, else the - side). */
+function vvMid(a, b){
+  const u = a.unmatched_bases || b.unmatched_bases;
+  return u ? `, then ${nm(u.length, "base")} not matched to ${esc(a.type)} (<code>${esc(u)}</code>), then` : " straight to";
 }
 /* Where the reads at a join within a viral genome go: from the + join's wall to the base its other
    side starts at. On the circle, the shorter way round says whether that skips forward (the bases
@@ -944,7 +950,7 @@ function typeCards(){
     if (sites.length > 1) also.push(`${esc(r.type)} is joined to human DNA at ${sites.length} placed sites: ${sites.map(([v]) => esc(v.chrom)).join(", ")}.`);
     for (const [a, b] of vvs){
       const A = U[a], B = U[b], adj = x => x.partner_side === "-" ? x.partner_viral.end : x.partner_viral.start;
-      also.push(`${esc(r.type)} joined to itself: base ${fmt(A.viral_wall)} straight to base ${fmt(adj(A))}, found from both sides (${fmt(A.molecules)} and ${fmt(B.molecules)} molecules). ${vvStep(A)} (${jump("vv", a, "open")})`);
+      also.push(`${esc(r.type)} joined to itself: base ${fmt(A.viral_wall)}${vvMid(A, B)} base ${fmt(adj(A))}, found from both sides (${fmt(A.molecules)} and ${fmt(B.molecules)} molecules). ${vvStep(A)} (${jump("vv", a, "open")})`);
     }
     if (joins.length){
       const by = {}; for (const [u] of joins) by[u.partner_class] = (by[u.partner_class] || 0) + 1;
