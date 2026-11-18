@@ -975,17 +975,17 @@ function runTxt(a, b){
    (segments that meet as in the reference merged into one block), the other human flank. */
 function recon(){
   const GR = R.graphs || [], MIN = R.event_min_molecules ?? 10;
-  el("recintro").innerHTML = `Each detected type's genome cut into segments at its joins with ${MIN} or more molecules (fold-backs, splice-labelled joins and variants do not cut), and the ways through those segments from one join to human DNA to another: ` +
+  el("recintro").innerHTML = `Each detected type's genome cut into segments at its stronger joins (at least ${MIN} molecules and at least ${GR.length ? `${+(100 * GR[0].min_fraction).toFixed(2)}%` : "a share"} of the type's strongest join's molecules; fold-backs, splice-labelled joins and variants do not cut), and the ways through those segments from one join to human DNA to another: ` +
     `a path enters from a join, runs through segments (each at most once), crossing where they meet in the reference genome or over a join within the virus, and leaves over another join. ` +
     `<b>weakest step</b>: the fewest molecules at its joins or the lowest read depth where it crosses between segments as in the reference, whichever is lower (depth counts reads, an upper bound on molecules, so a stretch the sample lacks is a weak step). ` +
     `Paths are listed strongest first; they can share joins and contradict one another. No path is called.`;
-  if (!GR.length || !GR.some(g => g.paths.length)) { el("recon").innerHTML = `<p class="muted">No path: no detected type has two joins to human or other DNA with ${MIN} or more molecules that its segments connect.</p>`; return; }
+  if (!GR.length || !GR.some(g => g.paths.length)) { el("recon").innerHTML = `<p class="muted">No path: no detected type has two joins to human or other DNA, at the floor above, that its segments connect.</p>`; return; }
   el("recon").innerHTML = GR.filter(g => g.paths.length).map((g, gi) => {
     const shown = 3, P = g.paths;
     const body = P.map((p, i) => `<div class="path"${i >= shown ? ` data-more="${gi}" style="display:none"` : ""}>${pathSVG(g, p)}${pathMeta(g, p)}</div>`).join("");
     const unexp = g.links.filter((l, li) => !P.some(p => p.first === li || p.last === li || p.crossings.some(c => c.kind === "link" && c.index === li)));
     return `<div class="rc"><h3>${esc(g.type)}: ${nm(P.length, "path")}</h3>` +
-      `<div class="legend">genome cut into ${nm(g.segments.length, "segment")} at ${nm(g.links.length, "join")} with ${MIN} or more molecules` +
+      `<div class="legend">genome cut into ${nm(g.segments.length, "segment")} at ${nm(g.links.length, "join")} with ${fmt(g.min_molecules)} or more molecules${g.min_molecules > MIN ? ` (${+(100 * g.min_fraction).toFixed(2)}% of the strongest join, ${fmt(g.strongest_join)} molecules; weaker joins are in the junctions table)` : ""}` +
       (unexp.length ? ` · in no listed path: ${unexp.map(l => `${l.id} (${fmt(l.molecules)} molecules)`).join(", ")}` : " · every such join is in a listed path") + `</div>` +
       body + (P.length > shown ? `<div><button class="link" data-showmore="${gi}">Show all ${P.length} paths</button></div>` : "") + `</div>`;
   }).join("");

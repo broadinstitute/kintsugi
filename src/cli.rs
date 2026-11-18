@@ -255,6 +255,12 @@ pub struct ViralArgs {
     #[arg(long)]
     pub graph_output: Option<PathBuf>,
 
+    /// The graph (and the report's reconstruction) keeps a type's joins with at least this share
+    /// of its strongest join's molecules, as well as --event-min-molecules: a sample with many viral
+    /// copies has many weak joins.
+    #[arg(long, default_value_t = 0.01)]
+    pub graph_min_fraction: f64,
+
     /// Bases between neighbouring placed joins that still group them into one site.
     #[arg(long, default_value_t = 500_000)]
     pub site_window: u32,

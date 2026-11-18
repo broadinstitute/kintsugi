@@ -438,10 +438,22 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
                 .filter(|r| r.call == "detected")
                 .map(|r| r.ty.clone())
                 .collect();
-            graphs = graph::build(&jrows, &detected, args.event_min_molecules, depth);
+            graphs = graph::build(
+                &jrows,
+                &detected,
+                args.event_min_molecules,
+                args.graph_min_fraction,
+                depth,
+            );
         }
         if let Some(p) = &args.graph_output {
-            graph::write_graph_table(&graphs, &args.sample_id, args.event_min_molecules, p)?;
+            graph::write_graph_table(
+                &graphs,
+                &args.sample_id,
+                args.event_min_molecules,
+                args.graph_min_fraction,
+                p,
+            )?;
         }
     }
     junctions::write_junctions_table(

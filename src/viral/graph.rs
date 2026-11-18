@@ -94,6 +94,11 @@ pub(crate) struct Graph {
     /// Paths from a join to human (or other) DNA, through segments, to another such join; the
     /// strongest first, at most [`PATHS_MAX`].
     pub paths: Vec<Path>,
+    /// The join floor used for this type: the larger of the absolute floor and the fraction of its
+    /// strongest join; and that strongest join's molecules.
+    pub min_molecules: usize,
+    pub strongest_join: usize,
+    pub min_fraction: f64,
 }
 
 /// At most this many paths are kept per type, and the search stops after [`PATHS_SEARCH`].
@@ -238,12 +243,14 @@ fn cluster_cuts(cuts: &[(u32, usize)], len: u32) -> (Vec<u32>, Vec<usize>) {
     )
 }
 
-/// Build one graph per detected viral type with joins of at least `min_molecules` molecules. `depth` gives a
+/// Build one graph per detected viral type from its joins with at least `min_molecules` molecules
+/// and at least `min_fraction` of its strongest join's molecules. `depth` gives a
 /// type's per-base depth on its position record (its length is the genome's).
 pub(crate) fn build(
     rows: &[JunctionRow],
     types_detected: &[String],
     min_molecules: usize,
+    min_fraction: f64,
     depth: impl Fn(&str) -> Option<Vec<u64>>,
 ) -> Vec<Graph> {
     let mut types: Vec<&str> = rows
@@ -258,7 +265,20 @@ pub(crate) fn build(
         .into_iter()
         .filter_map(|ty| {
             let d = depth(ty)?;
-            build_one(ty, rows, min_molecules, &d)
+            // a sample with many copies has many weak joins: keep those with at least
+            // `min_fraction` of the type's strongest join's molecules
+            let strongest = rows
+                .iter()
+                .filter(|r| r.ty == ty && !SKIP.contains(&r.partner_class))
+                .map(|r| r.molecules)
+                .max()
+                .unwrap_or(0);
+            let floor = min_molecules.max((min_fraction * strongest as f64).ceil() as usize);
+            build_one(ty, rows, floor, &d).map(|mut g| {
+                g.strongest_join = strongest;
+                g.min_fraction = min_fraction;
+                g
+            })
         })
         .collect()
 }
@@ -401,6 +421,9 @@ fn build_one(ty: &str, rows: &[JunctionRow], min_molecules: usize, d: &[u64]) ->
         adjacencies,
         links,
         paths,
+        min_molecules,
+        strongest_join: 0,
+        min_fraction: 0.0,
     })
 }
 
@@ -565,6 +588,7 @@ pub(crate) fn write_graph_table(
     graphs: &[Graph],
     sample_id: &str,
     min_molecules: usize,
+    min_fraction: f64,
     out: &std::path::Path,
 ) -> anyhow::Result<()> {
     use std::io::Write;
@@ -577,11 +601,16 @@ pub(crate) fn write_graph_table(
     )?;
     writeln!(
         w,
-        "# sample={sample_id} min_molecules={min_molecules} cut_merge={CUT_MERGE}"
+        "# sample={sample_id} min_molecules={min_molecules} min_fraction={min_fraction} cut_merge={CUT_MERGE}"
     )?;
     writeln!(w, "sample_id\ttype\trow_type\tid\tfrom\tto\tstart\tend\tlength\tmean_depth\tmolecules\tdetail")?;
     for g in graphs {
         let s = &g.segments;
+        writeln!(
+            w,
+            "{sample_id}\t{}\tfloor\t-\t-\t-\t-\t-\t-\t-\t{}\tjoins with at least {} molecules: the larger of {min_molecules} and {min_fraction} of the strongest join ({} molecules)",
+            g.ty, g.min_molecules, g.min_molecules, g.strongest_join
+        )?;
         for x in s {
             writeln!(
                 w,
@@ -754,6 +783,7 @@ mod tests {
             &[row(880, "+", 300, "placed", None)],
             &types(),
             10,
+            0.01,
             depth(1000),
         )[0];
         assert_eq!(g.segments.len(), 1);
@@ -776,7 +806,7 @@ mod tests {
             row(100, "+", 40, "viral", Some((300, 350, true))),
             row(300, "-", 35, "viral", Some((60, 100, true))),
         ];
-        let g = &build(&rows, &types(), 10, depth(1000))[0];
+        let g = &build(&rows, &types(), 10, 0.01, depth(1000))[0];
         let segs: Vec<(u32, u32)> = g.segments.iter().map(|s| (s.start, s.end)).collect();
         assert_eq!(segs, vec![(101, 299), (300, 100)]);
         assert_eq!(g.links.len(), 1);
@@ -802,7 +832,7 @@ mod tests {
             row(700, "+", 90, "viral_foldback", None),
             row(800, "+", 5, "placed", None),
         ];
-        let g = &build(&rows, &types(), 10, depth(1000))[0];
+        let g = &build(&rows, &types(), 10, 0.01, depth(1000))[0];
         assert_eq!(
             g.segments.len(),
             1,
@@ -819,6 +849,7 @@ mod tests {
             &[row(200, "+", 30, "viral", Some((550, 600, false)))],
             &types(),
             10,
+            0.01,
             depth(1000),
         )[0];
         let l = &g.links[0];
@@ -844,7 +875,7 @@ mod tests {
             row(880, "+", 300, "placed", None),
             row(3385, "-", 250, "placed", None),
         ];
-        let g = &build(&rows, &types(), 10, depth(7906))[0];
+        let g = &build(&rows, &types(), 10, 0.01, depth(7906))[0];
         assert_eq!(g.paths.len(), 1);
         let p = &g.paths[0];
         let s = &g.segments[p.segments[0].0];
@@ -869,7 +900,7 @@ mod tests {
                     .collect::<Vec<u64>>(),
             )
         };
-        let g = &build(&rows, &types(), 10, d)[0];
+        let g = &build(&rows, &types(), 10, 0.01, d)[0];
         assert_eq!(g.paths.len(), 2);
         let best = &g.paths[0];
         assert!(
@@ -883,5 +914,18 @@ mod tests {
             g.paths[1].weakest, 1,
             "through the deleted stretch: depth 1"
         );
+    }
+
+    #[test]
+    fn the_relative_floor_drops_joins_far_weaker_than_the_strongest() {
+        let rows = [
+            row(880, "+", 5000, "placed", None),
+            row(3385, "-", 30, "placed", None),
+        ];
+        let g = &build(&rows, &types(), 10, 0.01, depth(7906))[0];
+        assert_eq!((g.min_molecules, g.strongest_join), (50, 5000));
+        assert_eq!(g.links.len(), 1, "30 molecules is under 1% of 5,000");
+        let g = &build(&rows, &types(), 10, 0.0, depth(7906))[0];
+        assert_eq!((g.min_molecules, g.links.len()), (10, 2));
     }
 }
