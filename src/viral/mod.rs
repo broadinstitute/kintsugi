@@ -430,7 +430,13 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
         junctions::mark_fixed_gaps(&mut jrows, depth);
         junctions::mark_foldbacks(&mut jrows, depth);
         if let Some(p) = &args.graph_output {
-            let graphs = graph::build(&jrows, args.event_min_molecules, depth);
+            let detected: Vec<String> = table
+                .rows
+                .iter()
+                .filter(|r| r.call == "detected")
+                .map(|r| r.ty.clone())
+                .collect();
+            let graphs = graph::build(&jrows, &detected, args.event_min_molecules, depth);
             graph::write_graph_table(&graphs, &args.sample_id, args.event_min_molecules, p)?;
         }
     }

@@ -25,7 +25,7 @@ const SKIP: [&str; 4] = [
 ];
 
 /// One end of a segment.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 pub(crate) enum End {
     Start,
     End,
@@ -91,6 +91,43 @@ pub(crate) struct Graph {
     pub segments: Vec<Segment>,
     pub adjacencies: Vec<Adjacency>,
     pub links: Vec<Link>,
+    /// Paths from a join to human (or other) DNA, through segments, to another such join; the
+    /// strongest first, at most [`PATHS_MAX`].
+    pub paths: Vec<Path>,
+}
+
+/// At most this many paths are kept per type, and the search stops after [`PATHS_SEARCH`].
+pub(crate) const PATHS_MAX: usize = 10;
+const PATHS_SEARCH: usize = 5000;
+
+/// One way through the graph: it enters a segment from a join to human or other DNA, runs through
+/// segments (each at most once, in either direction), crossing between them over a reference
+/// adjacency or a join within the virus, and leaves over another join to human or other DNA.
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct Path {
+    pub id: String,
+    /// The links it starts and ends at.
+    pub first: usize,
+    pub last: usize,
+    /// Segments in order, each with its direction (`true`: start to end along the genome).
+    pub segments: Vec<(usize, bool)>,
+    /// What it crosses between consecutive segments: an adjacency index or a link index.
+    pub crossings: Vec<Crossing>,
+    /// The fewest molecules over its joins (both ends and any within the virus).
+    pub min_join_molecules: usize,
+    /// The lowest depth over its reference adjacencies (the lower side of each cut); none when it
+    /// crosses none.
+    pub min_adjacency_depth: Option<u64>,
+    /// The weakest step: the lower of the two above. Depth counts reads, an upper bound on the
+    /// molecules crossing an adjacency, so a deleted stretch (depth near 0) is a weak step.
+    pub weakest: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(tag = "kind", content = "index", rename_all = "snake_case")]
+pub(crate) enum Crossing {
+    Adjacency(usize),
+    Link(usize),
 }
 
 /// A breakend: the base at the edge and whether the kept sequence lies to its left (ends there).
@@ -201,16 +238,18 @@ fn cluster_cuts(cuts: &[(u32, usize)], len: u32) -> (Vec<u32>, Vec<usize>) {
     )
 }
 
-/// Build one graph per viral type with joins of at least `min_molecules` molecules. `depth` gives a
+/// Build one graph per detected viral type with joins of at least `min_molecules` molecules. `depth` gives a
 /// type's per-base depth on its position record (its length is the genome's).
 pub(crate) fn build(
     rows: &[JunctionRow],
+    types_detected: &[String],
     min_molecules: usize,
     depth: impl Fn(&str) -> Option<Vec<u64>>,
 ) -> Vec<Graph> {
     let mut types: Vec<&str> = rows
         .iter()
         .filter(|r| r.molecules >= min_molecules && !SKIP.contains(&r.partner_class))
+        .filter(|r| types_detected.contains(&r.ty))
         .map(|r| r.ty.as_str())
         .collect();
     types.sort();
@@ -336,7 +375,7 @@ fn build_one(ty: &str, rows: &[JunctionRow], min_molecules: usize, d: &[u64]) ->
     for (i, l) in links.iter_mut().enumerate() {
         l.id = format!("J{}", i + 1);
     }
-    let adjacencies = (0..k)
+    let adjacencies: Vec<Adjacency> = (0..k)
         .map(|c| {
             let g = reps[c];
             let left = (c + k - 1) % k;
@@ -354,13 +393,154 @@ fn build_one(ty: &str, rows: &[JunctionRow], min_molecules: usize, d: &[u64]) ->
             }
         })
         .collect();
+    let paths = find_paths(k, &adjacencies, &links);
     Some(Graph {
         ty: ty.to_string(),
         length: len,
         segments,
         adjacencies,
         links,
+        paths,
     })
+}
+
+fn other(e: End) -> End {
+    if e == End::Start {
+        End::End
+    } else {
+        End::Start
+    }
+}
+
+/// Every path between two terminal links (to human or other DNA), searched depth first from each
+/// terminal link; a path and its reverse are one. The strongest `PATHS_MAX` are kept: by the
+/// weakest step, then the fewest molecules at a join, then fewer segments.
+fn find_paths(k: usize, adj: &[Adjacency], links: &[Link]) -> Vec<Path> {
+    let terminal = |l: &Link| !matches!(l.partner, Partner::Segment { .. });
+    // what continues from a segment end: reference adjacencies and joins within the virus
+    let mut next: std::collections::HashMap<(usize, End), Vec<((usize, End), Crossing)>> =
+        std::collections::HashMap::new();
+    for (i, a) in adj.iter().enumerate() {
+        if k > 1 {
+            next.entry((a.left, End::End))
+                .or_default()
+                .push(((a.right, End::Start), Crossing::Adjacency(i)));
+            next.entry((a.right, End::Start))
+                .or_default()
+                .push(((a.left, End::End), Crossing::Adjacency(i)));
+        }
+    }
+    let mut ends_at: std::collections::HashMap<(usize, End), Vec<usize>> =
+        std::collections::HashMap::new();
+    for (i, l) in links.iter().enumerate() {
+        if let Partner::Segment { segment, end } = l.partner {
+            next.entry((l.segment, l.end))
+                .or_default()
+                .push(((segment, end), Crossing::Link(i)));
+            next.entry((segment, end))
+                .or_default()
+                .push(((l.segment, l.end), Crossing::Link(i)));
+        } else {
+            ends_at.entry((l.segment, l.end)).or_default().push(i);
+        }
+    }
+    let mut found: Vec<Path> = Vec::new();
+    let mut steps = 0usize;
+    #[allow(clippy::too_many_arguments)]
+    fn walk(
+        at: (usize, End),
+        first: usize,
+        segs: &mut Vec<(usize, bool)>,
+        cross: &mut Vec<Crossing>,
+        used: &mut Vec<bool>,
+        next: &std::collections::HashMap<(usize, End), Vec<((usize, End), Crossing)>>,
+        ends_at: &std::collections::HashMap<(usize, End), Vec<usize>>,
+        links: &[Link],
+        adj: &[Adjacency],
+        found: &mut Vec<Path>,
+        steps: &mut usize,
+    ) {
+        *steps += 1;
+        if *steps > PATHS_SEARCH {
+            return;
+        }
+        // enter segment at `at`, leave at its other end
+        let (s, e) = at;
+        used[s] = true;
+        segs.push((s, e == End::Start));
+        let out = (s, other(e));
+        for &last in ends_at.get(&out).into_iter().flatten() {
+            if last == first {
+                continue;
+            }
+            let mut joins = vec![links[first].molecules, links[last].molecules];
+            let mut depth: Option<u64> = None;
+            for c in cross.iter() {
+                match *c {
+                    Crossing::Link(i) => joins.push(links[i].molecules),
+                    Crossing::Adjacency(i) => {
+                        let d = adj[i].depth_left.min(adj[i].depth_right);
+                        depth = Some(depth.map_or(d, |x| x.min(d)));
+                    }
+                }
+            }
+            found.push(Path {
+                id: String::new(),
+                first,
+                last,
+                segments: segs.clone(),
+                crossings: cross.clone(),
+                min_join_molecules: *joins.iter().min().unwrap(),
+                min_adjacency_depth: depth,
+                weakest: depth
+                    .unwrap_or(u64::MAX)
+                    .min(*joins.iter().min().unwrap() as u64),
+            });
+        }
+        for &(to, c) in next.get(&out).into_iter().flatten() {
+            if !used[to.0] {
+                cross.push(c);
+                walk(
+                    to, first, segs, cross, used, next, ends_at, links, adj, found, steps,
+                );
+                cross.pop();
+            }
+        }
+        segs.pop();
+        used[s] = false;
+    }
+    for (i, l) in links.iter().enumerate() {
+        if terminal(l) {
+            let mut used = vec![false; k];
+            walk(
+                (l.segment, l.end),
+                i,
+                &mut Vec::new(),
+                &mut Vec::new(),
+                &mut used,
+                &next,
+                &ends_at,
+                links,
+                adj,
+                &mut found,
+                &mut steps,
+            );
+        }
+    }
+    // a path and its reverse are one: keep the one starting at the lower link
+    found.retain(|p| p.first < p.last);
+    found.sort_by_key(|p| {
+        (
+            std::cmp::Reverse(p.weakest),
+            std::cmp::Reverse(p.min_join_molecules),
+            p.segments.len(),
+        )
+    });
+    found.truncate(PATHS_MAX);
+    for (i, p) in found.iter_mut().enumerate() {
+        p.id = format!("P{}", i + 1);
+    }
+    found
 }
 
 fn sorted_pair(a: (usize, End), b: (usize, End)) -> ((usize, End), (usize, End)) {
@@ -391,7 +571,7 @@ pub(crate) fn write_graph_table(
     let mut w = crate::out_file::OutFile::create(out)?;
     writeln!(
         w,
-        "# kintsugi experimental viral graph v{}: {} Segments and links only: no path is chosen.",
+        "# kintsugi experimental viral graph v{}: {} Segments, links and the paths they allow: measurements only, no path is called.",
         env!("CARGO_PKG_VERSION"),
         super::RESEARCH_NOTICE
     )?;
@@ -432,7 +612,22 @@ pub(crate) fn write_graph_table(
                 a.join_molecules
             )?;
         }
-        for l in &g.links {
+        let in_paths = |li: usize| -> String {
+            let ps: Vec<&str> = g
+                .paths
+                .iter()
+                .filter(|p| {
+                    p.first == li || p.last == li || p.crossings.contains(&Crossing::Link(li))
+                })
+                .map(|p| p.id.as_str())
+                .collect();
+            if ps.is_empty() {
+                "none".into()
+            } else {
+                ps.join(",")
+            }
+        };
+        for (li, l) in g.links.iter().enumerate() {
             let to = match &l.partner {
                 Partner::Segment { segment, end } => end_txt(s, *segment, *end),
                 Partner::Human {
@@ -450,13 +645,45 @@ pub(crate) fn write_graph_table(
             };
             writeln!(
                 w,
-                "{sample_id}\t{}\tjunction\t{}\t{}\t{}\t-\t-\t-\t-\t{}\trows: {}",
+                "{sample_id}\t{}\tjunction\t{}\t{}\t{}\t-\t-\t-\t-\t{}\trows: {}; in paths: {}",
                 g.ty,
                 l.id,
                 end_txt(s, l.segment, l.end),
                 to,
                 l.molecules,
-                l.rows.join("; ")
+                l.rows.join("; "),
+                in_paths(li)
+            )?;
+        }
+        for p in &g.paths {
+            let mut walk: Vec<String> = Vec::new();
+            for (j, &(si, fwd)) in p.segments.iter().enumerate() {
+                if j > 0 {
+                    walk.push(match p.crossings[j - 1] {
+                        Crossing::Adjacency(i) => format!("A{}", i + 1),
+                        Crossing::Link(i) => g.links[i].id.clone(),
+                    });
+                }
+                let x = &s[si];
+                walk.push(if fwd {
+                    format!("{} {}→{}", x.id, x.start, x.end)
+                } else {
+                    format!("{} {}←{}", x.id, x.start, x.end)
+                });
+            }
+            writeln!(
+                w,
+                "{sample_id}\t{}\tpath\t{}\t{}\t{}\t-\t-\t-\t-\t{}\t{} | {} | {}; min_adjacency_depth={} weakest_step={}",
+                g.ty,
+                p.id,
+                g.links[p.first].id,
+                g.links[p.last].id,
+                p.min_join_molecules,
+                g.links[p.first].id,
+                walk.join(" "),
+                g.links[p.last].id,
+                p.min_adjacency_depth.map_or("-".to_string(), |d| d.to_string()),
+                p.weakest
             )?;
         }
     }
@@ -513,13 +740,22 @@ mod tests {
         }
     }
 
+    fn types() -> Vec<String> {
+        vec!["HPV16".into()]
+    }
+
     fn depth(len: usize) -> impl Fn(&str) -> Option<Vec<u64>> {
         move |_| Some(vec![10; len])
     }
 
     #[test]
     fn one_human_join_cuts_the_circle_once() {
-        let g = &build(&[row(880, "+", 300, "placed", None)], 10, depth(1000))[0];
+        let g = &build(
+            &[row(880, "+", 300, "placed", None)],
+            &types(),
+            10,
+            depth(1000),
+        )[0];
         assert_eq!(g.segments.len(), 1);
         let s = &g.segments[0];
         assert_eq!((s.start, s.end, s.length), (881, 880, 1000));
@@ -540,7 +776,7 @@ mod tests {
             row(100, "+", 40, "viral", Some((300, 350, true))),
             row(300, "-", 35, "viral", Some((60, 100, true))),
         ];
-        let g = &build(&rows, 10, depth(1000))[0];
+        let g = &build(&rows, &types(), 10, depth(1000))[0];
         let segs: Vec<(u32, u32)> = g.segments.iter().map(|s| (s.start, s.end)).collect();
         assert_eq!(segs, vec![(101, 299), (300, 100)]);
         assert_eq!(g.links.len(), 1);
@@ -566,7 +802,7 @@ mod tests {
             row(700, "+", 90, "viral_foldback", None),
             row(800, "+", 5, "placed", None),
         ];
-        let g = &build(&rows, 10, depth(1000))[0];
+        let g = &build(&rows, &types(), 10, depth(1000))[0];
         assert_eq!(
             g.segments.len(),
             1,
@@ -581,6 +817,7 @@ mod tests {
         // reads run ..200 then continue backward from 600 (opposite strand)
         let g = &build(
             &[row(200, "+", 30, "viral", Some((550, 600, false)))],
+            &types(),
             10,
             depth(1000),
         )[0];
@@ -597,6 +834,54 @@ mod tests {
                 segment: 0,
                 end: End::End
             }
+        );
+    }
+
+    #[test]
+    fn a_two_ended_integration_is_one_path() {
+        // human, then HPV16 3385 ... (around the genome's end) ... 880, then human
+        let rows = [
+            row(880, "+", 300, "placed", None),
+            row(3385, "-", 250, "placed", None),
+        ];
+        let g = &build(&rows, &types(), 10, depth(7906))[0];
+        assert_eq!(g.paths.len(), 1);
+        let p = &g.paths[0];
+        let s = &g.segments[p.segments[0].0];
+        assert_eq!((s.start, s.end), (3385, 880));
+        assert!(p.crossings.is_empty());
+        assert_eq!((p.min_join_molecules, p.weakest), (250, 250));
+    }
+
+    #[test]
+    fn a_deleted_stretch_ranks_below_the_join_that_skips_it() {
+        // human X at 500 (before), forward to 2000, a deletion join 2000 -> 3000, forward to 4000,
+        // human Y at 4000 (after); bases 2001-2999 have depth 1
+        let rows = [
+            row(500, "-", 50, "placed", None),
+            row(2000, "+", 30, "viral", Some((3000, 3050, true))),
+            row(4000, "+", 40, "placed", None),
+        ];
+        let d = |_: &str| {
+            Some(
+                (1..=8000u32)
+                    .map(|b| if (2001..=2999).contains(&b) { 1 } else { 100 })
+                    .collect::<Vec<u64>>(),
+            )
+        };
+        let g = &build(&rows, &types(), 10, d)[0];
+        assert_eq!(g.paths.len(), 2);
+        let best = &g.paths[0];
+        assert!(
+            best.crossings
+                .iter()
+                .any(|c| matches!(c, Crossing::Link(_))),
+            "the deletion path first"
+        );
+        assert_eq!(best.weakest, 30);
+        assert_eq!(
+            g.paths[1].weakest, 1,
+            "through the deleted stretch: depth 1"
         );
     }
 }
