@@ -480,13 +480,15 @@ const nm = (n, w) => `${fmt(n)} ${w}${n === 1 ? "" : "s"}`;
 // how many different sequences the other DNA starts with, over the bases next to the break
 const partnersTxt = n => `${nm(n, "different sequence")} in the ${fmt(R.partner_prefix ?? 20)} bases of other DNA next to the break`;
 // copies of one molecule share both ends on the contig, so different ends count different molecules
-const spansTxt = c => `${nm(c.distinct_spans, "different start–end position")} among ${nm(c.molecules_kept, "molecule")} examined (copies of one molecule share both ends)`;
+// a join's contig is built from its first pile_cap reads in input order; past that, molecules are counted, not examined
+const capTxt = c => c.reads_kept >= (R.pile_cap ?? 400) ? `, from the first ${fmt(R.pile_cap ?? 400)} reads across the join in input order` : "";
+const spansTxt = c => `${nm(c.distinct_spans, "different start–end position")} among ${nm(c.molecules_kept, "molecule")} examined${capTxt(c)} (copies of one molecule share both ends)`;
 const FILTER_MEANING = t => {
   const out = [];
-  const m = t.match(/-f (\S+)/); if (m) out.push(+m[1] & 2 ? "keeps only reads flagged as properly paired (both reads of a pair aligned to the same contig in the expected orientation)" : `keeps only reads with flag bits ${m[1]}`);
-  const q = t.match(/(?:-q|--min-MQ) (\S+)/); if (q) out.push(`keeps only reads with mapping quality ${q[1]} or more`);
+  const m = t.match(/-f (\S+)/); if (m) out.push(+m[1] & 2 ? "keeps only reads flagged as properly paired (both reads of a pair aligned to the same contig in the expected orientation). A pair with one read in the virus and the other in human DNA is not properly paired, so such pairs were removed: the joins on this page are only those that a single read crosses" : `keeps only reads with flag bits ${m[1]}`);
+  const q = t.match(/(?:-q|--min-MQ) (\S+)/); if (q) out.push(`keeps only reads with mapping quality ${q[1]} or more${+q[1] >= 1 ? " (reads that align equally well to several places have mapping quality 0)" : ""}`);
   const F = t.match(/-F (\S+)/); if (F) out.push(`drops reads with flag bits ${F[1]}`);
-  if (/-N /.test(t)) out.push("keeps or drops reads by a list of read names");
+  if (/-N /.test(t)) out.push("keeps or drops reads by a list of read names. The reads on this page are that selected set, so per-million figures are relative to it, not to the whole sequencing run");
   if (/-L /.test(t)) out.push("keeps reads in a list of regions");
   if (/-e /.test(t)) out.push("keeps reads matching an expression");
   return out.join("; ");

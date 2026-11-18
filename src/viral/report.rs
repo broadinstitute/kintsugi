@@ -517,6 +517,8 @@ struct Report<'a> {
     contig_views: usize,
     gene_annotation: bool,
     partner_prefix: usize,
+    /// Reads kept per join, in input order, for its contig (the rest are counted, not examined).
+    pile_cap: usize,
 }
 
 /// The coverage tracks shown: every type called `detected`, in table order.
@@ -604,6 +606,7 @@ pub(crate) fn write_report(
         contig_views: joins.contig_views,
         gene_annotation: joins.gene_annotation,
         partner_prefix: joins.partner_prefix,
+        pile_cap: super::junctions::PILE_CAP,
     };
     const TEMPLATE: &str = include_str!("report_template.html");
     let json = serde_json::to_string(&rep).context("failed to serialise viral report")?;
