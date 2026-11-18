@@ -420,6 +420,7 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
         args.reference.as_deref(),
         evidence,
     )?;
+    let mut graphs: Vec<graph::Graph> = Vec::new();
     if let Some(c) = &cov {
         let depth = |ty: &str| {
             idx.types
@@ -429,14 +430,17 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
         };
         junctions::mark_fixed_gaps(&mut jrows, depth);
         junctions::mark_foldbacks(&mut jrows, depth);
-        if let Some(p) = &args.graph_output {
+        // segments, links and paths: for the graph TSV and the report's reconstruction section
+        if args.graph_output.is_some() || args.html_report.is_some() {
             let detected: Vec<String> = table
                 .rows
                 .iter()
                 .filter(|r| r.call == "detected")
                 .map(|r| r.ty.clone())
                 .collect();
-            let graphs = graph::build(&jrows, &detected, args.event_min_molecules, depth);
+            graphs = graph::build(&jrows, &detected, args.event_min_molecules, depth);
+        }
+        if let Some(p) = &args.graph_output {
             graph::write_graph_table(&graphs, &args.sample_id, args.event_min_molecules, p)?;
         }
     }
@@ -616,6 +620,7 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
                     .count(),
                 contig_views: args.site_views,
                 gene_annotation: args.gene_annotation.is_some(),
+                graphs: &graphs,
                 partner_prefix: args.partner_prefix,
             },
             &args.index,

@@ -72,6 +72,9 @@ pub(crate) struct Joins<'a> {
     /// Bases of the other DNA, next to the break, that tell a join's partner sequences apart
     /// (--partner-prefix).
     pub partner_prefix: usize,
+    /// Per detected type: its genome cut into segments at its joins, and the paths through them
+    /// (the reconstruction section).
+    pub graphs: &'a [super::graph::Graph],
 }
 
 /// A viral type's position record, its length and genes, for drawing its genome.
@@ -517,6 +520,7 @@ struct Report<'a> {
     contig_views: usize,
     gene_annotation: bool,
     partner_prefix: usize,
+    graphs: &'a [super::graph::Graph],
     /// Reads kept per join, in input order, for its contig (the rest are counted, not examined).
     pile_cap: usize,
 }
@@ -606,6 +610,7 @@ pub(crate) fn write_report(
         contig_views: joins.contig_views,
         gene_annotation: joins.gene_annotation,
         partner_prefix: joins.partner_prefix,
+        graphs: joins.graphs,
         pile_cap: super::junctions::PILE_CAP,
     };
     const TEMPLATE: &str = include_str!("report_template.html");
@@ -758,6 +763,7 @@ mod tests {
                 contig_views: 50,
                 gene_annotation: true,
                 partner_prefix: 20,
+                graphs: &[],
             },
             Path::new("i.tsv"),
             Path::new("v.fa"),

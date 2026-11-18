@@ -114,6 +114,11 @@
   .tcard .site .loc{font-weight:600} .tcard ul{margin:4px 0 0;padding-left:18px} .tcard li{margin:2px 0}
   .tcard .also{border-top:1px solid var(--line);margin-top:6px;padding-top:6px;font-size:13px}
   .tcard .also b{font-weight:600}
+  .rc{background:var(--card);border:1px solid var(--line);border-left:4px solid #7c3aed;border-radius:8px;padding:10px 12px;margin:10px 0}
+  .rc h3{margin:0 0 4px;font-size:15px} .rc .path{border-top:1px solid var(--line);padding:8px 0 4px} .rc .path:first-of-type{border-top:none}
+  .rc svg{width:100%;height:auto;display:block} .rc svg text{fill:var(--fg);font-size:12px} .rc svg text.m{fill:var(--muted);font-size:11px}
+  .rc .hv{fill:rgba(124,58,237,.18);stroke:#7c3aed;stroke-width:1.5} .rc .hu{fill:rgba(14,116,144,.15);stroke:#0e7490;stroke-width:1.5}
+  .rc .jx{stroke:var(--chim);stroke-width:2} .rc .ar{fill:#7c3aed} .rc .arh{fill:#0e7490}
   .tcard .pairline{stroke:var(--fg);stroke-opacity:.7;stroke-width:1.6} .tcard g.tf.sel .pairline, .tcard g.tf:hover .pairline{stroke:#f59e0b;stroke-opacity:1}
   .tcard g.tf{cursor:pointer} .tcard g.tf:hover rect.kept, .tcard g.tf.sel rect.kept{fill:#f59e0b} .tcard g.tf.sel .thread{stroke:#f59e0b;stroke-opacity:1}
   .evtab th[data-s]{cursor:pointer;user-select:none} .evtab th[data-s]:hover{color:var(--fg)}
@@ -129,6 +134,9 @@
 <p class="muted" id="evintro"></p>
 <label class="muted" style="font-size:13px"><input type="checkbox" id="showfilt" style="vertical-align:-2px"> Show filtered events</label>
 <table id="events" class="evtab"></table>
+<h2>Reconstruction</h2>
+<p class="muted" id="recintro"></p>
+<div id="recon"></div>
 <h2>More detail</h2>
 <details class="more"><summary>HPV types</summary>
 <div class="cards" id="cards"></div>
@@ -959,6 +967,108 @@ function runTxt(a, b){
 /* One card per detected HPV type: what was found, then each of its events with 10 or more molecules,
    stated as measurements (where, which ends are seen, how the ends lie), then what else was
    measured for the type. No call is made. */
+/* ---- reconstruction: paths through a type's genome segments ------------------------------------
+   The graph (built in graph.rs) cuts each detected type's genome at its joins with MIN or more
+   molecules; a path enters from a join to human (or other) DNA, runs through segments, crossing
+   between them where they meet in the reference genome or over a join within the virus, and leaves
+   over another join to human or other DNA. Drawn left to right: the human flank, the viral blocks
+   (segments that meet as in the reference merged into one block), the other human flank. */
+function recon(){
+  const GR = R.graphs || [], MIN = R.event_min_molecules ?? 10;
+  el("recintro").innerHTML = `Each detected type's genome cut into segments at its joins with ${MIN} or more molecules (fold-backs, splice-labelled joins and variants do not cut), and the ways through those segments from one join to human DNA to another: ` +
+    `a path enters from a join, runs through segments (each at most once), crossing where they meet in the reference genome or over a join within the virus, and leaves over another join. ` +
+    `<b>weakest step</b>: the fewest molecules at its joins or the lowest read depth where it crosses between segments as in the reference, whichever is lower (depth counts reads, an upper bound on molecules, so a stretch the sample lacks is a weak step). ` +
+    `Paths are listed strongest first; they can share joins and contradict one another. No path is called.`;
+  if (!GR.length || !GR.some(g => g.paths.length)) { el("recon").innerHTML = `<p class="muted">No path: no detected type has two joins to human or other DNA with ${MIN} or more molecules that its segments connect.</p>`; return; }
+  el("recon").innerHTML = GR.filter(g => g.paths.length).map((g, gi) => {
+    const shown = 3, P = g.paths;
+    const body = P.map((p, i) => `<div class="path"${i >= shown ? ` data-more="${gi}" style="display:none"` : ""}>${pathSVG(g, p)}${pathMeta(g, p)}</div>`).join("");
+    const unexp = g.links.filter((l, li) => !P.some(p => p.first === li || p.last === li || p.crossings.some(c => c.kind === "link" && c.index === li)));
+    return `<div class="rc"><h3>${esc(g.type)}: ${nm(P.length, "path")}</h3>` +
+      `<div class="legend">genome cut into ${nm(g.segments.length, "segment")} at ${nm(g.links.length, "join")} with ${MIN} or more molecules` +
+      (unexp.length ? ` · in no listed path: ${unexp.map(l => `${l.id} (${fmt(l.molecules)} molecules)`).join(", ")}` : " · every such join is in a listed path") + `</div>` +
+      body + (P.length > shown ? `<div><button class="link" data-showmore="${gi}">Show all ${P.length} paths</button></div>` : "") + `</div>`;
+  }).join("");
+  document.querySelectorAll("[data-showmore]").forEach(b => b.addEventListener("click", () => {
+    document.querySelectorAll(`[data-more="${b.dataset.showmore}"]`).forEach(d => { d.style.display = ""; }); b.remove(); }));
+}
+// a path's viral blocks: runs of segments that meet as in the reference, split at joins within the
+// virus; shown so that the first block reads forward along the genome when it can
+function pathBlocks(g, p){
+  let segs = p.segments.map(([s, f]) => [s, f]), cross = p.crossings.slice(), first = p.first, last = p.last;
+  if (!segs[0][1]) { segs = segs.reverse().map(([s, f]) => [s, !f]); cross = cross.reverse(); [first, last] = [last, first]; }
+  const blocks = []; let cur = null;
+  segs.forEach(([si, fwd], i) => {
+    const s = g.segments[si], a = fwd ? s.start : s.end, b = fwd ? s.end : s.start;
+    const c = i > 0 ? cross[i - 1] : null;
+    if (!cur || (c && c.kind === "link")) { cur = {fwd, from: a, to: b, len: s.length, segs: [s.id], joinIn: c && c.kind === "link" ? g.links[c.index] : null}; blocks.push(cur); }
+    else { cur.to = b; cur.len += s.length; cur.segs.push(s.id); }
+  });
+  // a block runs past the genome's last base when it ends before it starts, in its direction
+  for (const k of blocks) k.wraps = k.fwd ? k.to < k.from : k.to > k.from;
+  return {blocks, first: g.links[first], last: g.links[last]};
+}
+// the genes a block covers, whole or in part, on a circular genome
+function blockGenes(ty, k){
+  const G = (R.genomes || {})[ty]; if (!G) return [];
+  const L = G.length, lo = k.fwd ? k.from : k.to, hi = k.fwd ? k.to : k.from;
+  const arcs = lo <= hi ? [[lo, hi]] : [[lo, L], [1, hi]];
+  const out = [];
+  for (const [n, a, b] of G.genes){
+    const cov = arcs.reduce((s, [x, y]) => s + Math.max(0, Math.min(b, y) - Math.max(a, x) + 1), 0);
+    if (cov > 0) out.push(cov >= b - a + 1 ? n : `${n} (part)`);
+  }
+  return out;
+}
+function humanEnd(l){
+  if (l.partner.kind === "human") return {lab: `${l.partner.chrom}:${fmt(l.partner.pos)}`, tip: `human ${l.partner.chrom}:${fmt(l.partner.pos)}, direction ${l.partner.direction === "-" ? "−" : "+"} (junctions TSV)`, human: true};
+  return {lab: l.partner.label ? `${l.partner.class.replace("_", " ")} ${l.partner.label}` : l.partner.class.replace("_", " "), tip: "other DNA with no single human position", human: false};
+}
+function pathSVG(g, p){
+  const {blocks, first, last} = pathBlocks(g, p);
+  const W = 1000, HW = 150, gap = 46, y = 34, h = 26;
+  const inner = W - 2 * HW - 2 * 8 - gap * (blocks.length - 1);
+  const tot = blocks.reduce((s, k) => s + k.len, 0) || 1;
+  const widths = blocks.map(k => Math.max(70, inner * k.len / tot));
+  const scale = inner / widths.reduce((s, w) => s + w, 0);
+  let x = HW + 8, o = "";
+  const A = humanEnd(first), B = humanEnd(last);
+  o += `<g><title>${esc(A.tip)}</title><rect class="hu" x="0" y="${y}" width="${HW}" height="${h}" rx="4"/><text x="${HW / 2}" y="${y + 17}" text-anchor="middle">${esc(A.lab)}</text></g>`;
+  o += `<text class="m" x="${HW / 2}" y="${y - 6}" text-anchor="middle">${esc(first.id)} · ${fmt(first.molecules)} mol</text>`;
+  blocks.forEach((k, i) => {
+    const w = widths[i] * scale;
+    if (i > 0){ const j = k.joinIn, mx = x - gap / 2;
+      o += `<line class="jx" x1="${x - gap + 4}" x2="${x - 4}" y1="${y + h / 2}" y2="${y + h / 2}" stroke-dasharray="4 3"/>`;
+      o += `<text class="m" x="${mx}" y="${y - 6}" text-anchor="middle">${esc(j.id)} · ${fmt(j.molecules)}</text>`; }
+    const lab = `${esc(g.type)} ${fmt(k.from)} ${k.fwd ? "→" : "←"} ${fmt(k.to)}`;
+    o += `<g><title>${lab} · ${fmt(k.len)} bases · segments ${k.segs.join(", ")}${k.wraps ? ` · runs past base ${fmt(g.length)} to 1` : ""}</title>` +
+      `<rect class="hv" x="${x}" y="${y}" width="${w}" height="${h}" rx="4"/>`;
+    // direction chevrons along the block
+    for (let cx = x + 14; cx < x + w - 10; cx += 46) o += k.fwd ? `<path class="ar" d="M${cx},${y + 8} l6,5 l-6,5 z"/>` : `<path class="ar" d="M${cx + 6},${y + 8} l-6,5 l6,5 z"/>`;
+    o += `</g><text x="${x + w / 2}" y="${y + h + 15}" text-anchor="middle">${lab}${k.wraps ? " (past the end)" : ""}</text>`;
+    const gn = blockGenes(g.type, k);
+    if (gn.length) o += `<text class="m" x="${x + w / 2}" y="${y + h + 30}" text-anchor="middle">${esc(gn.join(" · "))}</text>`;
+    x += w + gap;
+  });
+  const bx = W - HW;
+  o += `<g><title>${esc(B.tip)}</title><rect class="hu" x="${bx}" y="${y}" width="${HW}" height="${h}" rx="4"/><text x="${bx + HW / 2}" y="${y + 17}" text-anchor="middle">${esc(B.lab)}</text></g>`;
+  o += `<text class="m" x="${bx + HW / 2}" y="${y - 6}" text-anchor="middle">${esc(last.id)} · ${fmt(last.molecules)} mol</text>`;
+  const aria = `${A.lab}, then ${blocks.map(k => `${g.type} ${k.from} to ${k.to}`).join(", then ")}, then ${B.lab}`;
+  return `<svg viewBox="0 0 ${W} ${y + h + 40}" role="img" aria-label="${esc(aria)}">${o}</svg>`;
+}
+function pathMeta(g, p){
+  const {first, last} = pathBlocks(g, p);
+  const A = humanEnd(first), B = humanEnd(last);
+  let far = "";
+  if (A.human && B.human){
+    far = first.partner.chrom === last.partner.chrom
+      ? ` · the human flanks are ${kb(Math.abs(first.partner.pos - last.partner.pos))} apart on ${esc(first.partner.chrom)}`
+      : ` · the human flanks are on different chromosomes`;
+  }
+  return `<div class="legend"><b>${esc(p.id)}</b> · weakest step ${fmt(p.weakest)} · fewest molecules at a join ${fmt(p.min_join_molecules)}` +
+    (p.min_adjacency_depth != null ? ` · lowest depth where segments meet as in the reference ${fmt(p.min_adjacency_depth)} reads` : "") + far + `</div>`;
+}
+
 function typeCards(){
   const t = R.typing, det = t.rows.filter(r => r.call === "detected");
   const MIN = R.event_min_molecules ?? 10, V = R.views || [], U = R.unplaced || [];
@@ -1156,7 +1266,7 @@ function events(){
   });
 }
 
-header(); summary(); types(); tracks(); events(); typeCards(); joins(); settings();
+header(); summary(); types(); tracks(); events(); typeCards(); recon(); joins(); settings();
 </script>
 </body>
 </html>
