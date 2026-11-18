@@ -605,6 +605,7 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
                     .count(),
                 contig_views: args.site_views,
                 gene_annotation: args.gene_annotation.is_some(),
+                partner_prefix: args.partner_prefix,
             },
             &args.index,
             &args.viral_fasta,

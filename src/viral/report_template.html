@@ -241,11 +241,12 @@ function joins(){
     `${fmt(R.adapter_trimmed)} reads ran into sequencing adapter and were cut at it before joins were looked for. ` +
     `<b>class</b>: <i>placed</i> (at least half of the other DNA's k-mers are human, and its genome-unique k-mers give a position), <i>human_unplaced</i> (at least half human, no genome-unique k-mer: a repeat), ` +
     `<i>not_human</i> (fewer than half of its k-mers are in the human genome), <i>too_short</i> (too few bases to test), <i>viral</i> (the other DNA matches a viral genome: a join within the virus). ` +
-    `<b>viral wall</b>: the last viral base before the other DNA (the first, when the other DNA comes before it). <b>side</b>: <i>+</i> the other DNA is after the wall along the viral genome, <i>−</i> before it. ` +
+    `<b>break</b>: the last viral base before the other DNA (the first, when the other DNA comes before it). <b>side</b>: <i>+</i> the other DNA is after the break along the viral genome, <i>−</i> before it. ` +
+    `<b>other-DNA sequences</b>: how many different sequences the ${fmt(R.partner_prefix ?? 20)} bases of other DNA next to the break take across the join's molecules. ` +
     `A human site in grey is not a placement: it is where the few genome-unique k-mers of a <i>not_human</i> partner landed.` +
     (R.placement ? "" : " Placement was not run (no --reference-positions).") +
     (R.junctions_total > J.length ? ` The page carries the first ${fmt(J.length)}; the TSV has all.` : "");
-  const head = "<tr><th>type</th><th>viral wall</th><th>side</th><th>molecules</th><th>reads</th><th>partners</th><th>class</th><th>human site</th><th>k-mers agreeing</th><th>human share</th></tr>";
+  const head = "<tr><th>type</th><th>break</th><th>side</th><th>molecules</th><th>reads</th><th>other-DNA sequences</th><th>class</th><th>human site</th><th>k-mers agreeing</th><th>human share</th></tr>";
   const row = r => `<tr><td>${esc(r.type)}</td><td class="n">${fmt(r.viral_wall)}</td><td>${r.partner_side}</td><td class="n">${fmt(r.molecules)}</td>` +
     `<td class="n">${fmt(r.reads)}</td><td class="n">${fmt(r.distinct_partners)}</td><td>${r.partner_class.replace("_"," ")}</td>` +
     `<td class="mono${r.partner_class === "placed" ? "" : " muted"}" title="${r.partner_class === "placed" ? "" : "Not a placement: where the partner's few genome-unique k-mers landed"}">${r.human_chrom ? esc(r.human_chrom) + ":" + fmt(r.human_pos) + " " + r.human_direction : "—"}</td>` +
@@ -441,7 +442,7 @@ function contigCard(r){
   const mates = `${fmt(both)} of ${fmt(F.length)} fragments drawn with both reads` + (off ? ` · ${fmt(off)} whose mate shares too little with the contig to place` : "") + (miss ? ` · ${fmt(miss)} whose mate was not found` : "");
   const shown = F.length < r.molecules ? `Showing ${fmt(F.length)} of ${fmt(r.molecules)} molecules, those reaching furthest across the join. ` : "";
   return `<div class="ev"><h4>${title}</h4>` +
-    `<div class="meta">${fmt(r.molecules)} molecules · ${fmt(r.reads)} reads · ${nm(r.distinct_partners, "distinct partner start")}` +
+    `<div class="meta">${fmt(r.molecules)} molecules · ${fmt(r.reads)} reads · ${partnersTxt(r.distinct_partners)}` +
     (placed ? ` · ${fmt(r.placed_kmers_agree)} of ${fmt(r.placed_kmers)} placed k-mers agree` : "") + ` · contig ${fmt(n)} bases · ${mates}</div>` +
     restLine + otherLine +
     (r.shared_bases ? (() => {
@@ -476,6 +477,10 @@ function vspan(ty, a, b, down){
 // genes near it (older reports, which lack the field, were all made with one)
 const GENES = () => R.gene_annotation !== false;
 const nm = (n, w) => `${fmt(n)} ${w}${n === 1 ? "" : "s"}`;
+// how many different sequences the other DNA starts with, over the bases next to the break
+const partnersTxt = n => `${nm(n, "different sequence")} in the ${fmt(R.partner_prefix ?? 20)} bases of other DNA next to the break`;
+// copies of one molecule share both ends on the contig, so different ends count different molecules
+const spansTxt = c => `${nm(c.distinct_spans, "different start–end position")} among ${nm(c.molecules_kept, "molecule")} examined (copies of one molecule share both ends)`;
 const FILTER_MEANING = t => {
   const out = [];
   const m = t.match(/-f (\S+)/); if (m) out.push(+m[1] & 2 ? "keeps only reads flagged as properly paired (both reads of a pair aligned to the same contig in the expected orientation)" : `keeps only reads with flag bits ${m[1]}`);
@@ -735,7 +740,7 @@ function pathCard(v, vi){
     const r = (v.drawn || []).find(d => d.viral_wall === e.viral_wall && d.human_pos === e.human_pos);
     const c = r && r.contig;
     return `${label} (${esc(v.type)} base ${fmt(e.viral_wall)}, human ${esc(v.chrom)}:${fmt(e.human_pos)}): ${nm(e.molecules, "molecule")}` +
-      (c ? `, ${nm(c.distinct_spans, "distinct fragment span")} among ${nm(c.molecules_kept, "molecule")} examined` : "") +
+      (c ? `, ${spansTxt(c)}` : "") +
       (r && r.placed_kmers != null ? `, ${fmt(r.placed_kmers_agree)} of ${fmt(r.placed_kmers)} placed k-mers give this position` : "") +
       (r && r.splice_shift != null ? `; splice signals at the joint (GT after the ${r.partner_side === "+" ? esc(v.type) : "human"} part, AG before the ${r.partner_side === "+" ? "human" : esc(v.type)} part${r.splice_shift ? `, the joint placed ${Math.abs(r.splice_shift)} base${Math.abs(r.splice_shift) === 1 ? "" : "s"} over within shared bases` : ""}), as an intron spliced out of an RNA leaves` : "") + ".";
   };
@@ -762,7 +767,7 @@ function pathCard(v, vi){
 const UNPL_WHY = {
   human_unplaced: "human DNA that is not unique in the genome (a repeat), so it has no single position",
   not_human: "DNA of which fewer than half the k-mers are in the human genome",
-  too_short: "too little sequence past the wall to tell what it is",
+  too_short: "too little sequence past the break to tell what it is",
   unplaced: "DNA that was not placed (no --reference-positions)",
 };
 // a break where the reads carry on along the same genome next to the wall: what the other side matches
@@ -777,7 +782,7 @@ const varTxt = x => { const v = x.partner_viral, near = x.partner_side === "-" ?
 const UNPL_SHORT = {human_unplaced: "human repeat", not_human: "not human", too_short: "too short to tell", unplaced: "not placed", viral: "viral"};
 // viral sequence between the wall and the other DNA (a piece of a viral genome joined in between)
 const wallViralTxt = r => { const w = r.wall_viral; if (!w) return "";
-  return ` · ${nm(w.bases, "base")} next to the wall match ${pvTxt(w)} (${fmt(w.mismatches)} mismatch${w.mismatches === 1 ? "" : "es"}, ${w.same_strand ? "on the same strand as the join's viral side" : "on the opposite strand"})`; };
+  return ` · ${nm(w.bases, "base")} next to the break match ${pvTxt(w)} (${fmt(w.mismatches)} mismatch${w.mismatches === 1 ? "" : "es"}, ${w.same_strand ? "on the same strand as the join's viral side" : "on the opposite strand"})`; };
 // a join whose other side is viral sequence: where on which genome
 const pvTxt = v => `${esc(v.type)} ${vspan(v.type, v.start, v.end, !v.same_strand)}`;
 const otherShort = r => r.partner_viral ? pvTxt(r.partner_viral) : (UNPL_SHORT[r.partner_class] || esc(r.partner_class));
@@ -828,7 +833,7 @@ function unplCard(r, i){
   const share = r.partner_human_kmer_share == null ? "" : ` · ${(100 * r.partner_human_kmer_share).toFixed(0)}% of the other DNA's k-mers are human`;
   const c = r.contig;
   return `<div class="gp">` +
-    `<div class="meta">${fmt(r.molecules)} molecules${c ? ` · ${nm(c.distinct_spans, "distinct fragment span")} among ${nm(c.molecules_kept, "molecule")} examined` : ""} · ${fmt(r.reads)} reads · ${nm(r.distinct_partners, "distinct partner start")}${share}</div>` +
+    `<div class="meta">${fmt(r.molecules)} molecules${c ? ` · ${spansTxt(c)}` : ""} · ${fmt(r.reads)} reads · ${partnersTxt(r.distinct_partners)}${share}</div>` +
     `<p class="story">The other DNA is ${otherWhy(r)}. It lies ${r.partner_side === "+" ? "after" : "before"} ${esc(r.type)} base ${fmt(r.viral_wall)} (the arrow).</p>` +
     genomeStrip(r) +
     (c ? `<div><button class="link" data-u="${i}">Show the reads across this join</button></div><div class="gpc" id="upc${i}"></div>` : `<div>${`<span class="muted">Reads not drawn: the report draws the reads across the join for the ${fmt(R.contig_views ?? 50)} joins with no human position that have the most molecules (--site-views).</span>`}</div>`) + `</div>`;
@@ -837,8 +842,8 @@ function unplCard(r, i){
    stretch of the same genome further on, so the bases between are not in them. */
 function vvCard(e){
   const a = e.r, b = e.s, ty = esc(a.type), adj = r => r.partner_side === "-" ? r.partner_viral.end : r.partner_viral.start;
-  const side = (r, i) => `<li>The join at ${ty} base ${fmt(r.viral_wall)} (${nm(r.molecules, "molecule")}, ${fmt(r.reads)} reads): its other side, ${r.partner_side === "+" ? "after" : "before"} the wall, is ${otherWhy(r)}.` +
-    (r.unmatched_bases ? ` ${nm(r.unmatched_bases.length, "base")} next to the wall match neither: <code>${esc(r.unmatched_bases)}</code>.` : "") +
+  const side = (r, i) => `<li>The join at ${ty} base ${fmt(r.viral_wall)} (${nm(r.molecules, "molecule")}, ${fmt(r.reads)} reads): its other side, ${r.partner_side === "+" ? "after" : "before"} the break, is ${otherWhy(r)}.` +
+    (r.unmatched_bases ? ` ${nm(r.unmatched_bases.length, "base")} next to the break match neither: <code>${esc(r.unmatched_bases)}</code>.` : "") +
     (r.contig ? ` <button class="link" data-u="${i}">Show the reads across this join</button><div class="gpc" id="upc${i}"></div>` : " " + `<span class="muted">Reads not drawn: the report draws the reads across the join for the ${fmt(R.contig_views ?? 50)} joins with no human position that have the most molecules (--site-views).</span>`) + `</li>`;
   const same = adj(a) === b.viral_wall && adj(b) === a.viral_wall;
   return `<div class="gp"><p class="story">Reads run from ${ty} base ${fmt(a.viral_wall)}${vvMid(a, b)} ${ty} base ${fmt(adj(a))}` +
@@ -1041,7 +1046,7 @@ function events(){
     (R.foldbacks ? `; ${nm(R.foldbacks, "join")} that turn${R.foldbacks === 1 ? "s" : ""} onto the other strand of the same genome within 500 bases, in under 5% of the reads there, ${R.foldbacks === 1 ? "is" : "are"} not events (such a turn is what a molecule folding back on itself in library preparation gives; junctions TSV, viral_foldback)` : "") +
     (R.unplaced_unlisted ? `; ${nm(R.unplaced_unlisted, "join")} with no human position and fewer than ${LIST} molecules ${R.unplaced_unlisted === 1 ? "is" : "are"} not listed (junctions TSV)` : "") +
     `. Click an event to open it; click a column heading to sort by it (first order: placed human sites, then joins within the viral genome, then joins with no single human position, each by molecules; a join within the viral genome counts the larger of its two sides).`;
-  const COLS = [["type", "62px"], ["where", "20%"], ["genes", "22%"], ["HPV base(s)", "12%"], ["molecules", "9%"], [`ends with ${MIN}+ molecules`, "10%"], ["distinct fragment spans", "11%"], ["rule", ""]];
+  const COLS = [["type", "62px"], ["where", "20%"], ["genes", "22%"], ["HPV base(s)", "12%"], ["molecules", "9%"], [`ends with ${MIN}+ molecules`, "10%"], ["different start–end positions / molecules examined", "11%"], ["rule", ""]];
   // sort keys per column: numbers sort high first, text A to Z; placed sites before other joins where the column is about place
   const plain = s => String(s).replace(/<[^>]*>/g, "");
   const chromN = c => { const x = c.replace(/^chr/, ""); return /^\d+$/.test(x) ? +x : x === "X" ? 23 : x === "Y" ? 24 : 25; };

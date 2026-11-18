@@ -69,6 +69,9 @@ pub(crate) struct Joins<'a> {
     pub contig_views: usize,
     /// A gene annotation was given (--gene-annotation): without one, sites have no genes to name.
     pub gene_annotation: bool,
+    /// Bases of the other DNA, next to the break, that tell a join's partner sequences apart
+    /// (--partner-prefix).
+    pub partner_prefix: usize,
 }
 
 /// A viral type's position record, its length and genes, for drawing its genome.
@@ -513,6 +516,7 @@ struct Report<'a> {
     splices: usize,
     contig_views: usize,
     gene_annotation: bool,
+    partner_prefix: usize,
 }
 
 /// The coverage tracks shown: every type called `detected`, in table order.
@@ -599,6 +603,7 @@ pub(crate) fn write_report(
         splices: joins.splices,
         contig_views: joins.contig_views,
         gene_annotation: joins.gene_annotation,
+        partner_prefix: joins.partner_prefix,
     };
     const TEMPLATE: &str = include_str!("report_template.html");
     let json = serde_json::to_string(&rep).context("failed to serialise viral report")?;
@@ -749,6 +754,7 @@ mod tests {
                 splices: 0,
                 contig_views: 50,
                 gene_annotation: true,
+                partner_prefix: 20,
             },
             Path::new("i.tsv"),
             Path::new("v.fa"),
