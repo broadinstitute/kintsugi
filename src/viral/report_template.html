@@ -263,7 +263,7 @@ function joins(){
 /* The reads across a join, drawn as the fusion report draws its pileup: one row per fragment (read
    pair), the reads placed on the contig, a mismatch as a red block under its base, a no-call (N)
    as a grey block, the two reads of a pair joined by a grey line, or a beige block where they
-   overlap; the contig at the bottom over its two sides' colours, the join as an orange line. */
+   overlap; the contig at the bottom over its two sides' colours, the join as an orange line (a band with a line at each edge where the join spans bases). */
 const PB = 8, PROW = 13, PTOP = 18, PREF = 48;
 const pAttr = o => Object.entries(o).map(([k, v]) => `${k}="${v}"`).join(" ");
 function pileSVG(r, pid){
@@ -309,9 +309,14 @@ function pileSVG(r, pid){
   // sit anywhere across them), a grey dashed band over bases neither spells
   const hN = (r.shared_bases || "").length, uN = (r.unmatched_bases || "").length, vL0 = c.viral_left;
   const band = (from, n, style, tip) => n ? `<rect ${pAttr({x: from * PB, y: PTOP - 4, width: n * PB, height: refTop + 32 - (PTOP - 4)})} style="pointer-events:none;${style}"><title>${tip}</title></rect>` : "";
-  o += band(vL0 ? J - hN : J, hN, "fill:var(--chim);fill-opacity:.16", `${hN} bases both sides spell: ${esc(r.shared_bases || "")}`);
-  o += band(vL0 ? J : J - uN, uN, "fill:var(--pmuted);fill-opacity:.12;stroke:var(--pmuted);stroke-dasharray:3 3", `${uN} bases neither side spells: ${esc(r.unmatched_bases || "")}`);
-  o += `<line ${pAttr({x1: J * PB, x2: J * PB, y1: PTOP - 4, y2: refTop + 28, stroke: "var(--chim)", "stroke-width": 1.5})} style="pointer-events:none"/>`;
+  // as the fusion report does: a band carries a line at each of its edges; a clean join is one line
+  const edge = (x, stroke, dash) => `<line ${pAttr({x1: x * PB, x2: x * PB, y1: PTOP - 4, y2: refTop + 28, stroke, "stroke-width": 1.5})}${dash ? ` stroke-dasharray="${dash}"` : ""} style="pointer-events:none"/>`;
+  const hFrom = vL0 ? J - hN : J, uFrom = vL0 ? J : J - uN;
+  o += band(hFrom, hN, "fill:var(--chim);fill-opacity:.16", `${hN} bases both sides spell: ${esc(r.shared_bases || "")}`);
+  o += band(uFrom, uN, "fill:var(--pmuted);fill-opacity:.22", `${uN} bases neither side spells: ${esc(r.unmatched_bases || "")}`);
+  if (hN) o += edge(hFrom, "var(--chim)") + edge(hFrom + hN, "var(--chim)");
+  if (uN) o += edge(uFrom, "var(--pmuted)", "3 2") + edge(uFrom + uN, "var(--pmuted)", "3 2");
+  if (!hN && !uN) o += edge(J, "var(--chim)");
   return `<div class="pile-wrap" data-pid="${pid}" data-jx="${J * PB}"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="reads across the join">${o}</svg></div>`;
 }
 // Scroll each pileup so the join is in view.
