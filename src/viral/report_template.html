@@ -206,7 +206,7 @@ function track(t){
     <line class="hair" x1="0" x2="0" y1="${T}" y2="${T+ph}" style="display:none"/>
     <rect x="${L}" y="${T}" width="${pw}" height="${ph}" fill="transparent"/></svg>`;
   const div = document.createElement("div"); div.className = "track";
-  div.innerHTML = `<div><b>${esc(t.type)}</b> <span class="muted">along ${esc(t.record)} (${fmt(t.length)} bases) · covered ${(100*t.covered).toFixed(1)}% · max depth ${fmt(t.max_depth)} · bins of ${t.bin_size} bases, mean depth</span></div>` + svg;
+  div.innerHTML = `<div><b>${esc(t.type)}</b> <span class="muted">along ${esc(t.record)} (${fmt(t.length)} bases) · covered ${(100*t.covered).toFixed(1)}% · max depth at a single base ${fmt(t.max_depth)} · drawn as the mean depth of ${t.bin_size}-base bins (the axis tops out at the highest bin)</span></div>` + svg;
   const s = div.querySelector("svg"), hair = s.querySelector(".hair"), tip = el("tip");
   s.addEventListener("mousemove", e => {
     const r = s.getBoundingClientRect(), vx = (e.clientX - r.left) * W / r.width;
@@ -247,9 +247,9 @@ function joins(){
     (R.placement ? "" : " Placement was not run (no --reference-positions).") +
     (R.junctions_total > J.length ? ` The page carries the first ${fmt(J.length)}; the TSV has all.` : "");
   const head = "<tr><th>type</th><th>break</th><th>side</th><th>molecules</th><th>reads</th><th>other-DNA sequences</th><th>class</th><th>human site</th><th>k-mers agreeing</th><th>human share</th></tr>";
-  const row = r => `<tr><td>${esc(r.type)}</td><td class="n">${fmt(r.viral_wall)}</td><td>${r.partner_side}</td><td class="n">${fmt(r.molecules)}</td>` +
+  const row = r => `<tr><td>${esc(r.type)}</td><td class="n">${fmt(r.viral_wall)}</td><td>${r.partner_side === "-" ? "−" : "+"}</td><td class="n">${fmt(r.molecules)}</td>` +
     `<td class="n">${fmt(r.reads)}</td><td class="n">${fmt(r.distinct_partners)}</td><td>${r.partner_class.replace("_"," ")}</td>` +
-    `<td class="mono${r.partner_class === "placed" ? "" : " muted"}" title="${r.partner_class === "placed" ? "" : "Not a placement: where the partner's few genome-unique k-mers landed"}">${r.human_chrom ? esc(r.human_chrom) + ":" + fmt(r.human_pos) + " " + r.human_direction : "—"}</td>` +
+    `<td class="mono${r.partner_class === "placed" ? "" : " muted"}" title="${r.partner_class === "placed" ? "" : "Not a placement: where the partner's few genome-unique k-mers landed"}">${r.human_chrom ? esc(r.human_chrom) + ":" + fmt(r.human_pos) + " " + (r.human_direction === "-" ? "−" : "+") : "—"}</td>` +
     `<td class="n">${r.placed_kmers == null ? "—" : fmt(r.placed_kmers_agree) + " / " + fmt(r.placed_kmers)}</td>` +
     `<td class="n">${r.partner_human_kmer_share == null ? "—" : (100*r.partner_human_kmer_share).toFixed(0) + "%"}</td></tr>`;
   const render = list => { el("joins").innerHTML = head + (list.length ? list.map(row).join("") : `<tr><td colspan="10" class="muted">No candidate join.</td></tr>`); };
@@ -402,7 +402,7 @@ function contigCard(r){
   const vLen = c.viral_left ? J : n - J, oLen = n - vLen;
   const placed = r.partner_class === "placed" && c.human_span;
   const vTxt = `${esc(r.type)} ${vspan(r.type, c.viral_span[0], c.viral_span[1], false)}`;
-  const oTxt = placed ? `${esc(c.human_span[0])}:${fmt(c.human_span[1])}–${fmt(c.human_span[2])}` : r.partner_viral ? pvTxt(r.partner_viral) :
+  const oTxt = placed ? `${esc(c.human_span[0])}:${fmt(Math.min(c.human_span[1], c.human_span[2]))}–${fmt(Math.max(c.human_span[1], c.human_span[2]))}` : r.partner_viral ? pvTxt(r.partner_viral) :
     ({not_human:"not human", human_unplaced:"human, not placeable (repeat)", too_short:"too short to place", unplaced:"not placed"}[r.partner_class] || r.partner_class);
   const title = placed ? `${esc(r.type)} bases ${vspan(r.type, c.viral_span[0], c.viral_span[1], false)} joined to human ${esc(c.human_span[0])}:${fmt(Math.min(c.human_span[1],c.human_span[2]))}–${fmt(Math.max(c.human_span[1],c.human_span[2]))}` :
     `${esc(r.type)} bases ${vspan(r.type, c.viral_span[0], c.viral_span[1], false)} joined to ${r.partner_viral ? oTxt : "sequence that is " + oTxt}`;
@@ -450,13 +450,14 @@ function contigCard(r){
       const vr = vl ? `${fmt(w - h)}–${fmt(w)}` : `${fmt(w)}–${fmt(w + h)}`;
       const hp = r.human_pos, hd = r.human_direction;
       const hr = placed && hp ? `${esc(r.human_chrom)}:${hd === "+" ? `${fmt(hp - h)}–${fmt(hp)}` : `${fmt(hp)}–${fmt(hp + h)}`}` : "";
-      const other = r.partner_viral ? `${esc(r.partner_viral.type)} sequence at the other side` : "the human genome";
+      const pv = r.partner_viral;
+      const both = !pv ? `match both ${esc(r.type)} and the human genome` : pv.type === r.type ? `match the ${esc(r.type)} sequence on both sides of the break` : `match both ${esc(r.type)} and the ${esc(pv.type)} sequence on the other side`;
       // name the bases in reading order: the virus then the human DNA (other DNA after the wall),
       // or the human DNA then the virus (before it)
       const ty = esc(r.type);
       const where = vl ? `the last ${ty} base is one of ${vr}${hr ? `, and the first human base one of ${hr}` : ""}`
         : hr ? `the last human base is one of ${hr}, and the first ${ty} base one of ${vr}` : `the first ${ty} base is one of ${vr}`;
-      return `<div class="meta">${nm(h, "base")} at the join match both ${ty} and ${other}: <code>${esc(r.shared_bases)}</code> (orange band) · the break can sit anywhere across them: ${where}. The positions above give them to ${ty}.</div>`;
+      return `<div class="meta">${nm(h, "base")} at the join ${both}: <code>${esc(r.shared_bases)}</code> (orange band) · the break can sit anywhere across them: ${where}. The positions above give them to ${ty}.</div>`;
     })() : "") +
     (r.unmatched_bases ? `<div class="meta">${nm(r.unmatched_bases.length, "base")} between ${esc(r.type)} base ${fmt(r.viral_wall)} and ${r.partner_viral ? `the other side's match to ${esc(r.partner_viral.type)}` : "the first k-mer found in the human genome"}: <code>${esc(r.unmatched_bases)}</code> (grey dashed band)${wallViralTxt(r)}${placed ? ` · the human span starts after ${r.unmatched_bases.length === 1 ? "it" : "them"}` : ""}</div>` : "") +
     bar + pileSVG(r, PILES.push(r) - 1) + pileLegend(r) +
@@ -512,10 +513,9 @@ function summary(){
     const UA = R.unplaced || [], PP = vvPairs(UA), inP = new Set(PP.flat());
     const V = (R.views || []).filter(v => v.molecules >= MIN), U = UA.filter((r, i) => r.molecules >= MIN && !inP.has(i));
     const VV = PP.filter(([a, b]) => Math.max(UA[a].molecules, UA[b].molecules) >= MIN);
-    const places = V.map(v => { const F = hoodFacts(v); return `${esc(v.type)} at ${esc(v.chrom)}:${fmt(F.p)}${GENES() ? " (" + humanContext(v) + ")" : ""}, ${nm(v.molecules, "molecule")}`; });
     siteHtml = `<p><b>Events with ${MIN} or more molecules: ${V.length + VV.length + U.length}</b>` +
       ` (placed sites: ${V.length}; joins within the viral genome: ${VV.length}; joins with no single human position: ${U.length}).` +
-      (places.length ? `<br>${places.slice(0, 5).join("<br>")}${places.length > 5 ? "<br>…" : ""}` : "") + `</p>`;
+      `</p>`;
   }
   const inLine = `<p class="muted">Input: ${fmt(R.records)} reads (${fmt(R.fragments)} fragments). ` +
     ((R.input_filters || []).length ? `The input's header records read filters applied before this run: ${R.input_filters.map(f => `<code>${esc(f)}</code> (${FILTER_MEANING(f)})`).join("; ")}. Every count and per-million figure on this page is of the reads left after them.` : "The input's header records no samtools read filter.") + `</p>`;
@@ -845,7 +845,7 @@ function unplCard(r, i){
 function vvCard(e){
   const a = e.r, b = e.s, ty = esc(a.type), adj = r => r.partner_side === "-" ? r.partner_viral.end : r.partner_viral.start;
   const side = (r, i) => `<li>The join at ${ty} base ${fmt(r.viral_wall)} (${nm(r.molecules, "molecule")}, ${fmt(r.reads)} reads): its other side, ${r.partner_side === "+" ? "after" : "before"} the break, is ${otherWhy(r)}.` +
-    (r.unmatched_bases ? ` ${nm(r.unmatched_bases.length, "base")} next to the break match neither: <code>${esc(r.unmatched_bases)}</code>.` : "") +
+    (r.unmatched_bases ? ` ${nm(r.unmatched_bases.length, "base")} next to the break match neither of the two ${ty} stretches the join connects: <code>${esc(r.unmatched_bases)}</code>.` : "") +
     (r.contig ? ` <button class="link" data-u="${i}">Show the reads across this join</button><div class="gpc" id="upc${i}"></div>` : " " + `<span class="muted">Reads not drawn: the report draws the reads across the join for the ${fmt(R.contig_views ?? 50)} joins with no human position that have the most molecules (--site-views).</span>`) + `</li>`;
   const same = adj(a) === b.viral_wall && adj(b) === a.viral_wall;
   return `<div class="gp"><p class="story">Reads run from ${ty} base ${fmt(a.viral_wall)}${vvMid(a, b)} ${ty} base ${fmt(adj(a))}` +
