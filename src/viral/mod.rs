@@ -24,6 +24,7 @@
 //! (`tests/sv_isolation.rs` holds the same rule for `src/viral/`).
 
 pub mod count;
+pub mod graph;
 pub mod junctions;
 pub mod report;
 pub mod sites;
@@ -428,6 +429,10 @@ pub fn run_viral(args: &crate::cli::ViralArgs) -> Result<()> {
         };
         junctions::mark_fixed_gaps(&mut jrows, depth);
         junctions::mark_foldbacks(&mut jrows, depth);
+        if let Some(p) = &args.graph_output {
+            let graphs = graph::build(&jrows, args.event_min_molecules, depth);
+            graph::write_graph_table(&graphs, &args.sample_id, args.event_min_molecules, p)?;
+        }
     }
     junctions::write_junctions_table(
         &jrows,

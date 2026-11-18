@@ -248,6 +248,13 @@ pub struct ViralArgs {
     #[arg(long)]
     pub sites_output: Option<PathBuf>,
 
+    /// Optional graph TSV: each viral genome cut into segments at its joins with at least
+    /// --event-min-molecules molecules, the reference adjacencies across the cuts, and the joins as
+    /// links between segment ends (or to human or other DNA). Segments and links only: no path is
+    /// chosen.
+    #[arg(long)]
+    pub graph_output: Option<PathBuf>,
+
     /// Bases between neighbouring placed joins that still group them into one site.
     #[arg(long, default_value_t = 500_000)]
     pub site_window: u32,
