@@ -541,7 +541,7 @@ pub(crate) fn read_joins(
 }
 
 /// Where a cluster's partner sits in the human genome.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Placement {
     pub chrom_id: u16,
     /// 1-based human base next to the viral wall.
@@ -699,14 +699,15 @@ pub(crate) fn partner_kmers(partners: &[(Vec<u8>, bool)], k: usize) -> Vec<u64> 
         .collect()
 }
 
-/// Vote the partners' genome-unique k-mers into one placement. Each partner is
-/// (sequence on the viral forward strand, other DNA after the wall); its junction base is its
-/// first base when after, its last when before.
-pub(crate) fn place(
+/// Vote the partners' genome-unique k-mers into placements: the `max` strongest vote clusters,
+/// most agreeing k-mers first. Each partner is (sequence on the viral forward strand, other DNA
+/// after the wall); its junction base is its first base when after, its last when before.
+pub(crate) fn place_candidates(
     partners: &[(Vec<u8>, bool)],
     k: usize,
     hits: &HashMap<u64, crate::reference_positions::Hit>,
-) -> Option<Placement> {
+    max: usize,
+) -> Vec<Placement> {
     // (chrom, junction 0-based, downstream)
     let mut votes: Vec<(u16, i64, bool)> = Vec::new();
     for (p, after) in partners {
@@ -726,10 +727,10 @@ pub(crate) fn place(
         }
     }
     if votes.is_empty() {
-        return None;
+        return Vec::new();
     }
     let placed = votes.len();
-    let best = votes
+    let mut scored: Vec<(usize, std::cmp::Reverse<(u16, i64, bool)>)> = votes
         .iter()
         .map(|&(c, g, d)| {
             let n = votes
@@ -738,18 +739,41 @@ pub(crate) fn place(
                 .count();
             (n, std::cmp::Reverse((c, g, d)))
         })
-        .max()?;
-    let (agree, std::cmp::Reverse((chrom_id, g, downstream))) = best;
-    if g < 0 {
-        return None;
+        .collect();
+    scored.sort_unstable_by(|a, b| b.cmp(a));
+    // the strongest vote clusters, each more than PLACE_SLACK from the ones already taken
+    let mut out: Vec<Placement> = Vec::new();
+    for (agree, std::cmp::Reverse((chrom_id, g, downstream))) in scored {
+        if out.len() == max {
+            break;
+        }
+        if g < 0
+            || out.iter().any(|p| {
+                p.chrom_id == chrom_id
+                    && p.downstream == downstream
+                    && (p.pos as i64 - 1 - g).abs() <= PLACE_SLACK
+            })
+        {
+            continue;
+        }
+        out.push(Placement {
+            chrom_id,
+            pos: (g + 1) as u32,
+            downstream,
+            agree,
+            placed,
+        });
     }
-    Some(Placement {
-        chrom_id,
-        pos: (g + 1) as u32,
-        downstream,
-        agree,
-        placed,
-    })
+    out
+}
+
+/// The strongest placement of [`place_candidates`].
+pub(crate) fn place(
+    partners: &[(Vec<u8>, bool)],
+    k: usize,
+    hits: &HashMap<u64, crate::reference_positions::Hit>,
+) -> Option<Placement> {
+    place_candidates(partners, k, hits, 1).into_iter().next()
 }
 
 /// A placement resting on fewer than [`LOCUS_FEW`] agreeing genome-unique k-mers stands only when
@@ -764,6 +788,15 @@ pub(crate) const LOCUS_MIN: f64 = 0.5;
 
 /// Agreeing genome-unique k-mers below which a placement must also explain its partner ([`LOCUS_MIN`]).
 pub(crate) const LOCUS_FEW: usize = 20;
+
+/// A placement whose locus spells less than this share of the partners' human k-mers does not
+/// stand however many unique k-mers agree on it: a repeat with many diverged copies (an Alu) splits
+/// its unique k-mers' votes among copies, and the strongest cluster can be a copy that spells a
+/// few k-mers of the partner while another locus spells nearly all of it.
+pub(crate) const LOCUS_FLOOR: f64 = 0.25;
+
+/// Vote clusters tried, strongest first, for a locus that explains the partner ([`LOCUS_MIN`]).
+pub(crate) const PLACE_CANDIDATES: usize = 5;
 
 /// Partners read for [`locus_share`] (a strong join has thousands; the share settles well before).
 const LOCUS_PARTNERS: usize = 200;
@@ -1648,8 +1681,9 @@ pub(crate) struct JunctionRow {
     pub placed_kmers: Option<usize>,
     pub partner_human_kmer_share: Option<f64>,
     /// The share of the partners' human k-mers that the placed locus spells ([`locus_share`]);
-    /// under [`LOCUS_MIN`], on fewer than [`LOCUS_FEW`] agreeing k-mers, the join is not placed
-    /// (`human_unplaced`) and this is still reported.
+    /// the placement is the strongest vote cluster at or over [`LOCUS_MIN`]; when none is, the
+    /// strongest stands unless it is under [`LOCUS_FLOOR`], or under [`LOCUS_MIN`] on fewer than
+    /// [`LOCUS_FEW`] agreeing k-mers (then `human_unplaced`, with its share still reported).
     pub placed_locus_share: Option<f64>,
     pub partner_seq: String,
     /// Bases between the wall and the first partner k-mer found in the human genome (within
@@ -1762,27 +1796,48 @@ pub(crate) fn junction_rows(
         let human_share = rk
             .as_ref()
             .map(|rk| partner_human_share(&c.all, idx.k, piece, |km| rk.contains(km)));
-        let pl = rp.as_ref().and_then(|_| place(&c.all, idx.k, &hits));
-        // a placement on few unique k-mers must spell most of the partners' human sequence
+        let cands = if rp.is_some() {
+            place_candidates(&c.all, idx.k, &hits, PLACE_CANDIDATES)
+        } else {
+            Vec::new()
+        };
+        // the placement: the strongest vote cluster whose locus spells most of the partners'
+        // human sequence; failing that the strongest, unless it explains too little of it
         let mut locus = None;
-        let pl = match (pl, rp.as_ref(), fasta.as_mut(), rk.as_ref()) {
-            (Some(p), Some(rpp), Some(f), Some(rkk)) => {
-                let name = rpp.contig_name(p.chrom_id).unwrap_or("?").to_string();
+        let pl = match (rp.as_ref(), fasta.as_mut(), rk.as_ref()) {
+            (Some(rpp), Some(f), Some(rkk)) if !cands.is_empty() => {
                 let span = c.all.iter().map(|(s, _)| s.len()).max().unwrap_or(0) + 50;
-                if f.has(&name) {
-                    let lo = (p.pos as usize).saturating_sub(span + 1);
-                    let w = f
-                        .fetch(&name, lo, p.pos as usize + span)
-                        .unwrap_or_default();
-                    locus = locus_share(&c.all, idx.k, &w, |km| rkk.contains(km));
+                let mut shares: Vec<Option<f64>> = Vec::with_capacity(cands.len());
+                for p in &cands {
+                    let name = rpp.contig_name(p.chrom_id).unwrap_or("?").to_string();
+                    shares.push(if f.has(&name) {
+                        let lo = (p.pos as usize).saturating_sub(span + 1);
+                        let w = f
+                            .fetch(&name, lo, p.pos as usize + span)
+                            .unwrap_or_default();
+                        locus_share(&c.all, idx.k, &w, |km| rkk.contains(km))
+                    } else {
+                        None
+                    });
                 }
-                if p.agree < LOCUS_FEW && locus.is_some_and(|s| s < LOCUS_MIN) {
-                    None
-                } else {
-                    Some(p)
+                match shares
+                    .iter()
+                    .position(|s| s.is_some_and(|s| s >= LOCUS_MIN))
+                {
+                    Some(i) => {
+                        locus = shares[i];
+                        Some(cands[i])
+                    }
+                    None => {
+                        locus = shares[0];
+                        let p = cands[0];
+                        let thin = p.agree < LOCUS_FEW && locus.is_some_and(|s| s < LOCUS_MIN);
+                        let poor = locus.is_some_and(|s| s < LOCUS_FLOOR);
+                        (!thin && !poor).then_some(p)
+                    }
                 }
             }
-            (p, ..) => p,
+            _ => cands.first().copied(),
         };
         let class = classify(pl.is_some(), human_share, rp.is_some());
         // a partner that is viral sequence after all: its k-mers broke on an N, a variant or a
@@ -3215,6 +3270,28 @@ mod tests {
         assert_eq!(
             locus_share(&[(b"ACGT".to_vec(), true)], k, &locus, all_human),
             None
+        );
+    }
+
+    #[test]
+    fn placement_candidates_are_distinct_clusters_strongest_first() {
+        // two partners from two places of one genome: 40 bases at 101.. and 30 bases at 301..
+        let g = seq(500, 13);
+        let hits = genome_hits(&g);
+        let a = g[100..140].to_vec();
+        let b = g[300..330].to_vec();
+        let c = place_candidates(&[(a, true), (b, true)], K, &hits, 5);
+        assert_eq!(c.len(), 2, "one candidate per cluster: {c:?}");
+        assert_eq!(
+            (c[0].pos, c[1].pos),
+            (101, 301),
+            "the 40-base partner's cluster first"
+        );
+        assert!(c[0].agree > c[1].agree, "strongest first: {c:?}");
+        assert_eq!(c[0].placed, c[1].placed, "both report every placed k-mer");
+        assert_eq!(
+            place_candidates(&[(g[100..140].to_vec(), true)], K, &hits, 0),
+            vec![]
         );
     }
 }
