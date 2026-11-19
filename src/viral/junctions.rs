@@ -752,6 +752,45 @@ pub(crate) fn place(
     })
 }
 
+/// A placement resting on fewer than [`LOCUS_FEW`] agreeing genome-unique k-mers stands only when
+/// the placed locus spells at least this share of the partners' human k-mers. A partner from a
+/// repeated sequence can carry a few k-mers unique in the genome that point at a diverged copy of
+/// the repeat, while its other k-mers match the exact copies elsewhere: the vote then agrees, on a
+/// handful of k-mers, on a locus that explains little of the partner. A placement with many
+/// agreeing unique k-mers stands whatever the share: a partner can hold a second human piece past
+/// a further join (the share then counts both pieces), or a cluster can hold partners of two
+/// events at one wall.
+pub(crate) const LOCUS_MIN: f64 = 0.5;
+
+/// Agreeing genome-unique k-mers below which a placement must also explain its partner ([`LOCUS_MIN`]).
+pub(crate) const LOCUS_FEW: usize = 20;
+
+/// Partners read for [`locus_share`] (a strong join has thousands; the share settles well before).
+const LOCUS_PARTNERS: usize = 200;
+
+/// The share of the partners' human k-mers that the human reference spells in `window` (the
+/// placed locus and its surroundings), or `None` when no partner k-mer is human.
+pub(crate) fn locus_share(
+    partners: &[(Vec<u8>, bool)],
+    k: usize,
+    window: &[u8],
+    is_human: impl Fn(u64) -> bool,
+) -> Option<f64> {
+    let here: std::collections::HashSet<u64> = crate::kmer::kmer_iter(window, k)
+        .map(|(km, _)| km)
+        .collect();
+    let (mut human, mut hit) = (0usize, 0usize);
+    for (p, _) in partners.iter().take(LOCUS_PARTNERS) {
+        for (km, _) in crate::kmer::kmer_iter(p, k) {
+            if is_human(km) {
+                human += 1;
+                hit += usize::from(here.contains(&km));
+            }
+        }
+    }
+    (human > 0).then(|| hit as f64 / human as f64)
+}
+
 /// Most bases at a join that both sides could spell (microhomology) this measure reports.
 pub(crate) const SHARED_MAX: usize = 20;
 
@@ -1608,6 +1647,10 @@ pub(crate) struct JunctionRow {
     pub placed_kmers_agree: Option<usize>,
     pub placed_kmers: Option<usize>,
     pub partner_human_kmer_share: Option<f64>,
+    /// The share of the partners' human k-mers that the placed locus spells ([`locus_share`]);
+    /// under [`LOCUS_MIN`], on fewer than [`LOCUS_FEW`] agreeing k-mers, the join is not placed
+    /// (`human_unplaced`) and this is still reported.
+    pub placed_locus_share: Option<f64>,
     pub partner_seq: String,
     /// Bases between the wall and the first partner k-mer found in the human genome (within
     /// `JUNCTION_INSERT_MAX`), from the longest partner; `human_pos` is the base after them. Bases
@@ -1720,6 +1763,27 @@ pub(crate) fn junction_rows(
             .as_ref()
             .map(|rk| partner_human_share(&c.all, idx.k, piece, |km| rk.contains(km)));
         let pl = rp.as_ref().and_then(|_| place(&c.all, idx.k, &hits));
+        // a placement on few unique k-mers must spell most of the partners' human sequence
+        let mut locus = None;
+        let pl = match (pl, rp.as_ref(), fasta.as_mut(), rk.as_ref()) {
+            (Some(p), Some(rpp), Some(f), Some(rkk)) => {
+                let name = rpp.contig_name(p.chrom_id).unwrap_or("?").to_string();
+                let span = c.all.iter().map(|(s, _)| s.len()).max().unwrap_or(0) + 50;
+                if f.has(&name) {
+                    let lo = (p.pos as usize).saturating_sub(span + 1);
+                    let w = f
+                        .fetch(&name, lo, p.pos as usize + span)
+                        .unwrap_or_default();
+                    locus = locus_share(&c.all, idx.k, &w, |km| rkk.contains(km));
+                }
+                if p.agree < LOCUS_FEW && locus.is_some_and(|s| s < LOCUS_MIN) {
+                    None
+                } else {
+                    Some(p)
+                }
+            }
+            (p, ..) => p,
+        };
         let class = classify(pl.is_some(), human_share, rp.is_some());
         // a partner that is viral sequence after all: its k-mers broke on an N, a variant or a
         // read end, so no read showed a whole viral k-mer there (a join within the viral genome)
@@ -1832,6 +1896,7 @@ pub(crate) fn junction_rows(
             placed_kmers_agree: agree,
             placed_kmers: placed,
             partner_human_kmer_share: share,
+            placed_locus_share: locus,
             partner_seq: String::from_utf8_lossy(&c.longest).into_owned(),
             unmatched_bases,
             shared_bases,
@@ -2113,13 +2178,13 @@ pub(crate) fn write_junctions_table(
         "sample_id\ttype\tposition_record\tviral_wall\tpartner_side\tmolecules\treads\t\
          distinct_partners\ttop_partner_molecules\tpartner_class\thuman_chrom\thuman_pos\t\
          human_direction\tplaced_kmers_agree\tplaced_kmers\tpartner_human_kmer_share\tpartner_seq\t\
-         unmatched_bases\tpartner_viral\tshared_bases\twall_viral\tsplice_motif"
+         unmatched_bases\tpartner_viral\tshared_bases\twall_viral\tsplice_motif\tplaced_locus_share"
     )?;
     let na = |o: Option<String>| o.unwrap_or_else(|| "NA".into());
     for r in rows {
         writeln!(
             w,
-            "{sample_id}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            "{sample_id}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
             r.ty,
             r.position_record,
             r.viral_wall,
@@ -2142,6 +2207,7 @@ pub(crate) fn write_junctions_table(
             pv_txt(&r.wall_viral),
             r.splice_shift
                 .map_or("-".to_string(), |sh| format!("GT-AG:{sh:+}")),
+            na(r.placed_locus_share.map(|v| format!("{v:.3}"))),
         )?;
     }
     w.commit()?;
@@ -2668,6 +2734,7 @@ mod tests {
             placed_kmers_agree: None,
             placed_kmers: None,
             partner_human_kmer_share: None,
+            placed_locus_share: None,
             partner_seq: String::new(),
             unmatched_bases: None,
             shared_bases: None,
@@ -2727,6 +2794,7 @@ mod tests {
                 placed_kmers_agree: None,
                 placed_kmers: None,
                 partner_human_kmer_share: None,
+                placed_locus_share: None,
                 partner_seq: String::new(),
                 unmatched_bases: None,
                 shared_bases: None,
@@ -3122,5 +3190,31 @@ mod tests {
         );
         // nothing matches
         assert_eq!(anchored_extent(&seq(40, 98), at), 0);
+    }
+
+    #[test]
+    fn a_placement_must_explain_the_partner() {
+        let k = 23;
+        // a 200-base locus; the partner is 100 bases of it, or 30 of it then 70 bases of elsewhere
+        let locus = seq(200, 7);
+        let other = seq(70, 99);
+        let whole = locus[50..150].to_vec();
+        let mut part = locus[50..80].to_vec();
+        part.extend_from_slice(&other);
+        let all_human = |_: u64| true;
+        let s = locus_share(&[(whole, true)], k, &locus, all_human).unwrap();
+        assert!(
+            (s - 1.0).abs() < 1e-9,
+            "the locus spells the whole partner: {s}"
+        );
+        let s = locus_share(&[(part, true)], k, &locus, all_human).unwrap();
+        assert!(
+            s < LOCUS_MIN,
+            "the locus spells only the first 30 bases: {s}"
+        );
+        assert_eq!(
+            locus_share(&[(b"ACGT".to_vec(), true)], k, &locus, all_human),
+            None
+        );
     }
 }

@@ -436,6 +436,7 @@ mod tests {
             placed_kmers_agree: None,
             placed_kmers: None,
             partner_human_kmer_share: None,
+            placed_locus_share: None,
             partner_seq: String::new(),
             unmatched_bases: None,
             shared_bases: None,
