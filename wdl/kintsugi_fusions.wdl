@@ -122,9 +122,9 @@ version 1.0
 ##   comment_text          - (optional) free-text note echoed straight to the data table (as the
 ##                           `comment` output); not processed by kintsugi, never written to the Parquet/TSV
 ##   docker_image          - kintsugi Docker image, e.g. ghcr.io/broadinstitute/kintsugi:latest
-##   memory_gb             - Memory in GB (default: 32; increase to 64 for high-coverage WGS)
+##   memory_gb             - Memory in GB (default: 64)
 ##   disk_gb               - Disk space in GB (default: 100)
-##   preemptible           - Preemptible retries (default: 2)
+##   preemptible           - Preemptible retries (default: 1)
 ##   cpu                   - Threads for the BAM scan (default: 1 = single-threaded, byte-identical).
 ##                           >1 scans reference contigs in parallel and requires the BAM/CRAM index
 ##                           (input_bam_index is always provided here). Sets both --threads and runtime cpu.
@@ -446,9 +446,9 @@ workflow KintsugiFusions {
         String?  comment_text
 
         String docker_image
-        Int    memory_gb   = 32
+        Int    memory_gb   = 64
         Int    disk_gb     = 100
-        Int    preemptible = 2
+        Int    preemptible = 1
         Int    cpu         = 1
     }
 
