@@ -28,8 +28,8 @@ sits. `src/main.rs` declares
 the test-only `wdl_drift` module at line 44, so a site added to `main.rs` below that line would not
 be counted (none is there now).
 
-**Result: 57 sites, 57 INVARIANT, 0 INPUT-REACHABLE.** Input-facing paths
-return `anyhow::Result` with context throughout, and none of the 57 sites can fire on malformed
+**Result: 64 sites, 64 INVARIANT, 0 INPUT-REACHABLE.** Input-facing paths
+return `anyhow::Result` with context throughout, and none of the 64 sites can fire on malformed
 input. The `assert!` in `kmer::kmer_iter` (`src/kmer.rs:92`) is unreachable from input: every
 command that takes `--kmer-size` checks it on entry, `genotype` through clap's range 1..=31
 (*change after v0.1.29:* `genotype` read it unchecked, and a value outside 1..=31 stopped the
@@ -97,6 +97,13 @@ non-test path should be justified against this table in review.
 | src/kmer.rs:271 | `let j = n_idx.unwrap();` | guarded by n_count != 1 continue |
 | src/reference_kmers.rs:643 | `let st = open.take().expect("checked");` | broken true only when open.is_some() |
 | src/shared_kmers.rs:32 | `String::from_utf8(bases).unwrap()` | bytes are ACGT |
+| src/viral/graph.rs:206 | `Some(g) if cuts[i].0 - cuts[*g.last().unwrap()].0 <= CUT_MERGE => g.push(i),` | every group is created with one member (`vec![i]`) and only grows |
+| src/viral/graph.rs:213 | `let last = cuts[*groups.last().unwrap().last().unwrap()].0;` | inside `groups.len() > 1`; every group is non-empty |
+| src/viral/graph.rs:215 | `let tail = groups.pop().unwrap();` | inside `groups.len() > 1` |
+| src/viral/graph.rs:229 | `.unwrap()` | `max_by_key` over a group's members; every group is non-empty |
+| src/viral/graph.rs:346 | `let pb = partner_breakend(r).unwrap();` | in the `partner_breakend(r).is_some()` branch |
+| src/viral/graph.rs:516 | `min_join_molecules: *joins.iter().min().unwrap(),` | `joins` starts with two elements (the path's first and last links) |
+| src/viral/graph.rs:520 | `.min(*joins.iter().min().unwrap() as u64),` | as above: `joins` is never empty |
 
 `assert!` sites outside test modules, paths under `src/` (the guard reads this table too):
 
