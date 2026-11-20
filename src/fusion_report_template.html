@@ -994,12 +994,28 @@ function cardFloorFlags(PJS){
     :rep&&!rep.junction_pass?`${head}; it did not reach --min-junction-spanning-molecules itself${none?"":" (the other junctions listed here did)"}`
     :`${head} (it cleared the floor and the junction gate on its own; not every junction listed here did)`;
   return {none,pill};}
+/* One line saying what the reads show for a call: each pair junction observed directly, and for a
+   bridged call the two arms and the segment that links them, which no read spans (the chain is
+   inferred from the arms' adjacency). Measurements only. */
+function structureLine(r,PJS,br){
+  const nf=v=>Number(v).toLocaleString("en-US");
+  const parts=PJS.map(j=>`${esc(j.gene_a)}→${esc(j.gene_b)} junction${j.event?` (${esc(j.event)})`:""} seen in reads`);
+  if(br)parts.push(PJS.length
+    ?`also a bridged reading (${esc(br.id)}): ${esc(br.gene_a)} and ${esc(br.gene_b)} linked via ${esc(br.bridge_chrom)}:${nf(br.bridge_start)}–${nf(br.bridge_end)} (${bridgeSpanText(br.span)}); its two junctions are seen in separate reads and no read spans the segment, so this reading is inferred`
+    :`${esc(br.gene_a)} and ${esc(br.gene_b)} linked via ${esc(br.bridge_chrom)}:${nf(br.bridge_start)}–${nf(br.bridge_end)} (${bridgeSpanText(br.span)}): two junctions seen in separate reads; no read spans the segment, so the gene pair is inferred`);
+  if(!parts.length)return "";
+  const lead=!PJS.length&&br?`<b>No read joins ${esc(br.gene_a)} and ${esc(br.gene_b)} directly.</b> `:"";
+  return `<div class="note" style="margin:4px 0 0">${lead}${parts.join("; ")}.</div>`;}
 function cardHTML(r){
   const thin=r.named_thin_margin===true;
   const flags=[];
   if(thin)flags.push(THIN_PILL);
   if(!r.five_three)flags.push(`<span class="pill" style="background:var(--muted)" title="no route determined the 5'->3' order: the genes are in gene-index order and must not be read 5'->3'">order undetermined</span>`);
   if(r.reciprocal)flags.push(`<span class="pill" style="background:var(--chim)" title="both orientations observed: passing junctions (or the pair path and a named breakend at a different junction) name both genes as the 5' partner, as a balanced reciprocal translocation's two derivatives do">reciprocal: both orders observed</span>`);
+  {const b0=recBridge(r),pj0=(r.pair_junctions&&r.pair_junctions.length)||r.pair_junction;
+   if(b0)flags.push(pj0
+     ?`<span class="pill" style="background:var(--g3);color:#0b0b0b" title="besides the junction(s) seen directly in reads, this call has a bridged reading: two junctions (each gene to a segment between them) seen in separate reads, with no read spanning the segment, so that reading is inferred from the junctions' adjacency">also bridged (inferred)</span>`
+     :`<span class="pill" style="background:var(--g3);color:#0b0b0b" title="no read joins the two genes: the two junctions (each gene to the segment between them) are seen in separate reads, and no read spans the segment, so the gene pair is inferred from the junctions' adjacency, not observed">bridged: gene pair inferred</span>`);}
   if(r.orientation_conflict===true)flags.push(`<span class="pill" style="background:var(--crit)" title="the named breakend is one of the pair path's passing junctions (same walls, same sides) and reads its 5'->3' order the other way; the row keeps the pair path's">orientation conflict: named ${esc(r.named_orientation||"?")}</span>`);
   const pj=r.pair_junction;
   // The pair's listed junctions (audit 6 C6-023): every passing junction, the representative
@@ -1050,7 +1066,9 @@ function cardHTML(r){
   const pf=r.pair_filter==null?`<span style="color:var(--muted)">not a pair-path candidate</span>`:verdictPill(r.pair_filter)+(r.pair_filter!=="PASS"?` <span style="color:var(--muted)">(call carried by ${esc(r.call_class)})</span>`:"");
   const ids=[...(r.bridge_ids||[]),r.named_id].filter(Boolean).map(esc).join(", ");
   const ev=r.evidence_key&&hasPile(r.evidence_key);
-  return `<div>${fus}</div><div style="margin-top:3px">${classes}</div>`
+  const brKey=br?bridgeKeyOf(br):null;
+  const brBtn=brKey&&brKey!==r.evidence_key&&hasPile(brKey)?` <button class="evbtn brbtn" data-k="${esc(brKey)}" title="open this call's bridged evidence: the two arms and the segment between them">Show bridged view ↓</button>`:"";
+  return `<div>${fus}</div><div style="margin-top:3px">${classes}</div>`+structureLine(r,PJS,br)
     +(flags.length?`<div class="flags">${flags.join("")}</div>`:"")
     +`<dl><dt>order</dt><dd>${order}</dd>`
     +`<dt>breakpoints</dt><dd>${bps.length?bps.join("<br>"):`<span style="color:var(--muted)">not recorded</span>`}</dd>`
@@ -1058,7 +1076,7 @@ function cardHTML(r){
     +`<dt title="distinct fragments (read names) crossing the junction, copies not collapsed: the junction TSV's n_spanning for the pair junction">spanning fragments</dt><dd>${frags}</dd>`
     +`<dt>pair path</dt><dd>${pf}</dd>`
     +(ids?`<dt>ids</dt><dd>${ids}</dd>`:"")+`</dl>`
-    +`<button class="evbtn">${ev?"Show evidence ↓":"Show evidence (no read pileup) ↓"}</button>`;}
+    +`<button class="evbtn">${ev?"Show evidence ↓":"Show evidence (no read pileup) ↓"}</button>`+brBtn;}
 function drawCards(){
   $("#bpConv").textContent=BP_CONV;
   $("#rcCount").textContent=`— ${RECS.length} PASS call(s)`;
@@ -1066,7 +1084,9 @@ function drawCards(){
   if(!RECS.length){$("#rcNone").style.display="";return;}
   RECS.forEach((r,i)=>{const d=document.createElement("div");d.className="callcard";d.dataset.i=i;
     d.innerHTML=cardHTML(r);
-    d.onclick=()=>selectRecord(i,true);host.appendChild(d);});}
+    d.onclick=()=>selectRecord(i,true);
+    d.querySelectorAll(".brbtn").forEach(b=>b.onclick=e=>{e.stopPropagation();selectPileup(b.dataset.k,null);$("#pileCard").scrollIntoView({behavior:"smooth",block:"start"});});
+    host.appendChild(d);});}
 // Select a call of record: its card, its class's evidence panel, and its own pileup.
 function selectRecord(i,scroll){const r=RECS[i];if(!r)return;
   if(r.evidence_key&&hasPile(r.evidence_key)){selectPileup(r.evidence_key,r.evidence_contig);curRec=i;markSelected();}
@@ -2779,7 +2799,7 @@ function refreshPicker(){const sel=$("#pilePick"),ty=$("#pileType").value,q=($("
   // Bridged fusions and named breakends carry their own pileups ("BR<n> A::B", "NB<n> A::B")
   // but are not in REPORT.calls; list them under their own labels so they are selectable too.
   // Both are PASS calls: listed unfiltered and under PASS.
-  const own=(REPORT.bridges||[]).map(br=>[bridgeKeyOf(br),"PASS (bridged)"]).concat((REPORT.named||[]).map(n=>[n.key,"PASS (named breakend)"]))
+  const own=(REPORT.bridges||[]).map(br=>[bridgeKeyOf(br),"PASS (bridged: gene pair inferred from two junctions)"]).concat((REPORT.named||[]).map(n=>[n.key,"PASS (named breakend)"]))
     .filter(([k])=>hasPile(k)).filter(([k])=>!q||k.toLowerCase().includes(q)||LBL(k).toLowerCase().includes(q));
   if(own.length&&(!ty||ty==="PASS"))opts=opts.concat(own.map(([k,l])=>`<option value="${esc(k)}">${esc(LBL(k))} · ${l}</option>`));
   sel.innerHTML=opts.join("");if(curCall)sel.value=curCall;
