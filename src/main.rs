@@ -42,6 +42,7 @@ mod sample_identity;
 mod scan_read;
 mod shared_kmers;
 mod sv;
+mod viral;
 #[cfg(test)]
 mod wdl_drift;
 
@@ -70,6 +71,26 @@ fn main() -> Result<()> {
             info!(bam = %args.bam.display(), output = %args.output.display(), "experimental sv");
             run_paths::sv(&args).refuse_overlaps()?;
             sv::run_sv(&args)?;
+        }
+        Command::Experimental(ExperimentalCommand::ViralIndex(args)) => {
+            info!(output = %args.output.display(), "experimental viral-index");
+            run_paths::viral_index(&args).refuse_overlaps()?;
+            viral::run_viral_index(&args)?;
+        }
+        Command::Experimental(ExperimentalCommand::ViralCount(args)) => {
+            info!(bam = %args.bam.display(), output = %args.output.display(), "experimental viral-count");
+            run_paths::viral_count(&args).refuse_overlaps()?;
+            viral::count::run_viral_count(&args)?;
+        }
+        Command::Experimental(ExperimentalCommand::ViralJunctions(args)) => {
+            info!(bam = %args.bam.display(), output = %args.output.display(), "experimental viral-junctions");
+            run_paths::viral_junctions(&args).refuse_overlaps()?;
+            viral::junctions::run_viral_junctions(&args)?;
+        }
+        Command::Experimental(ExperimentalCommand::Viral(args)) => {
+            info!(bam = %args.bam.display(), "experimental viral");
+            run_paths::viral(&args).refuse_overlaps()?;
+            viral::run_viral(&args)?;
         }
 
         Command::Fusions(args) => {

@@ -183,6 +183,302 @@ pub enum ExperimentalCommand {
     /// counted in the scan counters and read on its majority strand only). Columns:
     /// docs/OUTPUTS.md, "Experimental SV events TSV".
     Sv(SvArgs),
+    /// Research use only. Not validated. A type-labelled k-mer index of viral genomes (HPV
+    /// first): every canonical k-mer of the --viral-fasta records that the reference k-mer filter
+    /// reports absent from the human reference, with every type that carries it.
+    ///
+    /// Not part of the fusion caller. A k-mer shared between types is kept and lists them all; a
+    /// k-mer one type alone carries types the virus. Records of one type (a reference genome and
+    /// its sub-lineages) pool under the type. Genomes are circular unless --linear.
+    ViralIndex(ViralIndexArgs),
+    /// Research use only. Not validated. Viral molecules per type in one sample, from a
+    /// `viral-index`: a molecule (one read name) is viral when a read carries an unbroken run of
+    /// --min-kmer-block index k-mers, and typed T when a read carries such a run of k-mers T
+    /// alone carries. Only SEQ is read.
+    ViralCount(ViralCountArgs),
+    /// Research use only. Not validated. Candidate joins between viral sequence and other DNA in
+    /// a sample's reads, clustered by viral wall position, with molecules and the number of
+    /// distinct partner sequences per wall. The partner is not yet placed in the human genome.
+    ViralJunctions(ViralJunctionsArgs),
+    /// Research use only. Not validated. Typing and candidate joins from one pass over the BAM:
+    /// writes the `viral-count` table (--typing-output) and the `viral-junctions` table
+    /// (--junctions-output), each byte-identical to what that command writes with the same
+    /// settings.
+    Viral(ViralArgs),
+}
+
+/// `kintsugi experimental viral`.
+#[derive(Parser, Debug)]
+pub struct ViralArgs {
+    /// Input BAM/CRAM (consensus: one read name per molecule). Only SEQ is read.
+    #[arg(long)]
+    pub bam: PathBuf,
+
+    /// Viral index TSV from `viral-index`.
+    #[arg(long)]
+    pub index: PathBuf,
+
+    /// The viral FASTA the index was built from (viral coordinates for the joins).
+    #[arg(long)]
+    pub viral_fasta: PathBuf,
+
+    /// The --type-map the index was built with, if any.
+    #[arg(long)]
+    pub type_map: Option<PathBuf>,
+
+    /// Sample identifier written to every output row.
+    #[arg(long)]
+    pub sample_id: String,
+
+    /// Typing TSV (the `viral-count` table).
+    #[arg(long)]
+    pub typing_output: PathBuf,
+
+    /// Junctions TSV (the `viral-junctions` table).
+    #[arg(long)]
+    pub junctions_output: PathBuf,
+
+    /// Optional self-contained HTML report: the run, the typing table, and read depth along each
+    /// detected type's genome.
+    #[arg(long)]
+    pub html_report: Option<PathBuf>,
+
+    /// Optional sites TSV: placed joins grouped into candidate integration sites (one viral type,
+    /// one chromosome, junction bases within --site-window of one another, chained).
+    #[arg(long)]
+    pub sites_output: Option<PathBuf>,
+
+    /// Optional graph TSV: each viral genome cut into segments at its joins with at least
+    /// --event-min-molecules molecules, the reference adjacencies across the cuts, and the joins as
+    /// links between segment ends (or to human or other DNA). Segments and links only: no path is
+    /// chosen.
+    #[arg(long)]
+    pub graph_output: Option<PathBuf>,
+
+    /// The graph (and the report's reconstruction) keeps a type's joins with at least this share
+    /// of its strongest join's molecules, as well as --event-min-molecules: a sample with many viral
+    /// copies has many weak joins.
+    #[arg(long, default_value_t = 0.01)]
+    pub graph_min_fraction: f64,
+
+    /// Bases between neighbouring placed joins that still group them into one site.
+    #[arg(long, default_value_t = 500_000)]
+    pub site_window: u32,
+
+    /// Sites with at least this many molecules get a genome-path diagram in the report (the page
+    /// shows those with 10 or more first and the rest behind a button).
+    #[arg(long, default_value_t = 2)]
+    pub site_view_min_molecules: usize,
+
+    /// Events (placed sites and joins that could not be placed) with at least this many molecules
+    /// are listed as passing in the report; the rest are listed as filtered.
+    #[arg(long, default_value_t = 10)]
+    pub event_min_molecules: usize,
+
+    /// At most this many site diagrams, strongest first; and the reads across the join (its
+    /// contig) for at most this many joins with no human position, strongest first. Every such
+    /// join is still listed.
+    #[arg(long, default_value_t = 50)]
+    pub site_views: usize,
+
+    /// Optional viral gene table for the report's site diagrams: TSV `record gene start end`
+    /// (1-based, inclusive, in --viral-fasta coordinates).
+    #[arg(long)]
+    pub viral_genes: Option<PathBuf>,
+
+    /// Optional gene annotation (UCSC refGene/ncbiRefSeq table) for human genes near each site in
+    /// the report's site diagrams.
+    #[arg(long)]
+    pub gene_annotation: Option<PathBuf>,
+
+    /// Optional UCSC cytoBand table for the chromosome drawing in the report's site diagrams.
+    #[arg(long)]
+    pub cytobands: Option<PathBuf>,
+
+    /// Consecutive viral k-mers a read needs (typing and joins alike).
+    #[arg(long, default_value_t = 5)]
+    pub min_kmer_block: usize,
+
+    /// As `viral-count --min-type-ratio`. Placeholder default, not calibrated.
+    #[arg(long, default_value_t = 2.0)]
+    pub min_type_ratio: f64,
+
+    /// As `viral-count --min-type-molecules`. Placeholder default, not calibrated.
+    #[arg(long, default_value_t = 2)]
+    pub min_type_molecules: u64,
+
+    /// As `viral-count --min-lineage-molecules`. Placeholder default, not calibrated.
+    #[arg(long, default_value_t = 10)]
+    pub min_lineage_molecules: u64,
+
+    /// The share of a type's genome positions that need at least one read for `call =
+    /// detected`; a type at the molecule floor that covers less is `low_coverage` (`viral-count`
+    /// has no positions and does not apply this). 0 turns the rule off. The default follows one
+    /// published HPV liquid-biopsy assay's detection rule; it is not calibrated here.
+    #[arg(long, default_value_t = 0.10)]
+    pub min_type_covered: f64,
+
+    /// As `viral-junctions --min-foreign`.
+    #[arg(long, default_value_t = 30)]
+    pub min_foreign: usize,
+
+    /// As `viral-junctions --partner-prefix`.
+    #[arg(long, default_value_t = 20)]
+    pub partner_prefix: usize,
+
+    /// As `viral-junctions --reference-positions`.
+    #[arg(long)]
+    pub reference_positions: Option<PathBuf>,
+
+    /// As `viral-junctions --reference-kmers`.
+    #[arg(long)]
+    pub reference_kmers: Option<PathBuf>,
+
+    /// Human reference FASTA (indexed with samtools faidx): required for CRAM input; when given,
+    /// also used to measure the bases a placed join shares with the human genome
+    /// (`shared_bases`).
+    #[arg(long)]
+    pub reference: Option<PathBuf>,
+}
+
+/// `kintsugi experimental viral-junctions`.
+#[derive(Parser, Debug)]
+pub struct ViralJunctionsArgs {
+    /// Input BAM/CRAM (consensus: one read name per molecule). Only SEQ is read.
+    #[arg(long)]
+    pub bam: PathBuf,
+
+    /// Viral index TSV from `viral-index`.
+    #[arg(long)]
+    pub index: PathBuf,
+
+    /// The viral FASTA the index was built from: each type's first record gives the viral
+    /// coordinates.
+    #[arg(long)]
+    pub viral_fasta: PathBuf,
+
+    /// The --type-map the index was built with, if any.
+    #[arg(long)]
+    pub type_map: Option<PathBuf>,
+
+    /// Sample identifier written to every output row.
+    #[arg(long)]
+    pub sample_id: String,
+
+    /// Output TSV: one row per (type, viral wall, partner side) cluster.
+    #[arg(long)]
+    pub output: PathBuf,
+
+    /// Consecutive viral k-mers a read's viral segment needs.
+    #[arg(long, default_value_t = 5)]
+    pub min_kmer_block: usize,
+
+    /// Bases of other DNA, with no viral k-mer, a side needs to count as a join.
+    #[arg(long, default_value_t = 30)]
+    pub min_foreign: usize,
+
+    /// Partner bases next to the wall compared when counting distinct partners.
+    #[arg(long, default_value_t = 20)]
+    pub partner_prefix: usize,
+
+    /// Reference positions sidecar (`build-reference-positions`): places each cluster's partner
+    /// in the human genome by its genome-unique k-mers. Without it the placement columns read NA.
+    #[arg(long)]
+    pub reference_positions: Option<PathBuf>,
+
+    /// Reference k-mer filter of the human reference: says why an unplaced partner is unplaced
+    /// (`not_human`, `human_unplaced`).
+    #[arg(long)]
+    pub reference_kmers: Option<PathBuf>,
+
+    /// Human reference FASTA (indexed with samtools faidx): required for CRAM input; when given,
+    /// also used to measure the bases a placed join shares with the human genome
+    /// (`shared_bases`).
+    #[arg(long)]
+    pub reference: Option<PathBuf>,
+}
+
+/// `kintsugi experimental viral-count`.
+#[derive(Parser, Debug)]
+pub struct ViralCountArgs {
+    /// Input BAM/CRAM, expected to be a consensus BAM (one read name per molecule). Secondary,
+    /// supplementary, duplicate-flagged and QC-fail records are skipped.
+    #[arg(long)]
+    pub bam: PathBuf,
+
+    /// Viral index TSV from `kintsugi experimental viral-index`.
+    #[arg(long)]
+    pub index: PathBuf,
+
+    /// Sample identifier written to every output row.
+    #[arg(long)]
+    pub sample_id: String,
+
+    /// Output TSV: one row per type (molecules, per million fragments, breadth), after two `#`
+    /// lines with the run's totals.
+    #[arg(long)]
+    pub output: PathBuf,
+
+    /// Consecutive index k-mers a read needs for its molecule to count (viral, and per type
+    /// with that type's own k-mers).
+    #[arg(long, default_value_t = 5)]
+    pub min_kmer_block: usize,
+
+    /// A molecule typed by several types is assigned to the best-supported one when its support
+    /// (k-mers of that type alone) is at least this many times the next one's; otherwise it is
+    /// ambiguous. Placeholder default, not calibrated.
+    #[arg(long, default_value_t = 2.0)]
+    pub min_type_ratio: f64,
+
+    /// Assigned molecules a type needs for `call = detected` (fewer, but at least one, is
+    /// `below_floor`). Placeholder default, not calibrated.
+    #[arg(long, default_value_t = 2)]
+    pub min_type_molecules: u64,
+
+    /// Assigned molecules a type needs before its best-matching record is reported as the
+    /// lineage. Placeholder default, not calibrated.
+    #[arg(long, default_value_t = 10)]
+    pub min_lineage_molecules: u64,
+
+    /// Reference FASTA; required for CRAM input only.
+    #[arg(long)]
+    pub reference: Option<PathBuf>,
+}
+
+/// `kintsugi experimental viral-index`.
+#[derive(Parser, Debug)]
+pub struct ViralIndexArgs {
+    /// Viral genomes, one FASTA record per genome or sub-lineage (plain or gzip).
+    #[arg(long)]
+    pub viral_fasta: PathBuf,
+
+    /// Reference k-mer filter of the HUMAN reference (`build-reference-kmers`), built at
+    /// --kmer-size. A filter built from a reference that contains the virus would drop it all.
+    #[arg(long)]
+    pub reference_kmers: PathBuf,
+
+    /// Output index TSV: one row per kept k-mer (`kmer`, `types`, `n_types`, `records`), after
+    /// two `#` lines naming the build and its inputs' SHA-256.
+    #[arg(long)]
+    pub output: PathBuf,
+
+    /// Optional per-type summary TSV: records, distinct k-mers, how many are in the human
+    /// reference, how many are kept, and how many of those the type alone carries.
+    #[arg(long)]
+    pub summary_output: Option<PathBuf>,
+
+    /// Optional TSV `record<TAB>type`. Without it a record's type is its name up to the first
+    /// `_` (`HPV16_Ref` and `HPV16_A1` are both `HPV16`).
+    #[arg(long)]
+    pub type_map: Option<PathBuf>,
+
+    /// Treat genomes as linear: do not index the k-mers across the start/end join.
+    #[arg(long)]
+    pub linear: bool,
+
+    /// K-mer length (odd, 1 to 31); must match the reference k-mer filter.
+    #[arg(long, default_value_t = 23)]
+    pub kmer_size: usize,
 }
 
 /// `kintsugi experimental sv`.

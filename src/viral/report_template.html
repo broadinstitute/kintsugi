@@ -1,0 +1,1272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kintsugi viral</title>
+<!-- The Kintsugi icon (docs/kintsugi-icon.svg), inline so the report stays one self-contained file. -->
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' role='img' aria-label='Kintsugi'%3E%3Cdefs%3E%3CclipPath id='b'%3E%3Ccircle cx='32' cy='32' r='29'/%3E%3C/clipPath%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23f3d27a'/%3E%3Cstop offset='.5' stop-color='%23d9a92e'/%3E%3Cstop offset='1' stop-color='%23b8861b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cg clip-path='url(%23b)'%3E%3Cpath d='M0 0H34L30 15L36 25L29 34L35 45L28 55L32 64H0Z' fill='%232f4a7c'/%3E%3Cpath d='M34 0H64V64H32L28 55L35 45L29 34L36 25L30 15Z' fill='%235d4a80'/%3E%3C/g%3E%3Cg fill='none' stroke='url(%23g)' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M34 3L30 15L36 25L29 34L35 45L28 55L32 61' stroke-width='4.2'/%3E%3Cpath d='M36 25L47 19L55 21' stroke-width='2.2'/%3E%3Cpath d='M29 34L18 40L11 38' stroke-width='2.2'/%3E%3C/g%3E%3Ccircle cx='32' cy='32' r='29.5' fill='none' stroke='url(%23g)' stroke-width='2'/%3E%3C/svg%3E">
+<style>
+  :root{
+    color-scheme:light;
+    --bg:#ffffff; --fg:#1a1d21; --muted:#6b7280; --line:#e5e7eb; --card:#f8fafc;
+    --good:#0f7b3f; --goodbg:#e7f6ec; --warn:#a15c00; --warnbg:#fff4e0;
+    --accent:#1f6feb; --accentfill:rgba(31,111,235,.16); --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+    /* the fusion report's pileup colours */
+    --ink:#0b0b0b; --ink2:#52514e; --pmuted:#898781; --grid:#e1e0d9; --surface:#fcfcfb; --border:rgba(11,11,11,.10);
+    --pass:#2a78d6; --chim:#eb6834; --armA:#dbe7fb; --armB:#fce4d4; --mm:#e34948; --olap:#e7e6e0;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ color-scheme:dark;
+      --bg:#0d1117; --fg:#e6edf3; --muted:#8b949e; --line:#30363d; --card:#161b22;
+      --good:#3fb950; --goodbg:#12261a; --warn:#d29922; --warnbg:#2a2210;
+      --accent:#58a6ff; --accentfill:rgba(88,166,255,.18);
+      --ink:#fff; --ink2:#c3c2b7; --pmuted:#898781; --grid:#2c2c2a; --surface:#1a1a19; --border:rgba(255,255,255,.10);
+      --pass:#3987e5; --chim:#d95926; --armA:#16304d; --armB:#3a2416; --mm:#e66767; --olap:#2a2a24; }
+  }
+  *{box-sizing:border-box}
+  body{background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;margin:0;padding:24px;max-width:1100px;margin-inline:auto}
+  @media (max-width:600px){ body{padding:16px} }
+  h1{font-size:20px;margin:0 0 4px} h2{font-size:16px;margin:28px 0 8px}
+  .muted{color:var(--muted)} .mono{font-family:var(--mono)}
+  .notice{background:var(--warnbg);color:var(--warn);border-radius:6px;padding:8px 12px;margin:12px 0;font-weight:600}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+  .card .v{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums} .card .k{color:var(--muted);font-size:12px}
+  .tablewrap{overflow-x:auto}
+  table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+  th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+  th{color:var(--muted);font-weight:600;font-size:12px} td.n{text-align:right}
+  .pill{display:inline-block;border-radius:999px;padding:1px 8px;font-size:12px;font-weight:600}
+  .pill.detected{background:var(--goodbg);color:var(--good)} .pill.below_floor{background:var(--warnbg);color:var(--warn)} .pill.low_coverage{background:var(--warnbg);color:var(--warn)}
+  .pill.not_detected{color:var(--muted);border:1px solid var(--line)}
+  .track{margin:14px 0 22px} .track svg{width:100%;height:auto;display:block}
+  .track .axis{stroke:var(--line)} .track text{fill:var(--muted);font-size:11px}
+  .track .area{fill:var(--accentfill)} .track .line{fill:none;stroke:var(--accent);stroke-width:2}
+  .track .hair{stroke:var(--muted);stroke-width:1;stroke-dasharray:3 3}
+  .tip{position:fixed;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:12px;display:none}
+  button.link{background:none;border:none;color:var(--accent);cursor:pointer;padding:0;font:inherit}
+  dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0} dt{color:var(--muted)} dd{margin:0;word-break:break-all}
+  .ev{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:12px 0}
+  .ev h4{margin:0 0 2px;font-size:14px} .ev .meta{color:var(--muted);font-size:12px;margin-bottom:8px}
+  .bar{display:flex;height:22px;border-radius:4px;overflow:hidden;font-size:11px;font-weight:600;color:#fff}
+  .bar div{display:flex;align-items:center;justify-content:center;white-space:nowrap;overflow:hidden;padding:0 6px}
+  .bar .v{background:#7c3aed} .bar .h{background:#0e7490} .bar .u{background:#6b7280}
+  .ends{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin:2px 0 6px;font-family:var(--mono)}
+  .ev pre{font-family:var(--mono);font-size:12px;line-height:1.3;margin:6px 0 0;overflow-x:auto;padding-bottom:4px}
+  .ev .cv{color:#7c3aed;font-weight:600} .ev .ch{color:#0e7490;font-weight:600} .ev .j{color:var(--fg);font-weight:700}
+  .ev .mm{color:var(--crit,#b3261e);font-weight:700} .ev .dot{color:var(--muted)}
+  @media (prefers-color-scheme: dark){ .ev .cv{color:#a78bfa} .ev .ch{color:#22d3ee} .ev .mm{color:#f85149} }
+  .legend{font-size:12px;color:var(--muted);margin:6px 0 0}
+  .pile-wrap{overflow:auto;max-height:540px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:8px}
+  .pile-wrap svg, .gp .pile-wrap svg{display:block;max-width:none;width:auto;height:auto;margin:0}
+  .refbase{font-family:ui-monospace,Menlo,monospace;font-size:11px;fill:var(--ink);font-weight:600}
+  .readbase{font-family:ui-monospace,Menlo,monospace;font-size:11px;fill:var(--ink2)}
+  .colhdr{fill:var(--pmuted);font-size:9.5px;font-family:ui-monospace,monospace}
+  .fragdetail{margin-top:10px;border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-size:12.5px;background:var(--surface);user-select:text}
+  .fragdetail .fname{font-family:ui-monospace,monospace;font-weight:700;font-size:12px;word-break:break-all}
+  .fragdetail .meta{color:var(--ink2);margin:3px 0 7px;font-size:12.5px}
+  .fragdetail .seq{font-family:ui-monospace,monospace;font-size:11.5px;word-break:break-all;background:color-mix(in srgb,var(--pmuted) 13%,transparent);border-radius:4px;padding:4px 6px;margin:2px 0 7px}
+  .fragdetail .cap{color:var(--ink2);margin-top:6px}
+  .cpy{font:inherit;font-size:11px;padding:1px 8px;border-radius:6px;border:1px solid var(--border);background:transparent;color:var(--ink2);cursor:pointer;margin-left:6px}
+  .pile-wrap rect[data-f]{cursor:pointer}
+  .plegend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--muted);margin:6px 0 0}
+  .plegend .sw{display:inline-block;width:12px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px;border:1px solid var(--border)}
+  .summary{border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:8px;padding:10px 14px;margin:12px 0;background:var(--card)}
+  .summary p{margin:4px 0} .summary b{font-weight:600}
+  .tag{font-size:12px;color:var(--muted)}
+  .gp{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:12px 0}
+  .gp h4{margin:0 0 2px;font-size:14px} .gp .meta{color:var(--muted);font-size:12px;margin-bottom:8px}
+  .gp svg{width:100%;height:auto;display:block;margin-top:8px}
+  .gp text{fill:var(--muted);font-size:13px} .gp text.lab{fill:var(--fg);font-weight:600}
+  .gp .ax{stroke:var(--line);fill:none} .gp .chr{fill:none;stroke:var(--muted);stroke-width:1}
+  .gp .gene{stroke:var(--fg);stroke-width:1;fill:none} .gp .exon{fill:var(--fg)}
+  .gp .hj{stroke:#0e7490;stroke-width:2} .gp .vg{fill:var(--bg);stroke:var(--muted)} .gp .vgk{fill:rgba(124,58,237,.18);stroke:#7c3aed}
+  .gp .kept{fill:#7c3aed} .gp .lost{fill:var(--line)} .gp .thread{fill:none;stroke:#7c3aed;stroke-opacity:.55}
+  .gp .zoom{fill:var(--accentfill);stroke:none} .gp .mark{fill:#b3261e}
+  .strip{display:grid;grid-template-columns:1fr 2fr 1fr;border-radius:4px;overflow:hidden;font-size:12px;font-weight:600;color:#fff}
+  .strip div{padding:4px 8px;text-align:center;line-height:1.3;overflow-wrap:normal;word-break:normal}
+  .bar.thin{height:12px} .barlab{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:12px;font-weight:600;margin:3px 0 4px}
+  .barlab > span:last-child{text-align:right;margin-left:auto} .barlab .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+  .barlab .sw.v{background:#7c3aed} .barlab .sw.h{background:#0e7490} .barlab .sw.u{background:#6b7280} .strip .v{background:#7c3aed} .strip .h{background:#0e7490} .strip .u{background:#6b7280}
+  .gp .hit{cursor:pointer} .gp .hit:hover .thread, .gp .hit.sel .thread{stroke-opacity:1;stroke:#f59e0b}
+  .gp .hit.sel .hj, .gp .hit:hover .hj{stroke:#f59e0b} .gp .hit.sel text, .gp .hit:hover text{fill:#d97706}
+  .gpchead{display:flex;justify-content:space-between;gap:12px;font-size:12px;color:var(--muted);margin-top:10px}
+  .gpc .ev{background:var(--bg)}
+  .hood{margin:8px 0} .hood summary{cursor:pointer;font-weight:600;font-size:13px}
+  .evtab{table-layout:fixed;width:100%} .evtab th, .evtab td{white-space:normal;overflow-wrap:anywhere;vertical-align:top}
+  .evtab td.det > .gp{max-width:100%;overflow:hidden}
+  @media (max-width:700px){ .evtab th:nth-child(4), .evtab td:nth-child(4), .evtab th:nth-child(7), .evtab td:nth-child(7),
+    .evtab th:nth-child(8), .evtab td:nth-child(8), .evtab th:nth-child(9), .evtab td:nth-child(9){display:none} .evtab td.det{display:table-cell} }
+  .evtab tr.ev{cursor:pointer} .evtab tr.ev:hover{background:var(--card)} .evtab tr.ev.open{background:var(--card)}
+  .evtab tr.filt td{color:var(--muted)} .evtab td.det{white-space:normal;padding:0 0 12px}
+  .evtab .caret{display:inline-block;width:12px;color:var(--muted)}
+  details.more{margin:8px 0;border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+  details.more summary, details.lvl summary{cursor:pointer;font-weight:600}
+  details.lvl{margin:10px 0}
+  .joinlist{margin:8px 0 0;padding:0;list-style:none} .joinlist li{margin:2px 0}
+  .gp .story{margin:8px 0 0;font-size:13px} .gp .story b{font-weight:600}
+  @media (prefers-color-scheme: dark){ .gp .hj{stroke:#22d3ee} .gp .kept{fill:#a78bfa} .gp .thread{stroke:#a78bfa} .gp .mark{fill:#f85149} }
+  .tcards{display:grid;gap:12px;margin:12px 0}
+  .tcard{background:var(--card);border:1px solid var(--line);border-left:4px solid #7c3aed;border-radius:8px;padding:12px 14px}
+  .tcard h3{margin:0 0 2px;font-size:16px} .tcard .sub{color:var(--muted);font-size:12px;margin-bottom:8px}
+  .tcard .site{border-top:1px solid var(--line);padding:8px 0 4px} .tcard .site:first-of-type{border-top:none}
+  .tcard .site .loc{font-weight:600} .tcard ul{margin:4px 0 0;padding-left:18px} .tcard li{margin:2px 0}
+  .tcard .also{border-top:1px solid var(--line);margin-top:6px;padding-top:6px;font-size:13px}
+  .tcard .also b{font-weight:600}
+  .rc{background:var(--card);border:1px solid var(--line);border-left:4px solid #7c3aed;border-radius:8px;padding:10px 12px;margin:10px 0}
+  .rc h3{margin:0 0 4px;font-size:15px} .rc .path{border-top:1px solid var(--line);padding:8px 0 4px} .rc .path:first-of-type{border-top:none}
+  .rc svg{width:100%;height:auto;display:block} .rc svg text{fill:var(--fg);font-size:12px} .rc svg text.m{fill:var(--muted);font-size:11px}
+  .rc .hv{fill:rgba(124,58,237,.18);stroke:#7c3aed;stroke-width:1.5} .rc .hu{fill:rgba(14,116,144,.15);stroke:#0e7490;stroke-width:1.5}
+  .rc .jx{stroke:var(--chim);stroke-width:2} .rc .ar{fill:#7c3aed} .rc .arh{fill:#0e7490}
+  .tcard .pairline{stroke:var(--fg);stroke-opacity:.7;stroke-width:1.6} .tcard g.tf.sel .pairline, .tcard g.tf:hover .pairline{stroke:#f59e0b;stroke-opacity:1}
+  .tcard g.tf{cursor:pointer} .tcard g.tf:hover rect.kept, .tcard g.tf.sel rect.kept{fill:#f59e0b} .tcard g.tf.sel .thread{stroke:#f59e0b;stroke-opacity:1}
+  .evtab th[data-s]{cursor:pointer;user-select:none} .evtab th[data-s]:hover{color:var(--fg)}
+  .evtab th .arr{display:inline-block;width:10px;margin-left:2px}
+</style>
+</head>
+<body>
+<header><div><h1 id="title">kintsugi viral</h1><div class="muted" id="sub"></div></div></header>
+<div class="notice" id="notice"></div>
+<div class="tcards" id="tcards"></div>
+<div class="summary" id="summary"></div>
+<h2>Events</h2>
+<p class="muted" id="evintro"></p>
+<label class="muted" style="font-size:13px"><input type="checkbox" id="showfilt" style="vertical-align:-2px"> Show filtered events</label>
+<table id="events" class="evtab"></table>
+<h2>Reconstruction</h2>
+<p class="muted" id="recintro"></p>
+<div id="recon"></div>
+<h2>More detail</h2>
+<details class="more"><summary>HPV types</summary>
+<div class="cards" id="cards"></div>
+<p class="muted">One row per type with any typed molecule. <b>floor</b>: whether the type's molecules reach the typing
+floor (--min-type-molecules); <i>0 assigned</i> when molecules carry its k-mers but none is assigned to it. <b>molecules</b> counts molecules assigned to the type; <b>typed</b>, molecules carrying a run
+of the type's own k-mers before assignment. <b>breadth</b>: share of the best-matching record's own k-mers seen;
+<b>lineage</b> is named only at the lineage floor.</p>
+<div class="tablewrap"><table id="types"></table></div>
+<div id="moretypes"></div></details>
+<details class="more"><summary>Read depth along the genome of each type at the typing floor</summary>
+<p class="muted">Reads covering each base of the type's reference record, from their viral k-mers (each read counts once per
+base). Zero depth means one of: the sample lacks that stretch, its lineage differs there, or the stretch's k-mers are
+shared with the human genome and are not in the index.</p>
+<div id="tracks"></div></details>
+<details class="more"><summary>All joins (table)</summary>
+<p class="muted" id="joinsintro"></p>
+<div class="tablewrap"><table id="joins"></table></div>
+<div id="morejoins"></div></details>
+<details class="more"><summary>Run settings</summary>
+<dl id="settings"></dl></details>
+<div class="tip" id="tip"></div>
+<script>
+const R = /*__REPORT_JSON__*/null;
+const fmt = n => Number(n).toLocaleString("en-US");
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const el = id => document.getElementById(id);
+
+function header(){
+  document.title = "kintsugi viral: " + R.sample_id;
+  el("title").textContent = "kintsugi viral: " + R.sample_id;
+  el("sub").textContent = "kintsugi " + R.version + " experimental viral";
+  el("notice").textContent = R.notice + " The floors are placeholders, not calibrated on negative samples.";
+  const t = R.typing;
+  const cards = [["reads read", R.records], ["fragments", R.fragments], ["viral molecules", t.viral_molecules],
+    ["untyped", t.unassigned], ["ambiguous", t.ambiguous], ["typed by several", t.multi_typed]];
+  el("cards").innerHTML = cards.map(([k, v]) => `<div class="card"><div class="v">${fmt(v)}</div><div class="k">${k}</div></div>`).join("");
+}
+
+function types(){
+  const rows = R.typing.rows.filter(r => r.molecules_typed > 0);
+  const show = rows.slice(0, 12);
+  const head = "<tr><th>type</th><th>floor</th><th>molecules</th><th>typed</th><th>per M fragments</th><th>best record</th><th>breadth</th><th>covered</th><th>lineage</th></tr>";
+  const FLOOR_TXT = {detected: "at or above", below_floor: "below", not_detected: "0 assigned", low_coverage: "too little covered"};
+  const row = r => `<tr><td>${esc(r.type)}</td><td><span class="pill ${r.call}">${FLOOR_TXT[r.call] || esc(r.call)}</span></td>` +
+    `<td class="n">${fmt(r.molecules)}</td><td class="n">${fmt(r.molecules_typed)}</td><td class="n">${r.per_million_fragments.toLocaleString("en-US", {minimumFractionDigits: 1, maximumFractionDigits: 1})}</td>` +
+    `<td>${r.best_record ? esc(r.best_record) : "—"}</td><td class="n">${r.breadth == null ? "—" : (100*r.breadth).toFixed(1) + "%"}</td>` +
+    `<td class="n">${r.covered == null ? "—" : (100*r.covered).toFixed(1) + "%"}</td>` +
+    `<td>${r.lineage ? esc(r.lineage) : "—"}</td></tr>`;
+  const render = list => { el("types").innerHTML = head + (list.length ? list.map(row).join("") : `<tr><td colspan="9" class="muted">No typed viral molecule.</td></tr>`); };
+  render(show);
+  if (rows.length > show.length) {
+    el("moretypes").innerHTML = `<button class="link" id="more">Show all ${rows.length} types</button>`;
+    el("more").onclick = () => { render(rows); el("moretypes").innerHTML = ""; };
+  }
+}
+
+function track(t){
+  const W = 1000, H = 180, L = 52, Rm = 12, T = 12, B = 30, pw = W - L - Rm, ph = H - T - B;
+  const n = t.bins.length, ymax = Math.max(1, ...t.bins);
+  // bins cover bases i*bin_size+1 .. (i+1)*bin_size; the last one stops at the genome's end, so the
+  // x scale is in bases (the same scale as the ticks), not in bins
+  const x = i => L + pw * Math.min(t.length, i * t.bin_size) / t.length, y = v => T + ph * (1 - v / ymax);
+  let d = `M${L},${T+ph}`; t.bins.forEach((v, i) => { d += `L${x(i)},${y(v)}L${x(i+1)},${y(v)}`; }); d += `L${L+pw},${T+ph}Z`;
+  let line = ""; t.bins.forEach((v, i) => { line += `${i ? "L" : "M"}${x(i)},${y(v)}L${x(i+1)},${y(v)}`; });
+  const ticks = []; const step = t.length > 6000 ? 1000 : 500;
+  ticks.push(1); for (let p = step; p <= t.length; p += step) ticks.push(p);
+  const tx = p => L + pw * (p - 1) / t.length;
+  const svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Read depth along ${esc(t.record)}">
+    <line class="axis" x1="${L}" y1="${T+ph}" x2="${L+pw}" y2="${T+ph}"/>
+    <line class="axis" x1="${L}" y1="${T}" x2="${L+pw}" y2="${T}"/>
+    <text x="${L-6}" y="${T+4}" text-anchor="end">${fmt(Math.round(ymax))}</text>
+    <text x="${L-6}" y="${T+ph}" text-anchor="end">0</text>
+    ${ticks.map(p => `<text x="${tx(p)}" y="${H-10}" text-anchor="middle">${fmt(p)}</text>`).join("")}
+    <path class="area" d="${d}"/><path class="line" d="${line}"/>
+    <line class="hair" x1="0" x2="0" y1="${T}" y2="${T+ph}" style="display:none"/>
+    <rect x="${L}" y="${T}" width="${pw}" height="${ph}" fill="transparent"/></svg>`;
+  const div = document.createElement("div"); div.className = "track";
+  div.innerHTML = `<div><b>${esc(t.type)}</b> <span class="muted">along ${esc(t.record)} (${fmt(t.length)} bases) · covered ${(100*t.covered).toFixed(1)}% · max depth at a single base ${fmt(t.max_depth)} · drawn as the mean depth of ${t.bin_size}-base bins (the axis tops out at the highest bin)</span></div>` + svg;
+  const s = div.querySelector("svg"), hair = s.querySelector(".hair"), tip = el("tip");
+  s.addEventListener("mousemove", e => {
+    const r = s.getBoundingClientRect(), vx = (e.clientX - r.left) * W / r.width;
+    if (vx < L || vx > L + pw) { hair.style.display = "none"; tip.style.display = "none"; return; }
+    const i = Math.min(n - 1, Math.floor((vx - L) / pw * t.length / t.bin_size));
+    hair.setAttribute("x1", vx); hair.setAttribute("x2", vx); hair.style.display = "";
+    const a = i * t.bin_size + 1, b = Math.min(t.length, (i + 1) * t.bin_size);
+    tip.innerHTML = `${esc(t.type)} ${fmt(a)}–${fmt(b)}<br>mean depth <b>${t.bins[i].toFixed(1)}</b>`;
+    tip.style.display = "block"; tip.style.left = (e.clientX + 12) + "px"; tip.style.top = (e.clientY + 12) + "px";
+  });
+  s.addEventListener("mouseleave", () => { hair.style.display = "none"; tip.style.display = "none"; });
+  return div;
+}
+
+function tracks(){
+  const box = el("tracks");
+  if (!R.coverage.length) { box.innerHTML = `<p class="muted">No type reaches the typing floor, so no depth track is drawn.</p>`; return; }
+  R.coverage.forEach(t => box.appendChild(track(t)));
+}
+
+function settings(){
+  const s = R.settings;
+  const kv = [["sample", R.sample_id], ["viral index", s.index], ["viral FASTA", s.viral_fasta], ["min k-mer block", s.min_kmer_block],
+    ["min type ratio", s.min_type_ratio], ["min type molecules", s.min_type_molecules], ["min lineage molecules", s.min_lineage_molecules],
+    ["duplicate-flagged or QC-fail records skipped", fmt(R.skipped_flagged)]];
+  el("settings").innerHTML = kv.map(([k, v]) => `<dt>${k}</dt><dd class="mono">${esc(v)}</dd>`).join("");
+}
+
+function joins(){
+  const J = R.junctions;
+  el("joinsintro").innerHTML = `${fmt(R.junctions_total)} candidate joins from ${fmt(R.joined_reads)} reads with a join; no join is called. ` +
+    `${fmt(R.adapter_trimmed)} reads ran into sequencing adapter and were cut at it before joins were looked for. ` +
+    `<b>class</b>: <i>placed</i> (at least half of the other DNA's k-mers are human, and its genome-unique k-mers give a position), <i>human_unplaced</i> (at least half human, no genome-unique k-mer: a repeat), ` +
+    `<i>not_human</i> (fewer than half of its k-mers are in the human genome), <i>too_short</i> (too few bases to test), <i>viral</i> (the other DNA matches a viral genome: a join within the virus). ` +
+    `<b>break</b>: the last viral base before the other DNA (the first, when the other DNA comes before it). <b>side</b>: <i>+</i> the other DNA is after the break along the viral genome, <i>−</i> before it. ` +
+    `<b>other-DNA sequences</b>: how many different sequences the ${fmt(R.partner_prefix ?? 20)} bases of other DNA next to the break take across the join's molecules. ` +
+    `A human site in grey is not a placement: it is where the few genome-unique k-mers of a <i>not_human</i> partner landed.` +
+    (R.placement ? "" : " Placement was not run (no --reference-positions).") +
+    (R.junctions_total > J.length ? ` The page carries the first ${fmt(J.length)}; the TSV has all.` : "");
+  const head = "<tr><th>type</th><th>break</th><th>side</th><th>molecules</th><th>reads</th><th>other-DNA sequences</th><th>class</th><th>human site</th><th>k-mers agreeing</th><th>human share</th></tr>";
+  const row = r => `<tr><td>${esc(r.type)}</td><td class="n">${fmt(r.viral_wall)}</td><td>${r.partner_side === "-" ? "−" : "+"}</td><td class="n">${fmt(r.molecules)}</td>` +
+    `<td class="n">${fmt(r.reads)}</td><td class="n">${fmt(r.distinct_partners)}</td><td>${r.partner_class.replace("_"," ")}</td>` +
+    `<td class="mono${r.partner_class === "placed" ? "" : " muted"}" title="${r.partner_class === "placed" ? "" : "Not a placement: where the partner's few genome-unique k-mers landed"}">${r.human_chrom ? esc(r.human_chrom) + ":" + fmt(r.human_pos) + " " + (r.human_direction === "-" ? "−" : "+") : "—"}</td>` +
+    `<td class="n">${r.placed_kmers == null ? "—" : fmt(r.placed_kmers_agree) + " / " + fmt(r.placed_kmers)}</td>` +
+    `<td class="n">${r.partner_human_kmer_share == null ? "—" : (100*r.partner_human_kmer_share).toFixed(0) + "%"}</td></tr>`;
+  const render = list => { el("joins").innerHTML = head + (list.length ? list.map(row).join("") : `<tr><td colspan="10" class="muted">No candidate join.</td></tr>`); };
+  render(J.slice(0, 25));
+  if (J.length > 25) {
+    el("morejoins").innerHTML = `<button class="link" id="mj">Show all ${fmt(J.length)} rows</button>`;
+    el("mj").onclick = () => { render(J); el("morejoins").innerHTML = ""; };
+  }
+}
+
+/* The reads across a join, drawn as the fusion report draws its pileup: one row per fragment (read
+   pair), the reads placed on the contig, a mismatch as a red block under its base, a no-call (N)
+   as a grey block, the two reads of a pair joined by a grey line, or a beige block where they
+   overlap; the contig at the bottom over its two sides' colours, the join as an orange line (a band with a line at each edge where the join spans bases). */
+const PB = 8, PROW = 13, PTOP = 18, PREF = 48;
+const pAttr = o => Object.entries(o).map(([k, v]) => `${k}="${v}"`).join(" ");
+function pileSVG(r, pid){
+  const c = r.contig, seq = c.seq, L = seq.length, J = c.junction;
+  const UN = x => { const u = (x || "").toUpperCase(); return "ACGT".includes(u) && u ? u : null; };
+  const rowEnd = [], placed = [];
+  for (const f of c.frags){
+    const fs = Math.min(...f.mates.map(m => m.start)), fe = Math.max(...f.mates.map(m => m.start + m.seq.length));
+    let row = rowEnd.findIndex(e => e < fs - 1);
+    if (row < 0) { row = rowEnd.length; rowEnd.push(fe); } else rowEnd[row] = fe;
+    placed.push([f, row, fs, fe]);
+  }
+  const nRows = Math.max(1, rowEnd.length), W = L * PB, refTop = PTOP + nRows * PROW + 8, H = refTop + PREF;
+  let o = "";
+  for (let cc = 0; cc <= L; cc += 50){ const x = cc * PB;
+    o += `<line ${pAttr({x1: x, x2: x, y1: PTOP - 4, y2: refTop + 16, stroke: "var(--grid)"})}/><text class="colhdr" x="${x + 2}" y="12">${cc + 1}</text>`; }
+  for (const [f, row, fs, fe] of placed){
+    const y = PTOP + row * PROW, fi = c.frags.indexOf(f);
+    const ex = f.mates.map(m => [Math.max(0, m.start), Math.min(L, m.start + m.seq.length)]).sort((a, b) => a[0] - b[0]);
+    for (let i = 1; i < ex.length; i++){ const pe = ex[i - 1][1], cs = ex[i][0];
+      if (cs > pe) o += `<line ${pAttr({x1: pe * PB, x2: cs * PB, y1: y + PROW / 2 - 1, y2: y + PROW / 2 - 1, stroke: "var(--pmuted)"})}/>`;
+      else { const oe = Math.min(pe, ex[i][1]); if (oe > cs) o += `<rect ${pAttr({x: cs * PB, y, width: (oe - cs) * PB, height: PROW - 1, fill: "var(--olap)"})}/>`; } }
+    let mm = 0, nc = 0;
+    for (const m of f.mates){
+      for (let k = 0; k < m.seq.length; k++){ const col = m.start + k; if (col < 0 || col >= L) continue;
+        const a = UN(m.seq[k]), b = UN(seq[col]);
+        if (a === null || b === null){ nc++; o += `<rect ${pAttr({x: col * PB, y, width: PB, height: PROW - 2, fill: "var(--pmuted)", rx: 1})}/>`; }
+        else if (a !== b){ mm++; o += `<rect ${pAttr({x: col * PB, y, width: PB, height: PROW - 2, fill: "var(--mm)", rx: 1})}/>`; } }
+      const vs = Math.max(0, -m.start), ve = Math.min(m.seq.length, L - m.start);
+      if (ve > vs) o += `<text class="readbase" x="${(m.start + vs) * PB}" y="${y + PROW - 3}" textLength="${(ve - vs) * PB}" lengthAdjust="spacingAndGlyphs">${esc(m.seq.slice(vs, ve))}</text>`;
+    }
+    const mateTxt = {found: "both reads drawn", off_contig: "its mate shares too little with the contig to place", missing: "its mate was not next to it in the BAM"}[f.mate] || "";
+    const hx = Math.max(0, fs) * PB, hw = (Math.min(L, fe) - Math.max(0, fs)) * PB;
+    o += `<rect ${pAttr({x: hx, y, width: Math.max(PB, hw), height: PROW - 1, fill: "transparent", "data-f": fi})}><title>${esc(f.name)}\n${f.mates.length} read(s) · ${mateTxt}\nmismatches ${mm}${nc ? " · no-calls " + nc : ""} · crosses the join\nclick to pin its reads below</title></rect>`;
+  }
+  const vL = c.viral_left, vSide = `${r.type} side`;
+  const placedH = r.partner_class === "placed" && c.human_span;
+  const oSide = placedH ? `human ${c.human_span[0]} side` : "other DNA";
+  o += `<rect ${pAttr({x: 0, y: refTop, width: J * PB, height: 16, fill: "var(--armA)"})}/><rect ${pAttr({x: J * PB, y: refTop, width: (L - J) * PB, height: 16, fill: "var(--armB)"})}/>`;
+  o += `<text class="refbase" x="0" y="${refTop + 12}" textLength="${L * PB}" lengthAdjust="spacingAndGlyphs">${esc(seq)}</text>`;
+  o += `<text class="colhdr" text-anchor="middle" x="${J * PB / 2}" y="${refTop + 30}">${esc(vL ? vSide : oSide)}</text><text class="colhdr" text-anchor="middle" x="${J * PB + (L - J) * PB / 2}" y="${refTop + 30}">${esc(vL ? oSide : vSide)}</text>`;
+  // as the fusion report marks a join: an orange band over bases both sides spell (the break can
+  // sit anywhere across them), a grey dashed band over bases neither spells
+  const hN = (r.shared_bases || "").length, uN = (r.unmatched_bases || "").length, vL0 = c.viral_left;
+  const band = (from, n, style, tip) => n ? `<rect ${pAttr({x: from * PB, y: PTOP - 4, width: n * PB, height: refTop + 32 - (PTOP - 4)})} style="pointer-events:none;${style}"><title>${tip}</title></rect>` : "";
+  // as the fusion report does: a band carries a line at each of its edges; a clean join is one line
+  const edge = (x, stroke, dash) => `<line ${pAttr({x1: x * PB, x2: x * PB, y1: PTOP - 4, y2: refTop + 28, stroke, "stroke-width": 1.5})}${dash ? ` stroke-dasharray="${dash}"` : ""} style="pointer-events:none"/>`;
+  const hFrom = vL0 ? J - hN : J, uFrom = vL0 ? J : J - uN;
+  o += band(hFrom, hN, "fill:var(--chim);fill-opacity:.16", `${hN} bases both sides spell: ${esc(r.shared_bases || "")}`);
+  o += band(uFrom, uN, "fill:var(--pmuted);fill-opacity:.22", `${uN} bases neither side spells: ${esc(r.unmatched_bases || "")}`);
+  if (hN) o += edge(hFrom, "var(--chim)") + edge(hFrom + hN, "var(--chim)");
+  if (uN) o += edge(uFrom, "var(--pmuted)", "3 2") + edge(uFrom + uN, "var(--pmuted)", "3 2");
+  if (!hN && !uN) o += edge(J, "var(--chim)");
+  return `<div class="pile-wrap" data-pid="${pid}" data-jx="${J * PB}"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="reads across the join">${o}</svg></div>`;
+}
+// Scroll each pileup so the join is in view.
+function centerPiles(root){ (root || document).querySelectorAll(".pile-wrap[data-jx]").forEach(w => { if (w.clientWidth) w.scrollLeft = Math.max(0, +w.dataset.jx - w.clientWidth / 2); }); }
+function pileLegend(r){
+  const c = r.contig, vL = c.viral_left, placedH = r.partner_class === "placed" && c.human_span;
+  const oSide = placedH ? "human side" : "other DNA";
+  const it = [["var(--armA)", vL ? `${esc(r.type)} side` : oSide], ["var(--armB)", vL ? oSide : `${esc(r.type)} side`], ["var(--mm)", "mismatch"], ["var(--pmuted)", "mate-pair link / no-call block"], ["var(--olap)", "read-pair overlap"], ["var(--chim)", "the join"]];
+  return `<div class="plegend">${it.map(([col, l]) => `<span><span class="sw" style="background:${col}"></span>${l}</span>`).join("")}</div>`;
+}
+const PILES = [];
+function copyText(t){ try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(t); return true; } } catch (e) {}
+  const ta = document.createElement("textarea"); ta.value = t; ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.appendChild(ta); ta.select();
+  let ok = false; try { ok = document.execCommand("copy"); } catch (e) {} document.body.removeChild(ta); return ok; }
+function cpyBtn(label, get){ const b = document.createElement("button"); b.className = "cpy"; b.textContent = label;
+  b.onclick = () => { copyText(get()); b.textContent = "copied"; setTimeout(() => b.textContent = label, 900); }; return b; }
+/* One fragment's reads, as the fusion report's fragment panel shows them: the read with the bases
+   the contig accounts for in bold, bases past a contig end in grey, bases both reads cover
+   underlined, a mismatch in red; under it the contig at the same columns, and the side track
+   (which side of the join each base is on, in the gene-track colours). */
+function showFrag(host, r, f){
+  const c = r.contig, seq = c.seq, L = seq.length, J = c.junction, vL = c.viral_left;
+  const placedH = r.partner_class === "placed" && c.human_span;
+  const sideCh = col => (col < J) === vL ? "V" : (placedH ? "H" : "o");
+  const sideCol = col => col < J ? "var(--pass)" : "var(--chim)";
+  const cover = f.mates.map(m => { const s = new Set(); for (let k = 0; k < m.seq.length; k++){ const col = m.start + k; if (col >= 0 && col < L) s.add(col); } return s; });
+  const ov = new Set(); if (cover.length > 1) for (const x of cover[0]) if (cover[1].has(x)) ov.add(x);
+  const UN = x => "ACGT".includes((x || "").toUpperCase()) && x ? x.toUpperCase() : null;
+  const GUT = s => `<span style="color:var(--pmuted);user-select:none">${s.padEnd(5, " ")}</span>`;
+  const join = `${r.type}:${r.viral_wall}${r.partner_side}`;
+  const fasta = [], tsv = [["sample", R.sample_id], ["fragment", f.name], ["join", join], ["contig_length", L], ["contig_junction", J], ["mate", f.mate]];
+  host.innerHTML = "";
+  const add = (cls, html, style) => { const d = document.createElement("div"); d.className = cls; d.innerHTML = html; if (style) d.style.cssText = style; host.appendChild(d); return d; };
+  add("fname", esc(f.name));
+  let mmAll = 0;
+  const per = f.mates.map((m, i) => {
+    let mm = 0, nc = 0, rd = "", cg = "", sd = "";
+    for (let k = 0; k < m.seq.length; k++){
+      const col = m.start + k, inC = col >= 0 && col < L, b = m.seq[k];
+      const a = UN(b), q = inC ? UN(seq[col]) : null;
+      const isMM = inC && a !== null && q !== null && a !== q;
+      if (inC && (a === null || q === null)) nc++;
+      if (isMM) mm++;
+      const st = (isMM ? "color:var(--mm);font-weight:700;" : inC ? "font-weight:700;" : "color:var(--pmuted);") + (ov.has(col) ? "text-decoration:underline;text-underline-offset:2px;" : "");
+      rd += `<span style="${st}">${esc(b)}</span>`;
+      cg += inC ? `<span style="color:${isMM ? "var(--mm)" : "var(--ink2)"}">${esc(seq[col])}</span>` : "<span>&nbsp;</span>";
+      sd += inC ? `<span style="color:${sideCol(col)}">${sideCh(col)}</span>` : "<span>&nbsp;</span>";
+    }
+    mmAll += mm;
+    return {m, i, mm, nc, rd, cg, sd, a: Math.max(0, m.start), b: Math.min(L, m.start + m.seq.length)};
+  });
+  const crosses = f.mates.filter(m => m.junction).length;
+  const span = [Math.min(...per.map(p => p.a)), Math.max(...per.map(p => p.b))];
+  const mateTxt = {found: "both reads placed on the contig", off_contig: "the mate was found but shares too little sequence with the contig to place", missing: "the mate was not next to this read in the BAM (or the read is unpaired)"}[f.mate];
+  add("meta", `${esc(join)} · ${f.mates.length + (f.unplaced_mate ? 1 : 0)} read(s) · contig ${fmt(span[0] + 1)}–${fmt(span[1])} · mismatch ${mmAll} · ${crosses} read${crosses === 1 ? "" : "s"} cross${crosses === 1 ? "es" : ""} the join · ${mateTxt}`);
+  const bar = add("meta", "", "margin:6px 0 10px");
+  const b1 = cpyBtn("copy fragment as FASTA", () => fasta.join("\n") + "\n"); b1.style.marginLeft = "0"; bar.appendChild(b1);
+  bar.appendChild(cpyBtn("copy metrics", () => tsv.map(x => x.join("\t")).join("\n") + "\n"));
+  add("meta", `<b>bold</b> = base the contig accounts for · <span style="color:var(--pmuted)">grey</span> = past a contig end · <span style="text-decoration:underline;text-underline-offset:2px">underlined</span> = covered by both reads · <span style="color:var(--mm);font-weight:700">red</span> = differs from the contig. Rows: the read, the contig at the same columns, and the side of the join (<span style="color:var(--pass)">left</span> / <span style="color:var(--chim)">right</span>: V = ${esc(r.type)}, ${placedH ? "H = human" : "o = other DNA"}). Reads are shown on the contig's strand (${esc(r.type)} forward), not necessarily as sequenced.`);
+  per.forEach(p => {
+    const lab = `read ${p.i + 1}`;
+    fasta.push(`>${R.sample_id} ${join} ${f.name}/${lab}${p.m.junction ? " crosses_join" : " mate"} contig_strand\n${p.m.seq}`);
+    tsv.push([`${lab}.role`, p.m.junction ? "crosses the join" : "mate"], [`${lab}.length`, p.m.seq.length], [`${lab}.contig_start`, p.m.start], [`${lab}.mismatches`, p.mm], [`${lab}.no_calls`, p.nc], [`${lab}.seq`, p.m.seq]);
+    const cap = add("cap", `${lab} · ${p.m.junction ? "crosses the join" : "mate"} · ${p.m.seq.length} bp · contig ${fmt(p.a + 1)}–${fmt(p.b)} · mismatch ${p.mm}${p.nc ? " · no-call " + p.nc : ""} `);
+    cap.appendChild(cpyBtn("copy", () => p.m.seq));
+    add("seq", GUT("read") + p.rd);
+    add("seq", GUT("ctg") + p.cg, "margin:-6px 0 2px");
+    add("seq", GUT("side") + p.sd, "margin:-2px 0 8px;opacity:.85");
+  });
+  if (f.unplaced_mate){
+    const u = f.unplaced_mate;
+    fasta.push(`>${R.sample_id} ${join} ${f.name}/mate OFF-CONTIG as_sequenced\n${u}`);
+    tsv.push(["mate.off_contig_seq", u]);
+    const cap = add("cap", `mate · NOT on this contig · ${u.length} bp · as sequenced (the insert reaches past the contig, or the mate differs from it) `, "color:var(--mm)");
+    cap.appendChild(cpyBtn("copy", () => u));
+    add("seq", esc(u), "color:var(--pmuted)");
+  }
+  add("meta", "Kintsugi reads only each read's bases; an alignment in the input (position, MAPQ, CIGAR), if there is one, is not used and not shown.", "color:var(--pmuted)");
+}
+document.addEventListener("click", ev => {
+  const t = ev.target.closest && ev.target.closest(".pile-wrap rect[data-f]"); if (!t) return;
+  const wrap = t.closest(".pile-wrap"), r = PILES[+wrap.dataset.pid], f = r && r.contig.frags[+t.dataset.f];
+  const host = wrap.closest(".ev") && wrap.closest(".ev").querySelector(".fragdetail");
+  if (f && host) showFrag(host, r, f);
+});
+function contigCard(r){
+  const c = r.contig, n = c.seq.length, J = c.junction;
+  const vLen = c.viral_left ? J : n - J, oLen = n - vLen;
+  const placed = r.partner_class === "placed" && c.human_span;
+  const vTxt = `${esc(r.type)} ${vspan(r.type, c.viral_span[0], c.viral_span[1], false)}`;
+  const oTxt = placed ? `${esc(c.human_span[0])}:${fmt(Math.min(c.human_span[1], c.human_span[2]))}–${fmt(Math.max(c.human_span[1], c.human_span[2]))}` : r.partner_viral ? pvTxt(r.partner_viral) :
+    ({not_human:"not human", human_unplaced:"human, not placeable (repeat)", too_short:"too short to place", unplaced:"not placed"}[r.partner_class] || r.partner_class);
+  const title = placed ? `${esc(r.type)} bases ${vspan(r.type, c.viral_span[0], c.viral_span[1], false)} joined to human ${esc(c.human_span[0])}:${fmt(Math.min(c.human_span[1],c.human_span[2]))}–${fmt(Math.max(c.human_span[1],c.human_span[2]))}` :
+    `${esc(r.type)} bases ${vspan(r.type, c.viral_span[0], c.viral_span[1], false)} joined to ${r.partner_viral ? oTxt : "sequence that is " + oTxt}`;
+  // the bar shows the two parts to scale; their labels sit under it (a short part cannot hold
+  // its label), each at its own end of the bar with a key in the part's colour
+  const oCls = placed ? "h" : "u", oLab = placed ? "human " + oTxt : oTxt;
+  // a viral side that stops following the record: the matching stretch next to the join, then
+  // the rest (another stretch of viral genome, or no viral genome) as its own part
+  const rest = c.viral_rest, rN = rest ? rest.bases : 0;
+  // a rest that matches no viral genome but places in the human genome: human, with its span
+  const rH = rest && !rest.matches && rest.human, rCls = rH ? "h" : "u";
+  const rHTxt = rH ? `human ${esc(rH[0])}:${fmt(Math.min(rH[1], rH[2]))}–${fmt(Math.max(rH[1], rH[2]))}` : "";
+  const rLab = rest ? (rest.matches ? pvTxt(rest.matches) : rH ? rHTxt : `${fmt(rN)} bases, no HPV match`) : "";
+  const vBlock = (rest && c.viral_left ? `<div class="${rCls}" style="flex:${rN}" title="${rLab}"></div>` : "") +
+    `<div class="v" style="flex:${vLen - rN}" title="${vTxt}"></div>` +
+    (rest && !c.viral_left ? `<div class="${rCls}" style="flex:${rN}" title="${rLab}"></div>` : "");
+  // a join within the viral genome whose other part runs on past its viral match: that part
+  // drawn apart, human where it places
+  const oM = !placed && c.other_match, oMTxt = oM ? pvTxt(oM) : oTxt, oMLab = oM ? oMTxt : oLab;
+  const oR = !placed && c.other_rest, oRN = oR ? oR.bases : 0, oH = oR && oR.human, oRCls = oH ? "h" : "u";
+  const oRLab = oR ? (oH ? `human ${esc(oH[0])}:${fmt(Math.min(oH[1], oH[2]))}–${fmt(Math.max(oH[1], oH[2]))}` : `${fmt(oRN)} bases, not placed`) : "";
+  const oPiece = `<div class="${oCls}" style="flex:${oLen - oRN}" title="${oMLab}"></div>`, oFar = oR ? `<div class="${oRCls}" style="flex:${oRN}" title="${oRLab}"></div>` : "";
+  const oBlock = c.viral_left ? oPiece + oFar : oFar + oPiece;
+  const lab = (cls, txt) => `<span><span class="sw ${cls}"></span>${txt}</span>`;
+  const oLabs = !oR ? lab(oCls, oMLab) : c.viral_left ? lab(oCls, oMLab) + lab(oRCls, oRLab) : lab(oRCls, oRLab) + lab(oCls, oMLab);
+  const vLabs = rest ? (c.viral_left ? lab(rCls, rLab) + lab("v", vTxt) : lab("v", vTxt) + lab(rCls, rLab)) : lab("v", vTxt);
+  const bar = `<div class="bar thin">${c.viral_left ? vBlock + oBlock : oBlock + vBlock}</div>` +
+    `<div class="barlab">${c.viral_left ? vLabs + oLabs : oLabs + vLabs}</div>`;
+  const far = c.viral_left ? c.viral_span[0] : c.viral_span[1];
+  const restLine = rest ? `<div class="meta">The contig follows ${esc(r.type)} from the join to base ${fmt(far)}; its other ${fmt(rN)} bases on that side ` +
+    (rest.matches ? `match ${pvTxt(rest.matches)} (${nm(rest.matches.bases, "base")}, ${fmt(rest.matches.mismatches)} mismatch${rest.matches.mismatches === 1 ? "" : "es"}${rest.matches.same_strand ? "" : ", opposite strand"})`
+      : rH ? `match no HPV genome and place in the human genome at ${esc(rH[0])}:${fmt(rH[1])}–${fmt(rH[2])} (first to last base in contig order, from the reference positions)` : "match no HPV genome") +
+    ` (${rH ? "teal" : "grey"} part of the bar). The span in the title is the part that follows ${esc(r.type)}.</div>` : "";
+  const otherLine = oR ? `<div class="meta">The other side matches ${oMTxt} next to the join; its other ${fmt(oRN)} bases, further out, ` +
+    (oH ? `place in the human genome at ${esc(oH[0])}:${fmt(oH[1])}–${fmt(oH[2])} (first to last base in contig order, from the reference positions; teal part of the bar)` : "match no placement in the human genome (grey part of the bar)") + `.</div>` : "";
+  const F = c.frags, both = F.filter(f => f.mate === "found").length, off = F.filter(f => f.mate === "off_contig").length, miss = F.filter(f => f.mate === "missing").length;
+  const mates = `${fmt(both)} of ${fmt(F.length)} fragments drawn with both reads` + (off ? ` · ${fmt(off)} whose mate shares too little with the contig to place` : "") + (miss ? ` · ${fmt(miss)} whose mate was not found` : "");
+  const shown = F.length < r.molecules ? `Showing ${fmt(F.length)} of ${fmt(r.molecules)} molecules, those reaching furthest across the join. ` : "";
+  return `<div class="ev"><h4>${title}</h4>` +
+    `<div class="meta">${fmt(r.molecules)} molecules · ${fmt(r.reads)} reads · ${partnersTxt(r.distinct_partners)}` +
+    (placed ? ` · ${fmt(r.placed_kmers_agree)} of ${fmt(r.placed_kmers)} placed k-mers agree` : "") + ` · contig ${fmt(n)} bases · ${mates}</div>` +
+    restLine + otherLine +
+    (r.shared_bases ? (() => {
+      const h = r.shared_bases.length, w = r.viral_wall, vl = c.viral_left;
+      const vr = vl ? `${fmt(w - h)}–${fmt(w)}` : `${fmt(w)}–${fmt(w + h)}`;
+      const hp = r.human_pos, hd = r.human_direction;
+      const hr = placed && hp ? `${esc(r.human_chrom)}:${hd === "+" ? `${fmt(hp - h)}–${fmt(hp)}` : `${fmt(hp)}–${fmt(hp + h)}`}` : "";
+      const pv = r.partner_viral;
+      const both = !pv ? `match both ${esc(r.type)} and the human genome` : pv.type === r.type ? `match the ${esc(r.type)} sequence on both sides of the break` : `match both ${esc(r.type)} and the ${esc(pv.type)} sequence on the other side`;
+      // name the bases in reading order: the virus then the human DNA (other DNA after the wall),
+      // or the human DNA then the virus (before it)
+      const ty = esc(r.type);
+      const where = vl ? `the last ${ty} base is one of ${vr}${hr ? `, and the first human base one of ${hr}` : ""}`
+        : hr ? `the last human base is one of ${hr}, and the first ${ty} base one of ${vr}` : `the first ${ty} base is one of ${vr}`;
+      return `<div class="meta">${nm(h, "base")} at the join ${both}: <code>${esc(r.shared_bases)}</code> (orange band) · the break can sit anywhere across them: ${where}. The positions above give them to ${ty}.</div>`;
+    })() : "") +
+    (r.unmatched_bases ? `<div class="meta">${nm(r.unmatched_bases.length, "base")} between ${esc(r.type)} base ${fmt(r.viral_wall)} and ${r.partner_viral ? `the other side's match to ${esc(r.partner_viral.type)}` : "the first k-mer found in the human genome"}: <code>${esc(r.unmatched_bases)}</code> (grey dashed band)${wallViralTxt(r)}${placed ? ` · the human span starts after ${r.unmatched_bases.length === 1 ? "it" : "them"}` : ""}</div>` : "") +
+    bar + pileSVG(r, PILES.push(r) - 1) + pileLegend(r) +
+    `<div class="fragdetail"><span class="muted">Click a read pair in the pileup to pin its reads here (selectable, with copy).</span></div>` +
+    `<div class="legend">${shown}Each row is a fragment (read pair); hover a row for its read name. The contig is built from the junction reads and the mates placed on it, so it reaches past one read length. Reads are placed without gaps: an insertion or deletion shows as a run of mismatches after it.</div></div>`;
+}
+
+/* A stretch of a circular viral genome, from base a to base b along the forward strand (or down
+   it, when `down`). A stretch that passes the genome's end continues at base 1 (forward), or
+   passes base 1 and continues from the end (down): written as its two pieces. */
+function vspan(ty, a, b, down){
+  const L = ((R.genomes || {})[ty] || {}).length;
+  const across = down ? a < b : a > b;
+  if (!across || !L) return `${fmt(a)}–${fmt(b)}`;
+  return down ? `${fmt(a)}–1, ${fmt(L)}–${fmt(b)} (across ${esc(ty)}'s start)` : `${fmt(a)}–${fmt(L)}, 1–${fmt(b)} (across ${esc(ty)}'s start)`;
+}
+// whether the run had a gene annotation: without one, a site's empty gene list says nothing about
+// genes near it (older reports, which lack the field, were all made with one)
+const GENES = () => R.gene_annotation !== false;
+const nm = (n, w) => `${fmt(n)} ${w}${n === 1 ? "" : "s"}`;
+// how many different sequences the other DNA starts with, over the bases next to the break
+const partnersTxt = n => `${nm(n, "different sequence")} in the ${fmt(R.partner_prefix ?? 20)} bases of other DNA next to the break`;
+// copies of one molecule share both ends on the contig, so different ends count different molecules
+// a join's contig is built from its first pile_cap reads in input order; past that, molecules are counted, not examined
+const capTxt = c => c.reads_kept >= (R.pile_cap ?? 400) ? `, from the first ${fmt(R.pile_cap ?? 400)} reads across the join in input order` : "";
+const spansTxt = c => `${nm(c.distinct_spans, "different start–end position")} among ${nm(c.molecules_kept, "molecule")} examined${capTxt(c)} (copies of one molecule share both ends)`;
+const FILTER_MEANING = t => {
+  const out = [];
+  const m = t.match(/-f (\S+)/); if (m) out.push(+m[1] & 2 ? "keeps only reads flagged as properly paired (both reads of a pair aligned to the same contig in the expected orientation). A pair with one read in the virus and the other in human DNA is not properly paired, so such pairs were removed: the joins on this page are only those that a single read crosses" : `keeps only reads with flag bits ${m[1]}`);
+  const q = t.match(/(?:-q|--min-MQ) (\S+)/); if (q) out.push(`keeps only reads with mapping quality ${q[1]} or more${+q[1] >= 1 ? " (reads that align equally well to several places have mapping quality 0)" : ""}`);
+  const F = t.match(/-F (\S+)/); if (F) out.push(`drops reads with flag bits ${F[1]}`);
+  if (/-N /.test(t)) out.push("keeps or drops reads by a list of read names. The reads on this page are that selected set, so per-million figures are relative to it, not to the whole sequencing run");
+  if (/-L /.test(t)) out.push("keeps reads in a list of regions");
+  if (/-e /.test(t)) out.push("keeps reads matching an expression");
+  return out.join("; ");
+};
+function summary(){
+  const t = R.typing, det = t.rows.filter(r => r.call === "detected"), below = t.rows.filter(r => r.call === "below_floor");
+  const tot = t.viral_molecules || det.reduce((a, r) => a + r.molecules, 0) || 1;
+  const pct = x => x >= 0.1 ? `${(100 * x).toFixed(1)}%` : `${(100 * x).toPrecision(2)}%`;
+  const typeLine = det.length ? det.map(r => {
+    const lin = r.lineage ? `, lineage ${esc(r.lineage.replace(/^[^_]+_/, ""))}` : "";
+    const cov = r.breadth == null ? "" : `, ${(100 * r.breadth).toFixed(1)}% of its genome's own k-mers seen`;
+    return `<b>${esc(r.type)}</b>: ${fmt(r.molecules)} molecules (${pct(r.molecules / tot)} of viral molecules)${lin}${cov}`;
+  }).join("<br>") : "No HPV type at the molecule floor.";
+  const low = t.rows.filter(r => r.call === "low_coverage"), minCov = R.settings.min_type_covered;
+  const belowLine = (below.length ? `<br><span class="muted">Below the molecule floor: ${below.map(r => `${esc(r.type)} (${fmt(r.molecules)})`).join(", ")}.</span>` : "") +
+    (low.length ? `<br><span class="muted">At the molecule floor but covering under ${(100 * minCov).toFixed(0)}% of the genome, so not counted as detected: ${low.map(r => `${esc(r.type)} (${fmt(r.molecules)} molecules, ${(100 * r.covered).toFixed(1)}% covered)`).join(", ")}.</span>` : "");
+  let siteHtml = "";
+  if (!R.placement) siteHtml = "<p>Joins to human DNA were not placed (no --reference-positions).</p>";
+  else {
+    const MIN = R.event_min_molecules ?? 10;
+    const UA = R.unplaced || [], PP = vvPairs(UA), inP = new Set(PP.flat());
+    const V = (R.views || []).filter(v => v.molecules >= MIN), U = UA.filter((r, i) => r.molecules >= MIN && !inP.has(i));
+    const VV = PP.filter(([a, b]) => Math.max(UA[a].molecules, UA[b].molecules) >= MIN);
+    siteHtml = `<p><b>Events with ${MIN} or more molecules: ${V.length + VV.length + U.length}</b>` +
+      ` (placed sites: ${V.length}; joins within the viral genome: ${VV.length}; joins with no single human position: ${U.length}).` +
+      `</p>`;
+  }
+  const inLine = `<p class="muted">Input: ${fmt(R.records)} reads (${fmt(R.fragments)} fragments). ` +
+    ((R.input_filters || []).length ? `The input's header records read filters applied before this run: ${R.input_filters.map(f => `<code>${esc(f)}</code> (${FILTER_MEANING(f)})`).join("; ")}. Every count and per-million figure on this page is of the reads left after them.` : "The input's header records no samtools read filter.") + `</p>`;
+  el("summary").innerHTML = `<p>${typeLine}${belowLine}</p>${siteHtml}${inLine}<p class="muted">No call is made on this page; it reports measurements. Molecules are read names (one per read pair in data without UMIs).</p>`;
+}
+
+
+// ---- genome paths ---------------------------------------------------------------------------
+const STAIN = {gneg:"#f3f4f6", gpos25:"#c8c8c8", gpos50:"#9a9a9a", gpos75:"#6b6b6b", gpos100:"#3a3a3a",
+  acen:"#c0504d", gvar:"#b8c4d6", stalk:"#8aa1c1"};
+// Bases of the viral piece, read along the viral forward strand from `a` to `b` (1-based, may wrap).
+const segParts = (a, b, L) => a <= b ? [[a, b]] : [[a, L], [1, b]];
+const segLen = (a, b, L) => a <= b ? b - a + 1 : L - a + 1 + b;
+function geneFate(g, parts){
+  const [, s, e] = g, len = e - s + 1;
+  let inside = 0;
+  for (const [a, b] of parts) inside += Math.max(0, Math.min(b, e) - Math.max(a, s) + 1);
+  return inside >= len ? "kept" : inside > 0 ? "broken" : "lost";
+}
+// Where position p falls in gene g: "exon N" or "intron N", numbered along the gene's direction.
+function geneSpot(g, p){
+  const ex = [...g.exons].sort((a, b) => a[0] - b[0]), n = ex.length, num = i => g.strand === "-" ? n - i : i + 1;
+  for (let i = 0; i < n; i++){
+    if (p >= ex[i][0] && p <= ex[i][1]) return `exon ${num(i)} of ${n}`;
+    if (i + 1 < n && p > ex[i][1] && p < ex[i + 1][0]) return `intron ${g.strand === "-" ? n - i - 1 : i + 1} of ${n - 1}`;
+  }
+  return "";
+}
+const kb = d => d >= 1e6 ? `${(d / 1e6).toFixed(1)} Mb` : d >= 1e4 ? `${fmt(Math.round(d / 1000))} kb` : d >= 1000 ? `${(d / 1000).toFixed(1)} kb` : nm(Math.max(0, Math.round(d)), "base");
+// The site's genes: the genes it falls inside (any kind) and the nearest protein-coding gene each side.
+function hoodFacts(v){
+  // measured from the joins the page draws (the floor and the two ends), not the site's weakest
+  const pos = v.joins.filter(j => j.molecules >= v.draw_floor || [v.left, v.right].some(e => e && e.human_pos === j.human_pos)).map(j => j.human_pos);
+  const s0 = pos.length ? Math.min(...pos) : v.start, s1 = pos.length ? Math.max(...pos) : v.end;
+  const strongest = [v.left, v.right].filter(Boolean).sort((a, b) => b.molecules - a.molecules)[0];
+  const p = strongest ? strongest.human_pos : Math.round((s0 + s1) / 2);
+  const inside = v.genes.filter(g => g.start <= s1 && g.end >= s0);
+  const C = v.genes.filter(g => g.coding && !(g.start <= s1 && g.end >= s0));
+  const left = C.filter(g => g.end < s0).sort((a, b) => b.end - a.end)[0];
+  const right = C.filter(g => g.start > s1).sort((a, b) => a.start - b.start)[0];
+  return {p, s0, s1, inside, left, right, dl: left ? s0 - left.end : null, dr: right ? right.start - s1 : null};
+}
+// The genes at the site's strongest end (the position the page names), not across its whole span.
+function humanContext(v){ return pointContext(v, hoodFacts(v).p); }
+/* The genes around a site, at two scales: the neighbourhood (±500 kb, every gene, protein-coding
+   ones solid) and a close-up of the gene the site falls in (exons and introns), or ±50 kb when it
+   falls between genes. The site is the red line. */
+function geneHood(v){
+  if (!GENES()) return "";
+  const F = hoodFacts(v), W = 1000, x0 = 70, x1 = 980, span = x1 - x0;
+  const joinsAt = [...new Set(v.joins.filter(j => j.molecules >= v.draw_floor).map(j => j.human_pos))];
+  const track = (lo, hi, genes, y0, exonsToo, label) => {
+    const X = p => x0 + (p - lo) / (hi - lo) * span;
+    let o = `<text class="lab" x="${x0 - 8}" y="${y0 + 14}" text-anchor="end">${label}</text>`;
+    const lanes = [];
+    for (const g of genes.filter(g => g.end >= lo && g.start <= hi).sort((a, b) => (b.coding - a.coding) || (a.start - b.start))){
+      const a = Math.max(x0, X(g.start)), b = Math.min(x1, X(g.end)), lw = g.name.length * 7 + 8;
+      const showLabel = g.coding || b - a > lw || F.inside.includes(g);
+      let lane = lanes.findIndex(r => r < a - 4); if (lane < 0) { if (lanes.length >= 5) continue; lane = lanes.length; lanes.push(0); }
+      lanes[lane] = Math.max(b, showLabel ? a + lw : b);
+      const gy = y0 + 6 + lane * 22, col = g.coding ? "var(--fg)" : "var(--muted)";
+      o += `<g><title>${esc(g.name)}${g.coding ? "" : " (non-coding)"} ${esc(v.chrom)}:${fmt(g.start)}–${fmt(g.end)} (${g.strand})</title>`;
+      if (exonsToo){
+        o += `<line x1="${a}" x2="${b}" y1="${gy + 5}" y2="${gy + 5}" stroke="${col}" stroke-width="1"/>`;
+        for (const [es, ee] of g.exons) if (ee >= lo && es <= hi) o += `<rect x="${Math.max(x0, X(es))}" y="${gy}" width="${Math.max(1.5, Math.min(x1, X(ee)) - Math.max(x0, X(es)))}" height="10" fill="${col}"/>`;
+        // direction ticks along the intron line
+        for (let x = a + 20; x < b - 10; x += 60) o += `<path d="M${x - 3 * (g.strand === "+" ? 1 : -1)},${gy + 2} L${x},${gy + 5} L${x - 3 * (g.strand === "+" ? 1 : -1)},${gy + 8}" stroke="${col}" fill="none"/>`;
+      } else {
+        o += `<rect x="${a}" y="${gy}" width="${Math.max(2, b - a)}" height="10" rx="2" fill="${col}" fill-opacity="${g.coding ? 0.85 : 0.35}"/>`;
+      }
+      if (showLabel) o += `<text x="${a}" y="${gy + 22}" ${g.coding ? 'class="lab"' : ""}>${esc(g.name)}${g.strand === "+" ? " →" : " ←"}</text>`;
+      o += `</g>`;
+    }
+    const H = y0 + 14 + Math.max(1, lanes.length) * 22;
+    for (const p of joinsAt) if (p >= lo && p <= hi) o += `<line x1="${X(p)}" x2="${X(p)}" y1="${y0 - 4}" y2="${H}" stroke="#d03b3b" stroke-width="1.5"><title>a join's human end: ${esc(v.chrom)}:${fmt(p)}</title></line>`;
+    o += `<line class="ax" x1="${x0}" x2="${x1}" y1="${H + 4}" y2="${H + 4}"/><text x="${x0}" y="${H + 18}">${esc(v.chrom)}:${fmt(Math.max(1, Math.round(lo)))}</text><text x="${x1}" y="${H + 18}" text-anchor="end">${fmt(Math.round(hi))} (${kb(hi - lo)} shown)</text>`;
+    return [o, H + 26];
+  };
+  const mid = F.p, [o1, h1] = track(mid - 500000, mid + 500000, v.genes, 10, false, "±500 kb");
+  // the close-up: the gene the named position (the strongest end) is in, not any gene the span touches
+  const atP = v.genes.filter(g => g.start <= F.p && g.end >= F.p);
+  const host = atP.filter(g => g.coding)[0] || atP[0];
+  let lo2, hi2, lab2;
+  if (host){ const pad = (host.end - host.start) * 0.06; lo2 = Math.min(host.start, v.start) - pad; hi2 = Math.max(host.end, v.end) + pad; lab2 = "gene"; }
+  else { lo2 = Math.min(mid - 50000, v.start - 5000); hi2 = Math.max(mid + 50000, v.end + 5000); lab2 = "close-up"; }
+  const [o2, h2] = track(lo2, hi2, v.genes, h1 + 18, true, lab2);
+  // the same position the card and table name (the end with the most molecules); then, when the
+  // site's drawn joins spread wider, the genes that span touches, said as such
+  const at = `At ${esc(v.chrom)}:${fmt(F.p)} (the end with the most molecules): ${pointContext(v, F.p)}.`;
+  const wide = F.s1 > F.s0;
+  const spanGenes = F.inside.filter(g => !(g.start <= F.p && g.end >= F.p));
+  const spanTxt = wide ? ` The site's drawn joins span ${esc(v.chrom)}:${fmt(F.s0)}–${fmt(F.s1)} (${kb(F.s1 - F.s0 + 1)})` +
+    (spanGenes.length ? `; that span also overlaps ${spanGenes.map(g => `${esc(g.name)}${g.coding ? "" : " (non-coding)"}`).join(", ")}.` : ".") : "";
+  const facts = at + spanTxt;
+  return `<details class="hood lvl"><summary>Genes around the site</summary><p class="story">${facts} <span class="muted">Positions from the annotation's chosen transcript per gene (MANE Select where available).</span></p>` +
+    `<svg viewBox="0 0 ${W} ${h2}" role="img" aria-label="genes around ${esc(v.id)}">${o1}${o2}</svg>` +
+    `<div class="legend">Top: every gene within 500 kb, protein-coding solid and named, non-coding faint (named where there is room; hover for the rest); arrows give each gene's direction. Bottom: ${host ? `${esc(host.name)} close up, exons as boxes, introns as the line` : "the site and 50 kb either side"}. Red lines: the human ends of the site's joins.</div></details>`;
+}
+function pathCard(v, vi){
+  const key = j => `${vi}:${j.viral_wall}${j.partner_side}`;
+  const L = v.viral_len, Lf = v.left, Rt = v.right;
+  const isEnd = j => [Lf, Rt].some(e => e && e.viral_wall === j.viral_wall && e.human_pos === j.human_pos);
+  const maxM = Math.max(...v.joins.map(j => j.molecules)), floor = v.draw_floor;
+  const shown = v.joins.filter(j => j.molecules >= floor || isEnd(j));
+  const W = 1000, x0 = 70, x1 = 980, span = x1 - x0;
+  let svg = "", y = 0;
+  // 1. chromosome ideogram
+  const chrLen = v.bands.length ? Math.max(...v.bands.map(b => b[1])) : 0;
+  const locusY = v.bands.length ? 78 : 18;
+  const [wa, wb] = v.window, lx = p => x0 + (p - wa) / (wb - wa) * span;
+  if (chrLen){
+    const cx = p => x0 + p / chrLen * span;
+    svg += `<text class="lab" x="${x0 - 8}" y="${y + 16}" text-anchor="end">${esc(v.chrom)}</text>`;
+    // the bands, then the centromere as the fusion report draws it: a pinch in the bar (notches
+    // cut from top and bottom) with a red bow-tie at the p/q boundary
+    for (const [s, e, name, st] of v.bands)
+      svg += `<rect x="${cx(s)}" y="${y + 6}" width="${Math.max(0.5, cx(e) - cx(s))}" height="14" fill="${st === "acen" ? "transparent" : STAIN[st] || "#ddd"}"><title>${esc(v.chrom)} ${esc(name)} (${esc(st)})</title></rect>`;
+    const ac = v.bands.filter(b => b[3] === "acen"), pBand = ac.find(b => String(b[2]).startsWith("p"));
+    const cm = ac.length ? (pBand ? pBand[1] : (Math.min(...ac.map(b => b[0])) + Math.max(...ac.map(b => b[1]))) / 2) : null;
+    const top = y + 6, bot = y + 20, mid = y + 13, HW = 5, rr = 6;
+    if (cm != null){
+      const p = cx(cm);
+      svg += `<path d="M${p - HW},${top} L${p + HW},${top} L${p},${mid - 1.5} Z M${p - HW},${bot} L${p + HW},${bot} L${p},${mid + 1.5} Z" fill="var(--card)"/>` +
+        `<path d="M${p - HW},${top} L${p},${mid - 1.5} L${p + HW},${top} L${p + HW},${bot} L${p},${mid + 1.5} L${p - HW},${bot} Z" fill="#c0504d"><title>${esc(v.chrom)} centromere</title></path>`;
+      svg += `<path class="chr" d="M${x0 + rr},${top} L${p - HW},${top} L${p},${mid - 1.5} L${p + HW},${top} L${x1 - rr},${top} A${rr} ${rr} 0 0 1 ${x1 - rr},${bot} L${p + HW},${bot} L${p},${mid + 1.5} L${p - HW},${bot} L${x0 + rr},${bot} A${rr} ${rr} 0 0 1 ${x0 + rr},${top} Z"/>`;
+    } else svg += `<rect class="chr" x="${x0}" y="${top}" width="${span}" height="14" rx="${rr}"/>`;
+    const m0 = cx(wa), m1 = Math.max(cx(wb), m0 + 2);
+    svg += `<polygon class="zoom" points="${m0},${y + 22} ${m1},${y + 22} ${x1},${locusY - 8} ${x0},${locusY - 8}"/>`;
+    svg += `<path class="mark" d="M${(m0 + m1) / 2 - 5},${y} L${(m0 + m1) / 2 + 5},${y} L${(m0 + m1) / 2},${y + 6} Z"/>`;
+    if (v.band) svg += `<text x="${Math.min(Math.max((m0 + m1) / 2, x0 + 30), x1 - 30)}" y="${y + 34}" text-anchor="middle">${esc(v.chrom.replace(/^chr/, ""))}${esc(v.band)}</text>`;
+  }
+  // 2. the human locus: genes, then the joins' human ends
+  y = locusY;
+  svg += `<line class="ax" x1="${x0}" x2="${x1}" y1="${y + 64}" y2="${y + 64}"/>`;
+  svg += `<text x="${x0}" y="${y + 78}">${esc(v.chrom)}:${fmt(wa)}</text><text x="${x1}" y="${y + 78}" text-anchor="end">${fmt(wb)}</text>`;
+  svg += `<text class="lab" x="${x0 - 8}" y="${y + 40}" text-anchor="end">human</text>`;
+  const lanes = [];
+  for (const g of v.genes.filter(g => g.end >= wa && g.start <= wb)){
+    const a = Math.max(x0, lx(g.start)), b = Math.min(x1, lx(g.end)), lw = g.name.length * 7.5 + 8;
+    let lane = lanes.findIndex(r => r < a - 4);
+    if (lane < 0) { if (lanes.length >= 3) continue; lane = lanes.length; lanes.push(0); }
+    lanes[lane] = Math.max(b, a + lw);
+    const gy = y + 8 + lane * 18;
+    svg += `<g><title>${esc(g.name)} ${esc(v.chrom)}:${fmt(g.start)}–${fmt(g.end)} (${g.strand})</title>` +
+      `<line class="gene" x1="${a}" x2="${b}" y1="${gy}" y2="${gy}"/>`;
+    for (const [es, ee] of g.exons) if (ee >= wa && es <= wb)
+      svg += `<rect class="exon" x="${Math.max(x0, lx(es))}" y="${gy - 4}" width="${Math.max(1, Math.min(x1, lx(ee)) - Math.max(x0, lx(es)))}" height="8"/>`;
+    const tip = g.strand === "+" ? b : a, dir = g.strand === "+" ? 1 : -1;
+    if (tip > x0 && tip < x1) svg += `<path class="gene" d="M${tip - 5 * dir},${gy - 4} L${tip},${gy} L${tip - 5 * dir},${gy + 4}"/>`;
+    svg += `<text x="${a}" y="${gy + 13}">${esc(g.name)}</text></g>`;
+  }
+  const humanY = y + 64;
+  for (const j of shown){
+    const hx = lx(j.human_pos), d = j.human_direction === "+" ? 1 : -1;
+    svg += `<g class="hit" data-k="${key(j)}"><title>human ${esc(v.chrom)}:${fmt(j.human_pos)}, sequence continues toward ${d > 0 ? "higher" : "lower"} coordinates. Click to show the reads across this join.</title>` +
+      `<rect x="${hx - 6}" y="${humanY - 16}" width="12" height="22" fill="transparent"/>` +
+      `<line class="hj" x1="${hx}" x2="${hx}" y1="${humanY - 12}" y2="${humanY + 2}"/>` +
+      `<line class="hj" x1="${hx}" x2="${hx + 8 * d}" y1="${humanY - 12}" y2="${humanY - 12}"/></g>`;
+  }
+  // 3. the viral genome: genes, the piece kept, the walls
+  const vy = humanY + 110, vx = p => x0 + (p - 1) / Math.max(1, L - 1) * span;
+  svg += `<text class="lab" x="${x0 - 8}" y="${vy + 5}" text-anchor="end">${esc(v.type)}</text>`;
+  let parts = null;
+  if (Lf && Rt) parts = segParts(Lf.viral_wall, Rt.viral_wall, L);
+  svg += `<rect class="lost" x="${x0}" y="${vy - 2}" width="${span}" height="8" rx="3"><title>${esc(v.type)} genome, ${fmt(L)} bases</title></rect>`;
+  if (parts) for (const [a, b] of parts) svg += `<rect class="kept" x="${vx(a)}" y="${vy - 2}" width="${Math.max(1, vx(b) - vx(a))}" height="8"><title>the viral piece between the two ends: ${fmt(a)}–${fmt(b)}</title></rect>`;
+  const glanes = [];
+  for (const g of v.viral_genes){
+    const a = vx(g[1]), b = vx(g[2]);
+    let lane = glanes.findIndex(r => r < a - 2); if (lane < 0) { lane = glanes.length; glanes.push(0); }
+    glanes[lane] = b;
+    const fate = parts ? geneFate(g, parts) : "unknown";
+    const gy = vy + 14 + lane * 18;
+    svg += `<g><title>${esc(g[0])} ${fmt(g[1])}–${fmt(g[2])}${parts ? ": " + fate : ""}</title><rect class="${fate === "kept" ? "vgk" : "vg"}" x="${a}" y="${gy}" width="${Math.max(2, b - a)}" height="12" rx="2"` +
+      (fate === "broken" ? ` stroke-dasharray="3 2"` : "") + `/><text x="${(a + b) / 2}" y="${gy + 10}" text-anchor="middle" style="font-size:11px">${esc(g[0])}</text></g>`;
+  }
+  svg += `<text x="${x0}" y="${vy + 30 + glanes.length * 18}">1</text><text x="${x1}" y="${vy + 30 + glanes.length * 18}" text-anchor="end">${fmt(L)}</text>`;
+  // 4. threads: each join's human end to its viral wall
+  const labels = [];
+  for (const j of [...shown].sort((a, b) => a.molecules - b.molecules)){
+    const hx = lx(j.human_pos), wx = vx(j.viral_wall), sw = 1 + 4 * Math.sqrt(j.molecules / maxM);
+    const end = isEnd(j);
+    const dpath = `M${hx},${humanY + 4} C${hx},${humanY + 55} ${wx},${vy - 55} ${wx},${vy - 4}`;
+    svg += `<g class="hit" data-k="${key(j)}"><title>${esc(v.type)} base ${fmt(j.viral_wall)} (human DNA ${j.partner_side === "+" ? "after" : "before"} it) joined to ${esc(v.chrom)}:${fmt(j.human_pos)}, ${fmt(j.molecules)} molecules. Click to show the reads across this join.</title>` +
+      `<path class="thread" stroke-width="${sw}" d="${dpath}"/><path d="${dpath}" fill="none" stroke="transparent" stroke-width="14"/></g>`;
+    labels.push({k: key(j), x: wx, t: `${fmt(j.viral_wall)} · ${fmt(j.molecules)}`, strong: j.molecules === maxM || end, m: j.molecules});
+  }
+  // wall labels above the viral bar, staggered
+  labels.sort((a, b) => b.m - a.m); const placedL = [];
+  for (const l of labels){
+    let row = [0, 1, 2].find(r => !placedL.some(p => p.row === r && Math.abs(p.x - l.x) < 80));
+    if (row === undefined) continue;
+    placedL.push({x: l.x, row});
+    svg += `<g class="hit" data-k="${l.k}"><text x="${l.x}" y="${vy - 8 - row * 17}" text-anchor="middle"${l.strong ? ' class="lab"' : ""}>${l.t}</text></g>`;
+  }
+  const H = vy + 40 + glanes.length * 18;
+  // the path strip and the plain-words story
+  const hEnd = (e, left) => `${esc(v.chrom)}:${fmt(e.human_pos)}`;
+  const vTxt = Lf && Rt ? `${esc(v.type)} ${fmt(Lf.viral_wall)} → ${fmt(Rt.viral_wall)}${Lf.viral_wall > Rt.viral_wall ? " (across the genome's start)" : ""}, ${fmt(segLen(Lf.viral_wall, Rt.viral_wall, L))} bases` :
+    Lf ? `${esc(v.type)} from ${fmt(Lf.viral_wall)} → (other end not seen)` : `(other end not seen) → ${esc(v.type)} to ${fmt(Rt.viral_wall)}`;
+  // an end under the events rule's molecule count is drawn, but greyed and marked with its count:
+  // the piece between the ends rests on it
+  const MIN = R.event_min_molecules ?? 10;
+  const weak = e => e && e.molecules < MIN;
+  const endCell = e => !e ? `<div class="u">not seen</div>` :
+    `<div class="${weak(e) ? "u" : "h"}">human<br>${hEnd(e)}${weak(e) ? `<br>(${nm(e.molecules, "molecule")}, under ${MIN})` : ""}</div>`;
+  const bar = `<div class="strip">${endCell(Lf)}<div class="v">${vTxt}</div>${endCell(Rt)}</div>`;
+  let story = "";
+  if (parts && v.viral_genes.length){
+    const by = f => v.viral_genes.filter(g => geneFate(g, parts) === f).map(g => esc(g[0]));
+    const k = by("kept"), b = by("broken"), l = by("lost");
+    const w = [Lf, Rt].filter(weak);
+    story = (w.length ? `If the ${w.map(e => `end at ${esc(v.type)} base ${fmt(e.viral_wall)} (${nm(e.molecules, "molecule")})`).join(" and the ")} ${w.length > 1 ? "are" : "is"} the piece's end${w.length > 1 ? "s" : ""}, the piece contains ` : "The piece contains ") +
+      `${k.length ? "<b>" + k.join(", ") + "</b> whole" : "no gene whole"}` +
+      (b.length ? `; its ends fall inside <b>${b.join(", ")}</b>` : "") + (l.length ? `; it does not contain ${l.join(", ")}` : "") + ".";
+  } else if (!parts) story = "Only one end of the piece was seen, so what it keeps is not known.";
+  const ctx = v.genes.length || v.window ? humanContext(v) : "";
+  const hidden = v.joins.length - shown.length;
+  const offPath = shown.filter(j => !isEnd(j)).length;
+  const moreJoins = (offPath ? ` ${nm(offPath, "more join")} at this site ${offPath > 1 ? "are" : "is"} drawn but not put in the path (each line's width follows its molecules).` : "") +
+    (hidden > 0 ? ` ${hidden} join${hidden > 1 ? "s" : ""} with fewer than ${floor} molecules ${hidden > 1 ? "are" : "is"} not drawn.` : "");
+  const endTxt = (e, label) => {
+    if (!e) return `${label}: no join drawn.`;
+    const r = (v.drawn || []).find(d => d.viral_wall === e.viral_wall && d.human_pos === e.human_pos);
+    const c = r && r.contig;
+    return `${label} (${esc(v.type)} base ${fmt(e.viral_wall)}, human ${esc(v.chrom)}:${fmt(e.human_pos)}): ${nm(e.molecules, "molecule")}` +
+      (c ? `, ${spansTxt(c)}` : "") +
+      (r && r.placed_kmers != null ? `, ${fmt(r.placed_kmers_agree)} of ${fmt(r.placed_kmers)} placed k-mers give this position` : "") +
+      (r && r.splice_shift != null ? `; splice signals at the joint (GT after the ${r.partner_side === "+" ? esc(v.type) : "human"} part, AG before the ${r.partner_side === "+" ? "human" : esc(v.type)} part${r.splice_shift ? `, the joint placed ${Math.abs(r.splice_shift)} base${Math.abs(r.splice_shift) === 1 ? "" : "s"} over within shared bases` : ""}), as an intron spliced out of an RNA leaves` : "") + ".";
+  };
+  // which way the human DNA runs away from the HPV piece at each end (measured, per join)
+  const dirW = e => e.human_direction === "+" ? "higher" : "lower";
+  const flankLine = Lf && Rt ? `Human DNA past each end, running away from the ${esc(v.type)} piece: at the start, toward ${dirW(Lf)} coordinates from ${esc(v.chrom)}:${fmt(Lf.human_pos)}; at the end, toward ${dirW(Rt)} coordinates from ${esc(v.chrom)}:${fmt(Rt.human_pos)}. The two run in ${runTxt(Lf, Rt)}.` : "";
+  const F = hoodFacts(v);
+  // the genes at the strongest end's position (the one the page names); the site's whole span is
+  // drawn under "Genes around the site"
+  const geneLine = `At ${esc(v.chrom)}:${fmt(F.p)}${GENES() ? ": " + pointContext(v, F.p) : " (no gene annotation given)"}.`;
+  const joinList = shown.map(j => `<li><button class="link hit" data-k="${key(j)}">Reads across the join at ${esc(v.type)} base ${fmt(j.viral_wall)} (human DNA ${j.partner_side === "+" ? "after" : "before"} it, ${esc(v.chrom)}:${fmt(j.human_pos)}): ${nm(j.molecules, "molecule")}</button></li>`).join("");
+  return `<div class="gp">` +
+    `<p class="story">${geneLine}<br>${endTxt(Lf, "Start of the piece")}<br>${endTxt(Rt, "End of the piece")}${flankLine ? "<br>" + flankLine : ""}<br><span class="muted">${nm(v.molecules, "molecule")} over ${v.joins.length} join${v.joins.length > 1 ? "s" : ""} at the site, human ${esc(v.chrom)}:${fmt(v.start)}${v.end !== v.start ? "–" + fmt(v.end) : ""}.</span></p>` +
+    bar + `<p class="story">Drawn along ${esc(v.type)}'s forward strand from the two ends: human DNA, the viral piece between the ends, human DNA. Each end is seen in its own molecules; no read spans the piece. ${story}${moreJoins}</p>` +
+    geneHood(v) +
+    `<details class="lvl"><summary>Genome path: chromosome, human region, ${esc(v.type)} genome</summary>` +
+    `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(v.id)}: where the ${esc(v.type)} piece sits in ${esc(v.chrom)} and which part of the ${esc(v.type)} genome it is">${svg}</svg>` +
+    `<div class="legend">Top: the chromosome, the site marked. Middle: the human region around the site, genes (boxes are exons, the arrow the direction), and each join's human end (the tick points the way the human DNA continues). Bottom: the ${esc(v.type)} genome; purple is the piece between the two ends with the most molecules, dashed genes have a piece end inside them. Lines join each human end to its ${esc(v.type)} base; thicker means more molecules; labels are ${esc(v.type)} base · molecules. <b>Click a line, label or tick</b> to show the reads across that join.</div></details>` +
+    `<details class="lvl" open><summary>Reads across each join</summary><ul class="joinlist">${joinList}</ul></details>` +
+    `<div class="gpc" id="gpc${vi}"></div></div>`;
+}
+
+// ---- joins that could not be placed ---------------------------------------------------------
+const UNPL_WHY = {
+  human_unplaced: "human DNA that is not unique in the genome (a repeat), so it has no single position",
+  not_human: "DNA of which fewer than half the k-mers are in the human genome",
+  too_short: "too little sequence past the break to tell what it is",
+  unplaced: "DNA that was not placed (no --reference-positions)",
+};
+// a break where the reads carry on along the same genome next to the wall: what the other side matches
+const varTxt = x => { const v = x.partner_viral, near = x.partner_side === "-" ? v.end : v.start;
+  const head = `the other side matches ${esc(v.type)} ${vspan(v.type, v.start, v.end, false)} (${nm(v.bases, "base")}, ${fmt(v.mismatches)} mismatch${v.mismatches === 1 ? "" : "es"}), `;
+  if (x.gap_depth_ratio != null){
+    // a skipped stretch nearly no read covers: this sample's genome lacks it
+    const a = x.partner_side === "+" ? x.viral_wall : v.end, b = x.partner_side === "+" ? v.start : x.viral_wall;
+    return head + `so the reads skip ${esc(v.type)} bases ${fmt(a + 1)}–${fmt(b - 1)} (${nm(b - a - 1, "base")}); those bases are covered by ${(100 * x.gap_depth_ratio).toFixed(1)}% of the depth at the joint: this sample's ${esc(v.type)} lacks them (a deletion from the reference in nearly every copy)`;
+  }
+  return head + `picking up at base ${fmt(near)}, next to the break: the sequence there differs from the ${esc(v.type)} reference`; };
+const UNPL_SHORT = {human_unplaced: "human repeat", not_human: "not human", too_short: "too short to tell", unplaced: "not placed", viral: "viral"};
+// viral sequence between the wall and the other DNA (a piece of a viral genome joined in between)
+const wallViralTxt = r => { const w = r.wall_viral; if (!w) return "";
+  return ` · ${nm(w.bases, "base")} next to the break match ${pvTxt(w)} (${fmt(w.mismatches)} mismatch${w.mismatches === 1 ? "" : "es"}, ${w.same_strand ? "on the same strand as the join's viral side" : "on the opposite strand"})`; };
+// a join whose other side is viral sequence: where on which genome
+const pvTxt = v => `${esc(v.type)} ${vspan(v.type, v.start, v.end, !v.same_strand)}`;
+const otherShort = r => r.partner_viral ? pvTxt(r.partner_viral) : (UNPL_SHORT[r.partner_class] || esc(r.partner_class));
+const otherWhy = r => r.partner_viral ? `${esc(r.partner_viral.type)} sequence: it matches ${pvTxt(r.partner_viral)} (${nm(r.partner_viral.bases, "base")}, ${fmt(r.partner_viral.mismatches)} mismatch${r.partner_viral.mismatches === 1 ? "" : "es"}, ${r.partner_viral.same_strand ? "on the same strand as the join's viral side" : "on the opposite strand"})` : (UNPL_WHY[r.partner_class] || esc(r.partner_class));
+/* The two sides of one join within a viral genome: two joins of a type whose other sides are that
+   type's sequence (same strand) more than 20 bases from their own wall, each one's other side
+   ending within 15 bases of the other's wall.
+   Returns [[a, b], ...] as indices into the unplaced list, a the join with the other DNA after its
+   wall (its reads run forward from the wall into the jump), b the other. */
+function vvPairs(U){
+  const adj = r => r.partner_side === "-" ? r.partner_viral.end : r.partner_viral.start;
+  // a side whose other half carries on next to its own wall (within 20 bases) is a read the
+  // viral match broke on (an error), not one side of a jump within the genome
+  const L = r => ((R.genomes || {})[r.type] || {}).length || 0;
+  const gap = r => { const d = Math.abs(adj(r) - r.viral_wall), n = L(r); return n ? Math.min(d, n - d) : d; };
+  const ok = r => r.partner_viral && r.partner_viral.same_strand && r.partner_viral.type === r.type && gap(r) > 20;
+  const out = [], used = new Set();
+  U.forEach((a, i) => { if (!ok(a) || used.has(i)) return;
+    const j = U.findIndex((b, k) => k !== i && !used.has(k) && ok(b) && b.type === a.type && b.partner_side !== a.partner_side &&
+      Math.abs(adj(a) - b.viral_wall) <= 15 && Math.abs(adj(b) - a.viral_wall) <= 15);
+    if (j >= 0){ used.add(i); used.add(j); out.push(a.partner_side === "+" ? [i, j] : [j, i]); } });
+  return out;
+}
+function genomeStrip(r){
+  const G = (R.genomes || {})[r.type]; if (!G || !G.length) return "";
+  const W = 1000, x0 = 70, x1 = 980, span = x1 - x0, L = G.length, vx = p => x0 + (p - 1) / Math.max(1, L - 1) * span, y = 30;
+  let o = `<text class="lab" x="${x0 - 8}" y="${y + 5}" text-anchor="end">${esc(r.type)}</text><rect class="lost" x="${x0}" y="${y - 2}" width="${span}" height="8" rx="3"/>`;
+  const lanes = [];
+  for (const g of G.genes){ const a = vx(g[1]), b = vx(g[2]);
+    let lane = lanes.findIndex(e => e < a - 2); if (lane < 0) { lane = lanes.length; lanes.push(0); } lanes[lane] = b;
+    const gy = y + 14 + lane * 18;
+    o += `<g><title>${esc(g[0])} ${fmt(g[1])}–${fmt(g[2])}</title><rect class="vg" x="${a}" y="${gy}" width="${Math.max(2, b - a)}" height="12" rx="2"/><text x="${(a + b) / 2}" y="${gy + 10}" text-anchor="middle" style="font-size:11px">${esc(g[0])}</text></g>`; }
+  // the wall, and an arrow toward the side the other DNA is on
+  const wx = vx(r.viral_wall), d = r.partner_side === "+" ? 1 : -1;
+  o += `<line x1="${wx}" x2="${wx}" y1="${y - 16}" y2="${y + 8}" stroke="var(--chim)" stroke-width="2.5"/>`;
+  o += `<path d="M${wx},${y - 12} L${wx + 34 * d},${y - 12}" stroke="var(--chim)" stroke-width="2" fill="none"/><path d="M${wx + 34 * d},${y - 16} L${wx + 40 * d},${y - 12} L${wx + 34 * d},${y - 8} Z" fill="var(--chim)"/>`;
+  o += `<text class="lab" x="${wx + 46 * d}" y="${y - 8}" text-anchor="${d > 0 ? "start" : "end"}">${fmt(r.viral_wall)} · ${otherShort(r)}</text>`;
+  // a viral other side on the same genome: the stretch it matches
+  if (r.partner_viral && r.partner_viral.type === r.type){
+    const pv = r.partner_viral, a = Math.min(pv.start, pv.end), b = Math.max(pv.start, pv.end);
+    o += `<rect x="${vx(a)}" y="${y - 2}" width="${Math.max(3, vx(b) - vx(a))}" height="8" fill="#0e7490"><title>the other side: ${pvTxt(pv)}</title></rect>`;
+  }
+  const H = y + 30 + lanes.length * 18;
+  o += `<text x="${x0}" y="${H - 4}">1</text><text x="${x1}" y="${H - 4}" text-anchor="end">${fmt(L)}</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="where on ${esc(r.type)} the join is">${o}</svg>`;
+}
+function unplCard(r, i){
+  const share = r.partner_human_kmer_share == null ? "" : ` · ${(100 * r.partner_human_kmer_share).toFixed(0)}% of the other DNA's k-mers are human`;
+  const c = r.contig;
+  return `<div class="gp">` +
+    `<div class="meta">${fmt(r.molecules)} molecules${c ? ` · ${spansTxt(c)}` : ""} · ${fmt(r.reads)} reads · ${partnersTxt(r.distinct_partners)}${share}</div>` +
+    `<p class="story">The other DNA is ${otherWhy(r)}. It lies ${r.partner_side === "+" ? "after" : "before"} ${esc(r.type)} base ${fmt(r.viral_wall)} (the arrow).</p>` +
+    genomeStrip(r) +
+    (c ? `<div><button class="link" data-u="${i}">Show the reads across this join</button></div><div class="gpc" id="upc${i}"></div>` : `<div>${`<span class="muted">Reads not drawn: the report draws the reads across the join for the ${fmt(R.contig_views ?? 50)} joins with no human position that have the most molecules (--site-views).</span>`}</div>`) + `</div>`;
+}
+/* One join within a viral genome, seen from both sides: the reads run from one wall straight to a
+   stretch of the same genome further on, so the bases between are not in them. */
+function vvCard(e){
+  const a = e.r, b = e.s, ty = esc(a.type), adj = r => r.partner_side === "-" ? r.partner_viral.end : r.partner_viral.start;
+  const side = (r, i) => `<li>The join at ${ty} base ${fmt(r.viral_wall)} (${nm(r.molecules, "molecule")}, ${fmt(r.reads)} reads): its other side, ${r.partner_side === "+" ? "after" : "before"} the break, is ${otherWhy(r)}.` +
+    (r.unmatched_bases ? ` ${nm(r.unmatched_bases.length, "base")} next to the break match neither of the two ${ty} stretches the join connects: <code>${esc(r.unmatched_bases)}</code>.` : "") +
+    (r.contig ? ` <button class="link" data-u="${i}">Show the reads across this join</button><div class="gpc" id="upc${i}"></div>` : " " + `<span class="muted">Reads not drawn: the report draws the reads across the join for the ${fmt(R.contig_views ?? 50)} joins with no human position that have the most molecules (--site-views).</span>`) + `</li>`;
+  const same = adj(a) === b.viral_wall && adj(b) === a.viral_wall;
+  return `<div class="gp"><p class="story">Reads run from ${ty} base ${fmt(a.viral_wall)}${vvMid(a, b)} ${ty} base ${fmt(adj(a))}` +
+    (same ? "" : `; at the other side, from base ${fmt(adj(b))} to base ${fmt(b.viral_wall)}`) + `: one join within the ${ty} genome, found from both sides. ` +
+    `${vvStep(a)}</p>` +
+    `<ul class="joinlist" style="list-style:disc;padding-left:18px">${side(a, e.i)}${side(b, e.j)}</ul>` + genomeStrip(a) + `</div>`;
+}
+/* What lies between the two sides of a join within a viral genome: "straight to", or the bases
+   in the reads that neither side's genome stretch has (from the + side, else the - side). */
+function vvMid(a, b){
+  const u = a.unmatched_bases || b.unmatched_bases;
+  return u ? `, then ${nm(u.length, "base")} not matched to ${esc(a.type)} (<code>${esc(u)}</code>), then` : " straight to";
+}
+/* Where the reads at a join within a viral genome go: from the + join's wall to the base its other
+   side starts at. On the circle, the shorter way round says whether that skips forward (the bases
+   between are not in these reads) or steps back (the stretch between is on both sides of the
+   join). */
+function vvStep(P){
+  const ty = esc(P.type), L = ((R.genomes || {})[P.type] || {}).length || 0;
+  const from = P.viral_wall, to = P.partner_viral.start;
+  const wrap = x => L ? ((x - 1) % L + L) % L + 1 : x;
+  const d = L ? ((to - from) % L + L) % L : to - from;
+  if (d > 0 && (!L || d <= L / 2)){
+    const n = d - 1;
+    return n > 0 ? `${ty} bases ${vspan(P.type, wrap(from + 1), wrap(to - 1), false)} (${nm(n, "base")}) are not in these reads.` : `No ${ty} base is skipped.`;
+  }
+  const back = L ? (L - d) % L : from - to;
+  return `The reads step back ${nm(back, "base")} along the genome: ${ty} bases ${vspan(P.type, to, from, false)} are on both sides of the join.`;
+}
+let EVENTS = [], EVENTS_RENDER = null;
+/* A type's sampled fragments along its genome: one row per fragment, each read as a bar over the
+   bases its k-mers cover on the type's record, the two reads joined by a thin line; the type's
+   genes above. Click a row for its reads. */
+function typeReads(r){
+  const F = (R.type_reads || {})[r.type], G = (R.genomes || {})[r.type];
+  if (!F) return "";
+  const cap = R.type_sample || F.length;
+  const head = `Reads for ${esc(r.type)}: ${F.length < r.molecules ? `${nm(F.length, "fragment")} sampled at random from ${fmt(r.molecules)} molecules` : `all ${nm(F.length, "fragment")}`}`;
+  if (!F.length || !G) return `<details class="lvl"><summary>${head}</summary><p class="muted">${!G ? `No genome record for ${esc(r.type)} in the viral FASTA, so its fragments cannot be drawn.` : "No fragment kept."}</p></details>`;
+  const L = G.length, W = 1000, x0 = 70, x1 = 980, X = p => x0 + (p - 1) / L * (x1 - x0), RH = 14;
+  let o = `<text class="lab" x="${x0 - 8}" y="14" text-anchor="end">${esc(r.type)}</text>`;
+  (G.genes || []).forEach(([name, s, e], i) => {
+    const y = 4 + (i % 2) * 14;
+    o += `<rect x="${X(s)}" y="${y}" width="${Math.max(2, X(e) - X(s))}" height="10" rx="2" class="vgk"><title>${esc(name)} ${fmt(s)}–${fmt(e)}</title></rect>` +
+      (X(e) - X(s) > name.length * 6 ? `<text x="${(X(s) + X(e)) / 2}" y="${y + 9}" text-anchor="middle" style="font-size:10px">${esc(name)}</text>` : "");
+  });
+  const top = 36;
+  // a span with first > last crosses the record's end and start: drawn as two pieces
+  const pieces = ([s, e]) => s <= e ? [[s, e]] : [[s, L], [1, e]];
+  // pack fragments into rows: a fragment holds the stretch from its first read's start to its last
+  // read's end (the line between them included), and takes the first row where that is free
+  const pad = Math.ceil(6 / (x1 - x0) * L), lanes = [];
+  const placed = F.map((f, i) => {
+    const sp = f.mates.filter(m => m.span).map(m => m.span);
+    const wraps = sp.some(([s, e]) => s > e);
+    const occ = !sp.length ? [] : wraps ? sp.flatMap(pieces) : [[Math.min(...sp.map(s => s[0])), Math.max(...sp.map(s => s[1]))]];
+    const free = lane => occ.every(([a, b]) => lane.every(([c, d]) => b + pad < c || a > d + pad));
+    let k = lanes.findIndex(free);
+    if (k < 0) { k = lanes.length; lanes.push([]); }
+    lanes[k].push(...occ);
+    return {f, i, sp, wraps, occ, k};
+  });
+  for (const {f, i, sp, wraps, occ, k} of placed){
+    const y = top + k * RH;
+    let g = `<g class="tf" data-t="${esc(r.type)}" data-i="${i}">`;
+    for (const [a, b] of occ) g += `<rect x="${X(a) - 2}" y="${y - 1}" width="${Math.max(4, X(b) - X(a) + 4)}" height="${RH}" fill="transparent"/>`;
+    // a pair: read 1 on top, read 2 below, and the line joining them between the two, across the
+    // whole fragment, so it shows even when the reads overlap; a single read is one bar
+    const pair = sp.length === 2;
+    if (pair) for (const [a, b] of occ) g += `<line x1="${X(a)}" x2="${X(b)}" y1="${y + 5}" y2="${y + 5}" class="pairline"/>`;
+    sp.forEach((s, j) => { for (const [a, b] of pieces(s)) g += `<rect x="${X(a)}" y="${pair ? y + j * 7 : y + 3}" width="${Math.max(2, X(b) - X(a))}" height="3" class="kept"/>`; });
+    g += `<title>${esc(f.name)}\n${f.mates.map((m, j) => `read ${j + 1}: ${m.span ? fmt(m.span[0]) + "–" + fmt(m.span[1]) : "not on the genome"}`).join("\n")}\nclick for its reads</title></g>`;
+    o += g;
+  }
+  const H = top + Math.max(1, lanes.length) * RH + 22;
+  o += `<line class="ax" x1="${x0}" x2="${x1}" y1="${H - 18}" y2="${H - 18}"/><text x="${x0}" y="${H - 4}">1</text><text x="${x1}" y="${H - 4}" text-anchor="end">${fmt(L)}</text>`;
+  return `<details class="lvl"><summary>${head}</summary>` +
+    `<div class="gp" style="margin:6px 0"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="sampled ${esc(r.type)} fragments along its genome">${o}</svg>` +
+    `<div class="legend">Fragments packed into rows, as many to a row as fit: up to ${fmt(cap)} per type, a random sample (fixed seed, so a rerun shows the same ones) of the fragments typed as ${esc(r.type)}. Each bar covers the bases a read's k-mers place on ${esc(G.record)}, a circle: a bar at both edges crosses the genome's end and start. A pair is drawn as read 1 above read 2 with a line between them across the whole fragment. A read with no bar has no k-mer on the genome (e.g. human DNA). Click a row for its reads.</div>` +
+    `<div class="fragdetail" id="tfd-${esc(r.type)}"><span class="muted">Click a row to show its reads here (selectable, with copy).</span></div></div></details>`;
+}
+// The genes at one human position (not the site's whole span): the genes containing it, with the
+// exon or intron, and the nearest protein-coding gene each side when it is in no protein-coding gene.
+function pointContext(v, p){
+  const kind = g => g.coding ? "" : "non-coding, ";
+  const ins = v.genes.filter(g => g.start <= p && g.end >= p).sort((a, b) => b.coding - a.coding);
+  const C = v.genes.filter(g => g.coding && !(g.start <= p && g.end >= p));
+  const l = C.filter(g => g.end < p).sort((a, b) => b.end - a.end)[0], r = C.filter(g => g.start > p).sort((a, b) => a.start - b.start)[0];
+  const near = [l && [l, p - l.end], r && [r, r.start - p]].filter(Boolean).sort((a, b) => a[1] - b[1])[0];
+  const inTxt = ins.slice(0, 2).map(g => { const s = geneSpot(g, p); return `${esc(g.name)} (${kind(g)}${s || "in the gene"})`.replace(", )", ")"); }).join(", ");
+  if (ins.some(g => g.coding)) return `inside ${inTxt}`;
+  if (ins.length) return `inside ${inTxt}${near ? `; nearest protein-coding gene ${esc(near[0].name)}, ${kb(near[1])} away` : ""}`;
+  if (l && r) return `between ${esc(l.name)} (${kb(p - l.end)} away) and ${esc(r.name)} (${kb(r.start - p)} away)`;
+  return near ? `${kb(near[1])} from ${esc(near[0].name)}` : "no protein-coding gene within 1 Mb";
+}
+/* How the human DNA past two ends of one site runs (each end's human_direction: + toward higher
+   coordinates): the same direction, or opposite directions, either each toward the other end
+   (over the human DNA between them) or each away from it. */
+function runTxt(a, b){
+  if (a.human_direction === b.human_direction) return "the same direction";
+  if (a.human_pos === b.human_pos) return "opposite directions";
+  const lo = a.human_pos < b.human_pos ? a : b;
+  return lo.human_direction === "+" ? "opposite directions, each toward the other end (over the human DNA between them)"
+    : "opposite directions, each away from the other end (not over the human DNA between them)";
+}
+/* One card per detected HPV type: what was found, then each of its events with 10 or more molecules,
+   stated as measurements (where, which ends are seen, how the ends lie), then what else was
+   measured for the type. No call is made. */
+/* ---- reconstruction: paths through a type's genome segments ------------------------------------
+   The graph (built in graph.rs) cuts each detected type's genome at its joins with MIN or more
+   molecules; a path enters from a join to human (or other) DNA, runs through segments, crossing
+   between them where they meet in the reference genome or over a join within the virus, and leaves
+   over another join to human or other DNA. Drawn left to right: the human flank, the viral blocks
+   (segments that meet as in the reference merged into one block), the other human flank. */
+function recon(){
+  const GR = R.graphs || [], MIN = R.event_min_molecules ?? 10;
+  el("recintro").innerHTML = `Each detected type's genome cut into segments at its stronger joins (at least ${MIN} molecules and at least ${GR.length ? `${+(100 * GR[0].min_fraction).toFixed(2)}%` : "a share"} of the type's strongest join's molecules; fold-backs, splice-labelled joins and variants do not cut), and the ways through those segments from one join to human DNA to another: ` +
+    `a path enters from a join, runs through segments (each at most once), crossing where they meet in the reference genome or over a join within the virus, and leaves over another join. ` +
+    `<b>weakest step</b>: the fewest molecules at its joins or the lowest read depth where it crosses between segments as in the reference, whichever is lower (depth counts reads, an upper bound on molecules, so a stretch the sample lacks is a weak step). ` +
+    `Paths are listed strongest first; they can share joins and contradict one another. No path is called.`;
+  if (!GR.length || !GR.some(g => g.paths.length)) { el("recon").innerHTML = `<p class="muted">No path: no detected type has two joins to human or other DNA, at the floor above, that its segments connect.</p>`; return; }
+  el("recon").innerHTML = GR.filter(g => g.paths.length).map((g, gi) => {
+    const shown = 3, P = g.paths;
+    const body = P.map((p, i) => `<div class="path"${i >= shown ? ` data-more="${gi}" style="display:none"` : ""}>${pathSVG(g, p)}${pathMeta(g, p)}</div>`).join("");
+    const unexp = g.links.filter((l, li) => !P.some(p => p.first === li || p.last === li || p.crossings.some(c => c.kind === "link" && c.index === li)));
+    return `<div class="rc"><h3>${esc(g.type)}: ${nm(P.length, "path")}</h3>` +
+      `<div class="legend">genome cut into ${nm(g.segments.length, "segment")} at ${nm(g.links.length, "join")} with ${fmt(g.min_molecules)} or more molecules${g.min_molecules > MIN ? ` (${+(100 * g.min_fraction).toFixed(2)}% of the strongest join, ${fmt(g.strongest_join)} molecules; weaker joins are in the junctions table)` : ""}` +
+      (unexp.length ? ` · in no listed path: ${unexp.map(l => `${l.id} (${fmt(l.molecules)} molecules)`).join(", ")}` : " · every such join is in a listed path") + `</div>` +
+      body + (P.length > shown ? `<div><button class="link" data-showmore="${gi}">Show all ${P.length} paths</button></div>` : "") + `</div>`;
+  }).join("");
+  document.querySelectorAll("[data-showmore]").forEach(b => b.addEventListener("click", () => {
+    document.querySelectorAll(`[data-more="${b.dataset.showmore}"]`).forEach(d => { d.style.display = ""; }); b.remove(); }));
+}
+// a path's viral blocks: runs of segments that meet as in the reference, split at joins within the
+// virus; shown so that the first block reads forward along the genome when it can
+function pathBlocks(g, p){
+  let segs = p.segments.map(([s, f]) => [s, f]), cross = p.crossings.slice(), first = p.first, last = p.last;
+  if (!segs[0][1]) { segs = segs.reverse().map(([s, f]) => [s, !f]); cross = cross.reverse(); [first, last] = [last, first]; }
+  const blocks = []; let cur = null;
+  segs.forEach(([si, fwd], i) => {
+    const s = g.segments[si], a = fwd ? s.start : s.end, b = fwd ? s.end : s.start;
+    const c = i > 0 ? cross[i - 1] : null;
+    if (!cur || (c && c.kind === "link")) { cur = {fwd, from: a, to: b, len: s.length, segs: [s.id], joinIn: c && c.kind === "link" ? g.links[c.index] : null}; blocks.push(cur); }
+    else { cur.to = b; cur.len += s.length; cur.segs.push(s.id); }
+  });
+  // a block runs past the genome's last base when it ends before it starts, in its direction
+  for (const k of blocks) k.wraps = k.fwd ? k.to < k.from : k.to > k.from;
+  return {blocks, first: g.links[first], last: g.links[last]};
+}
+// the genes a block covers, whole or in part, on a circular genome
+function blockGenes(ty, k){
+  const G = (R.genomes || {})[ty]; if (!G) return [];
+  const L = G.length, lo = k.fwd ? k.from : k.to, hi = k.fwd ? k.to : k.from;
+  const arcs = lo <= hi ? [[lo, hi]] : [[lo, L], [1, hi]];
+  const out = [];
+  for (const [n, a, b] of G.genes){
+    const cov = arcs.reduce((s, [x, y]) => s + Math.max(0, Math.min(b, y) - Math.max(a, x) + 1), 0);
+    if (cov > 0) out.push(cov >= b - a + 1 ? n : `${n} (part)`);
+  }
+  return out;
+}
+function humanEnd(l){
+  if (l.partner.kind === "human") return {lab: `${l.partner.chrom}:${fmt(l.partner.pos)}`, tip: `human ${l.partner.chrom}:${fmt(l.partner.pos)}, direction ${l.partner.direction === "-" ? "−" : "+"} (junctions TSV)`, human: true};
+  return {lab: l.partner.label ? `${l.partner.class.replace("_", " ")} ${l.partner.label}` : l.partner.class.replace("_", " "), tip: "other DNA with no single human position", human: false};
+}
+function pathSVG(g, p){
+  const {blocks, first, last} = pathBlocks(g, p);
+  const W = 1000, HW = 150, gap = 46, y = 34, h = 26;
+  const inner = W - 2 * HW - 2 * 8 - gap * (blocks.length - 1);
+  const tot = blocks.reduce((s, k) => s + k.len, 0) || 1;
+  const widths = blocks.map(k => Math.max(70, inner * k.len / tot));
+  const scale = inner / widths.reduce((s, w) => s + w, 0);
+  let x = HW + 8, o = "";
+  const A = humanEnd(first), B = humanEnd(last);
+  o += `<g><title>${esc(A.tip)}</title><rect class="hu" x="0" y="${y}" width="${HW}" height="${h}" rx="4"/><text x="${HW / 2}" y="${y + 17}" text-anchor="middle">${esc(A.lab)}</text></g>`;
+  o += `<text class="m" x="${HW / 2}" y="${y - 6}" text-anchor="middle">${esc(first.id)} · ${fmt(first.molecules)} mol</text>`;
+  blocks.forEach((k, i) => {
+    const w = widths[i] * scale;
+    if (i > 0){ const j = k.joinIn, mx = x - gap / 2;
+      o += `<line class="jx" x1="${x - gap + 4}" x2="${x - 4}" y1="${y + h / 2}" y2="${y + h / 2}" stroke-dasharray="4 3"/>`;
+      o += `<text class="m" x="${mx}" y="${y - 6}" text-anchor="middle">${esc(j.id)} · ${fmt(j.molecules)}</text>`; }
+    const lab = `${esc(g.type)} ${fmt(k.from)} ${k.fwd ? "→" : "←"} ${fmt(k.to)}`;
+    o += `<g><title>${lab} · ${fmt(k.len)} bases · segments ${k.segs.join(", ")}${k.wraps ? ` · runs past base ${fmt(g.length)} to 1` : ""}</title>` +
+      `<rect class="hv" x="${x}" y="${y}" width="${w}" height="${h}" rx="4"/>`;
+    // direction chevrons along the block
+    for (let cx = x + 14; cx < x + w - 10; cx += 46) o += k.fwd ? `<path class="ar" d="M${cx},${y + 8} l6,5 l-6,5 z"/>` : `<path class="ar" d="M${cx + 6},${y + 8} l-6,5 l6,5 z"/>`;
+    o += `</g><text x="${x + w / 2}" y="${y + h + 15}" text-anchor="middle">${lab}${k.wraps ? " (past the end)" : ""}</text>`;
+    const gn = blockGenes(g.type, k);
+    if (gn.length) o += `<text class="m" x="${x + w / 2}" y="${y + h + 30}" text-anchor="middle">${esc(gn.join(" · "))}</text>`;
+    x += w + gap;
+  });
+  const bx = W - HW;
+  o += `<g><title>${esc(B.tip)}</title><rect class="hu" x="${bx}" y="${y}" width="${HW}" height="${h}" rx="4"/><text x="${bx + HW / 2}" y="${y + 17}" text-anchor="middle">${esc(B.lab)}</text></g>`;
+  o += `<text class="m" x="${bx + HW / 2}" y="${y - 6}" text-anchor="middle">${esc(last.id)} · ${fmt(last.molecules)} mol</text>`;
+  const aria = `${A.lab}, then ${blocks.map(k => `${g.type} ${k.from} to ${k.to}`).join(", then ")}, then ${B.lab}`;
+  return `<svg viewBox="0 0 ${W} ${y + h + 40}" role="img" aria-label="${esc(aria)}">${o}</svg>`;
+}
+function pathMeta(g, p){
+  const {first, last} = pathBlocks(g, p);
+  const A = humanEnd(first), B = humanEnd(last);
+  let far = "";
+  if (A.human && B.human){
+    far = first.partner.chrom === last.partner.chrom
+      ? ` · the human flanks are ${kb(Math.abs(first.partner.pos - last.partner.pos))} apart on ${esc(first.partner.chrom)}`
+      : ` · the human flanks are on different chromosomes`;
+  }
+  return `<div class="legend"><b>${esc(p.id)}</b> · weakest step ${fmt(p.weakest)} · fewest molecules at a join ${fmt(p.min_join_molecules)}` +
+    (p.min_adjacency_depth != null ? ` · lowest depth where segments meet as in the reference ${fmt(p.min_adjacency_depth)} reads` : "") + far + `</div>`;
+}
+
+function typeCards(){
+  const t = R.typing, det = t.rows.filter(r => r.call === "detected");
+  const MIN = R.event_min_molecules ?? 10, V = R.views || [], U = R.unplaced || [];
+  const FAR = 100000;
+  if (!det.length) { el("tcards").innerHTML = `<div class="tcard"><h3>No HPV type at the typing floor</h3><div class="sub">No type reaches ${fmt(R.settings.min_type_molecules)} molecules.</div></div>`; return; }
+  const jump = (kind, i, label) => `<button class="link" data-open="ev-${kind}-${i}">${label}</button>`;
+  el("tcards").innerHTML = det.map(r => {
+    const lin = r.lineage ? `lineage ${esc(r.lineage.replace(/^[^_]+_/, ""))} · ` : "";
+    const cov = (r.covered == null ? "" : `${(100 * r.covered).toFixed(1)}% of its genome covered by reads · `) + (r.breadth == null ? "" : `${(100 * r.breadth).toFixed(1)}% of its genome's own k-mers seen`);
+    const sub = `${fmt(r.molecules)} molecules (typing floor ${fmt(R.settings.min_type_molecules)}) · ${lin}${cov}`;
+    if (!R.placement) return `<div class="tcard"><h3>${esc(r.type)}</h3><div class="sub">${sub}</div><p class="muted">Joins to human DNA were not looked for (no --reference-positions).</p>${typeReads(r)}</div>`;
+    const sites = V.map((v, i) => [v, i]).filter(([v]) => v.type === r.type && v.molecules >= MIN);
+    const pairs = vvPairs(U), paired = new Set(pairs.flat());
+    const joins = U.map((u, i) => [u, i]).filter(([u, i]) => u.type === r.type && u.molecules >= MIN && !paired.has(i));
+    const vvs = pairs.filter(([a, b]) => U[a].type === r.type && Math.max(U[a].molecules, U[b].molecules) >= MIN);
+    const also = [];
+    const siteHtml = sites.map(([v, i]) => {
+      const F = hoodFacts(v), seen = [v.left, v.right].filter(e => e && e.molecules >= MIN);
+      const endDesc = (e, w) => e ? `${w} at ${esc(v.type)} base ${fmt(e.viral_wall)} (human ${esc(v.chrom)}:${fmt(e.human_pos)}): ${nm(e.molecules, "molecule")}` : `${w}: no join`;
+      const lines = [];
+      if (seen.length === 2) lines.push(`<b>Both ends seen</b> (${MIN} or more molecules each): ${endDesc(v.left, "start")}; ${endDesc(v.right, "end")}.`);
+      else if (seen.length === 1) {
+        const other = seen[0] === v.left ? v.right : v.left;
+        lines.push(`<b>One end seen</b> (${MIN} or more molecules): ${endDesc(seen[0], seen[0] === v.left ? "start" : "end")}. Other end: ${other ? `${nm(other.molecules, "molecule")} at ${esc(v.type)} base ${fmt(other.viral_wall)}` : "no join"}.`);
+      } else lines.push(`<b>No end with ${MIN} or more molecules</b>; ${nm(v.molecules, "molecule")} over the site's joins.`);
+      if (seen.length === 2){
+        const same = v.left.human_direction === v.right.human_direction, d = Math.abs(v.left.human_pos - v.right.human_pos);
+        lines.push(`Ends ${kb(d)} apart on ${esc(v.chrom)}; the human DNA past them runs in ${runTxt(v.left, v.right)}.`);
+        if (same) also.push(`At ${esc(v.chrom)}:${fmt(F.p)} the human DNA past both ends runs in the same direction.`);
+        if (d > FAR) also.push(`At ${esc(v.chrom)}:${fmt(F.p)} the two ends are ${kb(d)} apart (more than ${kb(FAR)}).`);
+      }
+      const where = `${esc(v.chrom)}:${fmt(F.p)}${v.band ? ` (${esc(v.chrom.replace(/^chr/, ""))}${esc(v.band)})` : ""}`;
+      return `<div class="site"><div class="loc">Human DNA joined at ${where}${GENES() ? ` · <span style="font-weight:400">${pointContext(v, F.p)}</span>` : ""}</div>` +
+        `<ul>${lines.map(l => `<li>${l}</li>`).join("")}</ul><div class="legend">${nm(v.molecules, "molecule")} at the site · ${jump("site", i, "open this event")}</div></div>`;
+    }).join("");
+    if (sites.length > 1) also.push(`${esc(r.type)} is joined to human DNA at ${sites.length} placed sites: ${sites.map(([v]) => esc(v.chrom)).join(", ")}.`);
+    for (const [a, b] of vvs){
+      const A = U[a], B = U[b], adj = x => x.partner_side === "-" ? x.partner_viral.end : x.partner_viral.start;
+      also.push(`${esc(r.type)} joined to itself: base ${fmt(A.viral_wall)}${vvMid(A, B)} base ${fmt(adj(A))}, found from both sides (${fmt(A.molecules)} and ${fmt(B.molecules)} molecules). ${vvStep(A)} (${jump("vv", a, "open")})`);
+    }
+    if (joins.length){
+      const by = {}; for (const [u] of joins) by[u.partner_class] = (by[u.partner_class] || 0) + 1;
+      const big = joins.reduce((a, b) => b[0].molecules > a[0].molecules ? b : a);
+      also.push(`${nm(joins.length, "join")} with ${MIN} or more molecules whose other DNA has no single human position${joins.some(([u]) => u.partner_class === "viral") ? " (\"viral\": its other side matches viral sequence)" : ""}: ` +
+        Object.entries(by).map(([c, n]) => `${fmt(n)} ${UNPL_SHORT[c] || esc(c)}`).join(", ") +
+        `; largest ${fmt(big[0].molecules)} molecules at ${esc(r.type)} base ${fmt(big[0].viral_wall)} (${jump("join", big[1], "open")}).`);
+    }
+    for (const x of (R.variants || []).filter(x => x.type === r.type && x.molecules >= MIN))
+      also.push(`Not a join: at ${esc(r.type)} base ${fmt(x.viral_wall)}, ${nm(x.molecules, "molecule")} read ${esc(r.type)} on both sides of a break in the k-mer match; ${varTxt(x)}.`);
+    const none = !sites.length ? `<p>No human site with ${MIN} or more molecules.</p>` : "";
+    return `<div class="tcard"><h3>${esc(r.type)}</h3><div class="sub">${sub}</div>${siteHtml}${none}` +
+      (also.length ? `<div class="also"><b>Also measured</b><ul>${also.map(a => `<li>${a}</li>`).join("")}</ul></div>` : "") + typeReads(r) + `</div>`;
+  }).join("");
+  el("tcards").addEventListener("click", ev => {
+    const g = ev.target.closest("g.tf");
+    if (g){
+      const ty = g.dataset.t, f = R.type_reads[ty][+g.dataset.i], box = el("tfd-" + ty);
+      g.closest("svg").querySelectorAll("g.tf.sel").forEach(x => x.classList.remove("sel"));
+      if (box.dataset.i === g.dataset.i) { box.innerHTML = ""; box.dataset.i = ""; return; }
+      g.classList.add("sel"); box.dataset.i = g.dataset.i;
+      box.innerHTML = `<div class="fname">${esc(f.name)}</div>` + f.mates.map((m, j) =>
+        `<div class="meta">read ${j + 1} of ${f.mates.length} · ${m.seq.length} bases · ${m.span ? `${esc(ty)} ${fmt(m.span[0])}–${fmt(m.span[1])} from ${nm(m.kmers, "k-mer")} on the genome` : `no k-mer on the ${esc(ty)} genome`}</div>` +
+        `<div class="seq" data-j="${j}">${esc(m.seq)}</div>`).join("");
+      box.querySelectorAll(".meta").forEach((d, j) => d.appendChild(cpyBtn("copy", () => f.mates[j].seq)));
+      return;
+    }
+    const b = ev.target.closest("button[data-open]"); if (!b) return;
+    let tr = el(b.dataset.open);
+    if (!tr) { el("showfilt").checked = true; EVENTS_RENDER && EVENTS_RENDER(); tr = el(b.dataset.open); }
+    if (!tr) return;
+    if (!tr.classList.contains("open")) tr.click();
+    tr.scrollIntoView({behavior: "smooth", block: "start"});
+  });
+}
+
+function events(){
+  const V = R.views || [], U = R.unplaced || [], MIN = R.event_min_molecules ?? 10, LIST = R.listing_min_molecules ?? 2;
+  const P = vvPairs(U), inPair = new Set(P.flat());
+  const rank = e => e.kind === "site" ? 0 : e.kind === "vv" ? 1 : 2;
+  const E = V.map((v, i) => ({kind: "site", i, m: v.molecules, v}))
+    .concat(P.map(([a, b]) => ({kind: "vv", i: a, j: b, m: Math.max(U[a].molecules, U[b].molecules), r: U[a], s: U[b]})))
+    .concat(U.map((r, i) => ({kind: "join", i, m: r.molecules, r})).filter(e => !inPair.has(e.i)))
+    .sort((a, b) => rank(a) - rank(b) || b.m - a.m);
+  EVENTS = E;
+  const pass = E.filter(e => e.m >= MIN).length, filt = E.length - pass;
+  const notListed = (R.sites || []).filter(x => x.molecules < LIST).length;
+  el("evintro").innerHTML = `An event is a placed site (joins of one HPV type on one chromosome, each human end within ${fmt(R.site_window)} bases of the next, so a site can be wider), a join within the viral genome (both of its sides found), or a join whose other DNA has no single human position. ` +
+    `<b>Rule:</b> an event with ${MIN} or more molecules is listed; ${filt ? `${nm(filt, "event")} with ${LIST}–${MIN - 1} molecules ${filt === 1 ? "is" : "are"} filtered (shown with the switch below)` : `no event with ${LIST}–${MIN - 1} molecules`}` +
+    (notListed ? `; ${nm(notListed, "placed site")} with fewer than ${LIST} molecules ${notListed === 1 ? "is" : "are"} not listed (sites TSV)` : "") +
+    ((R.variants || []).length ? `; ${nm(R.variants.length, "break")} where the reads carry on along the same viral genome within 20 bases of the break ${R.variants.length === 1 ? "is" : "are"} a difference from the reference, not a join, and ${R.variants.length === 1 ? "is" : "are"} not events (those with ${MIN} or more molecules are named on their type's card; all are in the junctions TSV as viral_variant)` : "") +
+    (R.splices ? `; ${nm(R.splices, "join")} within the viral genome ha${R.splices === 1 ? "s" : "ve"} splice signals at the joint (GT after the first part, AG before the second, as an intron spliced out of an RNA leaves) and ${R.splices === 1 ? "is" : "are"} not events (junctions TSV, viral_splice)` : "") +
+    (R.foldbacks ? `; ${nm(R.foldbacks, "join")} that turn${R.foldbacks === 1 ? "s" : ""} onto the other strand of the same genome within 500 bases, in under 5% of the reads there, ${R.foldbacks === 1 ? "is" : "are"} not events (such a turn is what a molecule folding back on itself in library preparation gives; junctions TSV, viral_foldback)` : "") +
+    (R.unplaced_unlisted ? `; ${nm(R.unplaced_unlisted, "join")} with no human position and fewer than ${LIST} molecules ${R.unplaced_unlisted === 1 ? "is" : "are"} not listed (junctions TSV)` : "") +
+    `. Click an event to open it; click a column heading to sort by it (first order: placed human sites, then joins within the viral genome, then joins with no single human position, each by molecules; a join within the viral genome counts the larger of its two sides).`;
+  const COLS = [["type", "62px"], ["where", "20%"], ["genes", "22%"], ["HPV base(s)", "12%"], ["molecules", "9%"], [`ends with ${MIN}+ molecules`, "10%"], ["different start–end positions / molecules examined", "11%"], ["rule", ""]];
+  // sort keys per column: numbers sort high first, text A to Z; placed sites before other joins where the column is about place
+  const plain = s => String(s).replace(/<[^>]*>/g, "");
+  const chromN = c => { const x = c.replace(/^chr/, ""); return /^\d+$/.test(x) ? +x : x === "X" ? 23 : x === "Y" ? 24 : 25; };
+  const KEY = [
+    e => e.kind === "site" ? e.v.type : e.r.type,
+    e => e.kind === "site" ? [0, chromN(e.v.chrom), hoodFacts(e.v).p] : e.kind === "vv" ? [1, e.r.type, e.r.viral_wall] : [2, e.r.partner_class, e.r.viral_wall],
+    e => e.kind === "site" && GENES() ? [0, plain(humanContext(e.v))] : [1, ""],
+    e => e.kind === "site" ? Math.min(...[e.v.left, e.v.right].filter(Boolean).map(x => x.viral_wall)) : e.r.viral_wall,
+    e => e.m,
+    e => e.kind === "site" ? [e.v.left, e.v.right].filter(x => x && x.molecules >= MIN).length * 1e9 + e.m : e.m,
+    e => { const c = e.kind === "site" ? ((e.v.drawn || []).filter(r => r.contig).sort((a, b) => b.molecules - a.molecules)[0] || {}).contig : e.r.contig; return c ? c.distinct_spans : -1; },
+    e => e.m >= MIN ? 1 : 0,
+  ];
+  const NUM = [false, false, false, true, true, true, true, true];
+  let sortCol = null, sortDir = 1;
+  const cmp = (a, b) => {
+    if (Array.isArray(a)) { for (let i = 0; i < a.length; i++){ const c = cmp(a[i], b[i]); if (c) return c; } return 0; }
+    return typeof a === "number" ? a - b : String(a).localeCompare(String(b));
+  };
+  const head = () => `<tr><th style="width:18px"></th>${COLS.map(([t, w], c) =>
+    `<th data-s="${c}"${w ? ` style="width:${w}"` : ""}>${t}<span class="arr">${sortCol === c ? (sortDir > 0 ? "▲" : "▼") : ""}</span></th>`).join("")}</tr>`;
+  const row = (e, k) => {
+    let where, genes, walls, ends, spans;
+    if (e.kind === "site"){
+      const v = e.v, F = hoodFacts(v);
+      where = `${esc(v.chrom)}:${fmt(F.p)}${v.band ? ` (${esc(v.chrom.replace(/^chr/, ""))}${esc(v.band)})` : ""}`;
+      genes = GENES() ? humanContext(v) : "— (no gene annotation)";
+      walls = [v.left, v.right].filter(Boolean).map(x => fmt(x.viral_wall)).join(" and ");
+      { const S = [v.left, v.right].filter(x => x && x.molecules >= MIN), O = [v.left, v.right].filter(x => x && x.molecules < MIN);
+        ends = S.length === 2 ? `both (${fmt(v.left.molecules)}, ${fmt(v.right.molecules)})` : S.length === 1 ? `one (${fmt(S[0].molecules)}${O.length ? `; other end ${fmt(O[0].molecules)}` : ""})` : `none with ${MIN}+`; }
+      const best = (v.drawn || []).filter(r => r.contig).sort((a, b) => b.molecules - a.molecules)[0];
+      spans = best ? `${fmt(best.contig.distinct_spans)} / ${fmt(best.contig.molecules_kept)}` : "—";
+    } else if (e.kind === "vv"){
+      const a = e.r, b = e.s;
+      where = `${esc(a.type)} to ${esc(a.type)}`; genes = "—";
+      walls = `${fmt(a.viral_wall)} and ${fmt(b.viral_wall)}`;
+      ends = `both sides (${fmt(a.molecules)}, ${fmt(b.molecules)})`;
+      const sp = [a, b].filter(x => x.contig).map(x => `${fmt(x.contig.distinct_spans)} / ${fmt(x.contig.molecules_kept)}`);
+      spans = sp.length ? sp.join("; ") : "—";
+    } else {
+      const r = e.r;
+      where = otherShort(r);
+      genes = "—"; walls = `${fmt(r.viral_wall)} (${r.partner_side === "+" ? "other DNA after" : "other DNA before"})`; ends = "one join";
+      spans = r.contig ? `${fmt(r.contig.distinct_spans)} / ${fmt(r.contig.molecules_kept)}` : "—";
+    }
+    const ok = e.m >= MIN;
+    return `<tr class="ev${ok ? "" : " filt"}" data-e="${k}" id="ev-${e.kind}-${e.i}"><td><span class="caret">▸</span></td><td>${esc(e.kind === "site" ? e.v.type : e.r.type)}</td><td class="mono">${where}</td><td>${genes}</td><td class="n">${walls}</td><td class="n">${fmt(e.m)}</td><td>${ends}</td><td class="n">${spans}</td>` +
+      `<td>${ok ? "listed" : `filtered: fewer than ${MIN} molecules`}</td></tr>`;
+  };
+  const render = () => {
+    const all = el("showfilt").checked;
+    const rows = E.map((e, k) => [e, k]).filter(([e]) => all || e.m >= MIN);
+    if (sortCol !== null){
+      const f = KEY[sortCol];
+      rows.sort(([a, ka], [b, kb2]) => sortDir * cmp(f(a), f(b)) || ka - kb2);
+    }
+    el("events").innerHTML = head() + (rows.length ? rows.map(([e, k]) => row(e, k)).join("") :
+      `<tr><td colspan="9" class="muted">${R.placement ? (E.length ? `No event with ${MIN} or more molecules. Use the switch to show filtered events.` : "No event.") : "Joins to human DNA were not placed (no --reference-positions)."}</td></tr>`);
+  };
+  el("showfilt").onchange = render;
+  render();
+  EVENTS_RENDER = render;
+  el("events").addEventListener("click", ev => {
+    // sort by a column (numbers high first, text A to Z; again to reverse)
+    const th = ev.target.closest("th[data-s]");
+    if (th){
+      const c = +th.dataset.s;
+      if (sortCol === c) sortDir = -sortDir; else { sortCol = c; sortDir = NUM[c] ? -1 : 1; }
+      render(); return;
+    }
+    // the reads across a join (from the path diagram or the join list)
+    const g = ev.target.closest(".hit");
+    if (g){
+      const [vi, wk] = g.dataset.k.split(":"), v = V[+vi];
+      const r = (v.drawn || []).find(x => `${x.viral_wall}${x.partner_side}` === wk);
+      const box = el("gpc" + vi), card = box.closest(".gp");
+      card.querySelectorAll(".hit.sel").forEach(x => x.classList.remove("sel"));
+      if (box.dataset.k === g.dataset.k) { box.innerHTML = ""; box.dataset.k = ""; return; }
+      card.querySelectorAll(`.hit[data-k="${g.dataset.k}"]`).forEach(x => x.classList.add("sel"));
+      box.dataset.k = g.dataset.k;
+      box.innerHTML = `<div class="gpchead"><span>Reads across the join at ${esc(v.type)} base ${fmt(+wk.slice(0, -1))} (click it again to hide)</span></div>` +
+        (r && r.contig ? contigCard(r) : `<p class="muted">No contig could be built for this join.</p>`);
+      centerPiles(box); return;
+    }
+    const b = ev.target.closest("button[data-u]");
+    if (b){
+      const i = +b.dataset.u, box = el("upc" + i), r = U[i];
+      if (box.innerHTML) { box.innerHTML = ""; b.textContent = "Show the reads across this join"; return; }
+      box.innerHTML = r.contig ? contigCard(r) : `<p class="muted">No contig could be built for this join.</p>`;
+      b.textContent = "Hide the reads"; centerPiles(box); return;
+    }
+    // open or close an event
+    const tr = ev.target.closest("tr.ev"); if (!tr) return;
+    const nx = tr.nextElementSibling;
+    if (nx && nx.classList.contains("detrow")) { nx.remove(); tr.classList.remove("open"); tr.querySelector(".caret").textContent = "▸"; return; }
+    const e = E[+tr.dataset.e];
+    const d = document.createElement("tr"); d.className = "detrow";
+    d.innerHTML = `<td></td><td colspan="8" class="det">${e.kind === "site" ? pathCard(e.v, e.i) : e.kind === "vv" ? vvCard(e) : unplCard(e.r, e.i)}</td>`;
+    tr.after(d); tr.classList.add("open"); tr.querySelector(".caret").textContent = "▾";
+  });
+}
+
+header(); summary(); types(); tracks(); events(); typeCards(); recon(); joins(); settings();
+</script>
+</body>
+</html>
