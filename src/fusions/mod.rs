@@ -1076,7 +1076,8 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
     // claim. Each bridged fusion is a call row (calls parquet and TSV, call class
     // `bridged`), a VCF event and a report entry; the breakends TSV discloses every cluster.
     // See docs/BREAKEND_CHAINING.md and breakends.rs.
-    let breakend_report: Option<breakends::BreakendReport> = if breakends_on {
+    let run_breakends = || -> Result<Option<breakends::BreakendReport>> {
+      if breakends_on {
         let Some(rk) = ref_kmers.as_ref() else {
             anyhow::bail!("--breakends requires --reference-kmers (validated above)");
         };
@@ -1123,18 +1124,20 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
             elapsed_s = be_start.elapsed().as_secs(),
             "breakend chaining complete"
         );
-        Some(rep)
+        Ok(Some(rep))
     } else {
-        None
+        Ok(None)
+    }
     };
 
     // ---- `--breakend-names`: name a one-gene breakend's partner from its unique tail ----
     // Its own sequence-only sweep (sequence-defined walls; no alignment field is read), so it
     // takes no slot from the breakend chainer's per-gene cap and never enters chaining.
-    let named_report: Option<named::NameReport> = if names_on {
+    let run_named = |rp: Option<&crate::reference_positions::ReferencePositions>| -> Result<Option<named::NameReport>> {
+      if names_on {
         let (Some(rk), Some(rp), Some(fa)) = (
             ref_kmers.as_ref(),
-            ref_positions.as_ref(),
+            rp,
             args.reference.as_deref(),
         ) else {
             anyhow::bail!("--breakend-names requires its sequence inputs (validated above)");
@@ -1164,14 +1167,45 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
             elapsed_s = t0.elapsed().as_secs(),
             "breakend naming complete"
         );
-        if let Some(path) = args.fusion_named_breakends_output.as_deref() {
-            named::write_tsv(&rep, &sample_id, &index, path)?;
-            info!(output = %path.display(), "named-breakend TSV written");
-        }
-        Some(rep)
+        Ok(Some(rep))
     } else {
-        None
+        Ok(None)
+    }
     };
+
+    // The two stages read only shared state and neither reads the other's report, so
+    // they run concurrently; the named TSV is written once both have returned.
+    let (breakend_res, named_res) = if breakends_on && names_on {
+        std::thread::scope(|sc| {
+            // A DuckDB connection is not Sync: the naming stage gets its own read-only
+            // handle on the (lazily read) positions sidecar.
+            let h = sc.spawn(|| -> Result<Option<named::NameReport>> {
+                let own = match args.reference_positions {
+                    Some(ref p) => Some(crate::reference_positions::ReferencePositions::open(
+                        p, k as u8,
+                    )?),
+                    None => None,
+                };
+                run_named(own.as_ref())
+            });
+            let b = run_breakends();
+            let n = h
+                .join()
+                .unwrap_or_else(|e| std::panic::resume_unwind(e));
+            (b, n)
+        })
+    } else {
+        (run_breakends(), run_named(ref_positions.as_ref()))
+    };
+    let breakend_report = breakend_res?;
+    let named_report = named_res?;
+    if let (Some(rep), Some(path)) = (
+        named_report.as_ref(),
+        args.fusion_named_breakends_output.as_deref(),
+    ) {
+        named::write_tsv(rep, &sample_id, &index, path)?;
+        info!(output = %path.display(), "named-breakend TSV written");
+    }
 
     // Read-vs-contig agreement for EVERY contig, computed once here and shared.
     //
