@@ -865,7 +865,137 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
     // pass over the source, keyed by read name: never fetched by where a record aligned, and the
     // same whichever outputs are requested.
     let evidence_shards = scan.shards.clone();
-    let (contig_reads, mut report_reads) = collect_supporting_reads(
+    // ---- `--breakends`: single-gene breakend detection + chaining (EXPERIMENTAL) ----
+    // Insertion-bridged fusions have no two-gene fragment anywhere, so the pair
+    // machinery above never sees them; this pass finds each gene::non-gene junction
+    // from its straddle novelty and chains the two placed halves into one bridged
+    // claim. Each bridged fusion is a call row (calls parquet and TSV, call class
+    // `bridged`), a VCF event and a report entry; the breakends TSV discloses every cluster.
+    // See docs/BREAKEND_CHAINING.md and breakends.rs.
+    let run_breakends = |rp_in: Option<&crate::reference_positions::ReferencePositions>| -> Result<Option<breakends::BreakendReport>> {
+      if breakends_on {
+        let Some(rk) = ref_kmers.as_ref() else {
+            anyhow::bail!("--breakends requires --reference-kmers (validated above)");
+        };
+        let be_start = std::time::Instant::now();
+        let params = breakends::BreakendParams {
+            min_fragments: args
+                .breakend_min_molecules
+                .unwrap_or(args.min_contig_molecules) as usize,
+            min_straddle_block: args.breakend_min_straddle_block,
+            max_per_gene: args.breakend_max_per_gene,
+            bridge_max_span: args.bridge_max_span,
+            bridge_min_arm_molecules: args.bridge_min_arm_molecules,
+            bridge_min_verified_arm_molecules: args.bridge_min_verified_arm_molecules,
+            min_kmer_hits: args.min_kmer_hits,
+            min_anchor_kmers: args.min_anchor_kmers,
+            umi: umi_census.clone(),
+            policy: args.read_policy(),
+        };
+        let (Some(reference), Some(rp)) = (args.reference.as_deref(), rp_in)
+        else {
+            anyhow::bail!(
+                "--breakends requires --reference and --reference-positions (validated above)"
+            );
+        };
+        let rep = breakends::run(
+            args.bam(),
+            reference,
+            &args.index,
+            &index,
+            k,
+            rk,
+            rp,
+            &fusion_qnames,
+            &params,
+            &sample_id,
+            args.fusion_breakends_output.as_deref(),
+            // Member reads are retained for the evidence BAM AND for the HTML report's
+            // bridge pileups — either consumer needs them.
+            args.reads_output.is_some() || args.fusion_html_report.is_some(),
+        )?;
+        info!(
+            n_breakends = rep.n_pass(),
+            n_bridged = rep.bridges.len(),
+            elapsed_s = be_start.elapsed().as_secs(),
+            "breakend chaining complete"
+        );
+        Ok(Some(rep))
+    } else {
+        Ok(None)
+    }
+    };
+
+    // ---- `--breakend-names`: name a one-gene breakend's partner from its unique tail ----
+    // Its own sequence-only sweep (sequence-defined walls; no alignment field is read), so it
+    // takes no slot from the breakend chainer's per-gene cap and never enters chaining.
+    let run_named = |rp: Option<&crate::reference_positions::ReferencePositions>| -> Result<Option<named::NameReport>> {
+      if names_on {
+        let (Some(rk), Some(rp), Some(fa)) = (
+            ref_kmers.as_ref(),
+            rp,
+            args.reference.as_deref(),
+        ) else {
+            anyhow::bail!("--breakend-names requires its sequence inputs (validated above)");
+        };
+        let t0 = std::time::Instant::now();
+        let rep = named::run(
+            args.bam(),
+            fa,
+            &args.index,
+            &index,
+            k,
+            rk,
+            rp,
+            &fusion_qnames,
+            &named::NameParams {
+                margin: args.breakend_name_margin as usize,
+                min_molecules: args.breakend_name_min_molecules,
+                threads: args.threads.max(1) as usize,
+                umi: umi_census.clone(),
+                policy: args.read_policy(),
+                min_anchor: args.min_anchor_kmers as usize,
+                min_block: args.breakend_min_straddle_block,
+            },
+        )?;
+        info!(
+            n_named = rep.calls().len(),
+            elapsed_s = t0.elapsed().as_secs(),
+            "breakend naming complete"
+        );
+        Ok(Some(rep))
+    } else {
+        Ok(None)
+    }
+    };
+
+
+    // Both stages read only state that exists before the supporting-read sweep (the BAM
+    // path, the index, the reference k-mers, `fusion_qnames`, the UMI census and the
+    // parameters), and neither reads the other's report nor anything the middle stages
+    // write, so they run on scoped threads beside the middle stages and are joined here.
+    // A DuckDB connection is not Sync: each stage gets its own read-only handle on the
+    // positions sidecar. The named TSV is written once both have returned.
+    let open_rp = || -> Result<Option<crate::reference_positions::ReferencePositions>> {
+        Ok(match args.reference_positions {
+            Some(ref p) => Some(crate::reference_positions::ReferencePositions::open(
+                p, k as u8,
+            )?),
+            None => None,
+        })
+    };
+    let (breakend_res, named_res, mid_res) = std::thread::scope(|sc| {
+        let (open_rp, run_breakends, run_named) = (&open_rp, &run_breakends, &run_named);
+        let hb = sc.spawn(move || -> Result<Option<breakends::BreakendReport>> {
+            let own = if breakends_on { open_rp()? } else { None };
+            run_breakends(own.as_ref())
+        });
+        let hn = sc.spawn(move || -> Result<Option<named::NameReport>> {
+            let own = if names_on { open_rp()? } else { None };
+            run_named(own.as_ref())
+        });
+        let mid_res = (|| -> Result<_> {
+    let (contig_reads, report_reads) = collect_supporting_reads(
         args,
         &index,
         k,
@@ -1069,135 +1199,13 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
         sp_opt = Some(sp);
     }
     let assembled = assembled;
-
-    // ---- `--breakends`: single-gene breakend detection + chaining (EXPERIMENTAL) ----
-    // Insertion-bridged fusions have no two-gene fragment anywhere, so the pair
-    // machinery above never sees them; this pass finds each gene::non-gene junction
-    // from its straddle novelty and chains the two placed halves into one bridged
-    // claim. Each bridged fusion is a call row (calls parquet and TSV, call class
-    // `bridged`), a VCF event and a report entry; the breakends TSV discloses every cluster.
-    // See docs/BREAKEND_CHAINING.md and breakends.rs.
-    let run_breakends = || -> Result<Option<breakends::BreakendReport>> {
-      if breakends_on {
-        let Some(rk) = ref_kmers.as_ref() else {
-            anyhow::bail!("--breakends requires --reference-kmers (validated above)");
-        };
-        let be_start = std::time::Instant::now();
-        let params = breakends::BreakendParams {
-            min_fragments: args
-                .breakend_min_molecules
-                .unwrap_or(args.min_contig_molecules) as usize,
-            min_straddle_block: args.breakend_min_straddle_block,
-            max_per_gene: args.breakend_max_per_gene,
-            bridge_max_span: args.bridge_max_span,
-            bridge_min_arm_molecules: args.bridge_min_arm_molecules,
-            bridge_min_verified_arm_molecules: args.bridge_min_verified_arm_molecules,
-            min_kmer_hits: args.min_kmer_hits,
-            min_anchor_kmers: args.min_anchor_kmers,
-            umi: umi_census.clone(),
-            policy: args.read_policy(),
-        };
-        let (Some(reference), Some(rp)) = (args.reference.as_deref(), ref_positions.as_ref())
-        else {
-            anyhow::bail!(
-                "--breakends requires --reference and --reference-positions (validated above)"
-            );
-        };
-        let rep = breakends::run(
-            args.bam(),
-            reference,
-            &args.index,
-            &index,
-            k,
-            rk,
-            rp,
-            &fusion_qnames,
-            &params,
-            &sample_id,
-            args.fusion_breakends_output.as_deref(),
-            // Member reads are retained for the evidence BAM AND for the HTML report's
-            // bridge pileups — either consumer needs them.
-            args.reads_output.is_some() || args.fusion_html_report.is_some(),
-        )?;
-        info!(
-            n_breakends = rep.n_pass(),
-            n_bridged = rep.bridges.len(),
-            elapsed_s = be_start.elapsed().as_secs(),
-            "breakend chaining complete"
-        );
-        Ok(Some(rep))
-    } else {
-        Ok(None)
-    }
-    };
-
-    // ---- `--breakend-names`: name a one-gene breakend's partner from its unique tail ----
-    // Its own sequence-only sweep (sequence-defined walls; no alignment field is read), so it
-    // takes no slot from the breakend chainer's per-gene cap and never enters chaining.
-    let run_named = |rp: Option<&crate::reference_positions::ReferencePositions>| -> Result<Option<named::NameReport>> {
-      if names_on {
-        let (Some(rk), Some(rp), Some(fa)) = (
-            ref_kmers.as_ref(),
-            rp,
-            args.reference.as_deref(),
-        ) else {
-            anyhow::bail!("--breakend-names requires its sequence inputs (validated above)");
-        };
-        let t0 = std::time::Instant::now();
-        let rep = named::run(
-            args.bam(),
-            fa,
-            &args.index,
-            &index,
-            k,
-            rk,
-            rp,
-            &fusion_qnames,
-            &named::NameParams {
-                margin: args.breakend_name_margin as usize,
-                min_molecules: args.breakend_name_min_molecules,
-                threads: args.threads.max(1) as usize,
-                umi: umi_census.clone(),
-                policy: args.read_policy(),
-                min_anchor: args.min_anchor_kmers as usize,
-                min_block: args.breakend_min_straddle_block,
-            },
-        )?;
-        info!(
-            n_named = rep.calls().len(),
-            elapsed_s = t0.elapsed().as_secs(),
-            "breakend naming complete"
-        );
-        Ok(Some(rep))
-    } else {
-        Ok(None)
-    }
-    };
-
-    // The two stages read only shared state and neither reads the other's report, so
-    // they run concurrently; the named TSV is written once both have returned.
-    let (breakend_res, named_res) = if breakends_on && names_on {
-        std::thread::scope(|sc| {
-            // A DuckDB connection is not Sync: the naming stage gets its own read-only
-            // handle on the (lazily read) positions sidecar.
-            let h = sc.spawn(|| -> Result<Option<named::NameReport>> {
-                let own = match args.reference_positions {
-                    Some(ref p) => Some(crate::reference_positions::ReferencePositions::open(
-                        p, k as u8,
-                    )?),
-                    None => None,
-                };
-                run_named(own.as_ref())
-            });
-            let b = run_breakends();
-            let n = h
-                .join()
-                .unwrap_or_else(|e| std::panic::resume_unwind(e));
-            (b, n)
-        })
-    } else {
-        (run_breakends(), run_named(ref_positions.as_ref()))
-    };
+            Ok((contig_reads, report_reads, seams, assembled, repool_counts, sp_opt, wall_reader, early_geometry, second_pass_on))
+        })();
+        let b = hb.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+        let n = hn.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+        (b, n, mid_res)
+    });
+    let (contig_reads, mut report_reads, seams, assembled, repool_counts, mut sp_opt, mut wall_reader, mut early_geometry, second_pass_on) = mid_res?;
     let breakend_report = breakend_res?;
     let named_report = named_res?;
     if let (Some(rep), Some(path)) = (
