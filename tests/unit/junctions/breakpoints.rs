@@ -14,7 +14,7 @@ const LABEL: &str = "GENEA::GENEB";
 
 fn index(chroms: [&str; 2]) -> FusionIndex {
     FusionIndex {
-        kmer_to_gene: HashMap::new(),
+        kmer_to_gene: Default::default(),
         gene_names: vec!["GENEA".into(), "GENEB".into()],
         gene_chroms: chroms.iter().map(|c| c.to_string()).collect(),
         gene_strands: vec!['+', '+'],

@@ -227,7 +227,7 @@ pub(super) fn sort_by_rank(
 /// contig with the most independent molecules, counted exactly as the verdict's support floor
 /// counts them (`ContigEvidence::independent`, 0 for a contig with no evidence row, as the
 /// verdict reads it), so the junction is judged on the contig its evidence rests on.
-pub(super) fn build_junctions(
+pub(super) fn build_junctions<S1: std::hash::BuildHasher>(
     assembled: &HashMap<(u32, u32), Vec<crate::fusion_assembly::FusionContig>>,
     report_reads: &HashMap<(u32, u32), Vec<crate::fusion_report::ReadMeta>>,
     geometry: &super::contig_geometry::Geometry,
@@ -237,8 +237,8 @@ pub(super) fn build_junctions(
     straddle_max_insert: i64,
     // The index's k-mer genes and multi-copy set, for each arm's panel-unique disclosure
     // (`fusion_junctions::panel_unique_arms`; `None` leaves it unknown).
-    kmer_to_gene: &HashMap<u64, u32>,
-    multi_copy: Option<&std::collections::HashSet<u64>>,
+    kmer_to_gene: &std::collections::HashMap<u64, u32, S1>,
+    multi_copy: Option<&crate::fusion_index::KmerSet>,
 ) -> HashMap<(u32, u32), Vec<crate::fusion_junctions::JunctionCall>> {
     let mut out = HashMap::new();
     let mut prog = StageProgress::new("junction calling", assembled.len());

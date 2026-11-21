@@ -2717,13 +2717,13 @@ pub(crate) fn fragment_misfit(
 /// belongs to neither gene by construction, so whatever label either side assigns it is an
 /// artefact of where the rescue rules happened to land, not evidence about the read.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn contig_flip_stats(
+pub(crate) fn contig_flip_stats<S1: std::hash::BuildHasher>(
     contig: &[u8],
     junction: Option<usize>,
     reads: &[FlipRead<'_>],
     k: usize,
-    kmer_to_gene: &HashMap<u64, u32>,
-    unique_kmers: Option<&std::collections::HashSet<u64>>,
+    kmer_to_gene: &std::collections::HashMap<u64, u32, S1>,
+    unique_kmers: Option<&crate::fusion_index::KmerSet>,
     ga_idx: u32,
     gb_idx: u32,
 ) -> FlipStats {
@@ -2820,11 +2820,11 @@ pub(crate) fn contig_flip_stats(
 /// Per-k-mer gene label along a contig (one char per k-mer start position). `ga_idx`/`gb_idx`
 /// are the fusion pair's gene indices; `unique_kmers` (the genome-unique set) drives the
 /// upper/lower case, `None` ⇒ all upper-case (uniqueness not tracked).
-pub fn gene_track(
+pub fn gene_track<S1: std::hash::BuildHasher>(
     seq: &[u8],
     k: usize,
-    kmer_to_gene: &HashMap<u64, u32>,
-    unique_kmers: Option<&std::collections::HashSet<u64>>,
+    kmer_to_gene: &std::collections::HashMap<u64, u32, S1>,
+    unique_kmers: Option<&crate::fusion_index::KmerSet>,
     ga_idx: u32,
     gb_idx: u32,
     ref_kmers: Option<&crate::reference_kmers::ReferenceKmers>,
@@ -2878,7 +2878,7 @@ pub fn gene_track(
 /// group read pairs into fragment rows, and list reads whose mate maps off-contig. Mirrors
 /// the prototype's `build_call`/`build_pair`.
 #[allow(clippy::too_many_arguments)]
-pub fn build_pileup(
+pub fn build_pileup<S1: std::hash::BuildHasher>(
     contig_seq: &[u8],
     junction: Option<usize>,
     contig_idx: usize,
@@ -2890,8 +2890,8 @@ pub fn build_pileup(
     pair_label: &str,
     reads: &[ReadMeta],
     k: usize,
-    kmer_to_gene: &HashMap<u64, u32>,
-    unique_kmers: Option<&std::collections::HashSet<u64>>,
+    kmer_to_gene: &std::collections::HashMap<u64, u32, S1>,
+    unique_kmers: Option<&crate::fusion_index::KmerSet>,
     ref_kmers: Option<&crate::reference_kmers::ReferenceKmers>,
     // Fragment labels for THIS contig, measured once by the caller. `None` when no reference
     // filter was supplied, in which case nothing is dimmed.
@@ -6262,7 +6262,7 @@ mod tests {
         let mut k2g: HashMap<u64, u32> = HashMap::new();
         k2g.insert(ha, 3);
         k2g.insert(hb, 7);
-        let mut uniq = std::collections::HashSet::new();
+        let mut uniq = crate::fusion_index::KmerSet::default();
         uniq.insert(ha); // only the A k-mer is genome-unique
         let tr = gene_track(seq, k, &k2g, Some(&uniq), 3, 7, None);
         assert_eq!(tr.chars().next().unwrap(), 'A'); // unique → upper-case
@@ -6281,7 +6281,7 @@ mod tests {
         let mut k2g: HashMap<u64, u32> = HashMap::new();
         k2g.insert(ha, 11); // neither the A nor the B gene of this pair
         k2g.insert(hb, 11);
-        let mut uniq = std::collections::HashSet::new();
+        let mut uniq = crate::fusion_index::KmerSet::default();
         uniq.insert(ha);
         let tr = gene_track(seq, k, &k2g, Some(&uniq), 3, 7, None);
         assert_eq!(tr.chars().next().unwrap(), 'X', "genome-unique third gene");

@@ -1835,7 +1835,7 @@ mod tests {
         g1: usize,
         k: usize,
     ) -> (FusionIndex, GeneKmerPositions) {
-        let mut kmer_to_gene = HashMap::new();
+        let mut kmer_to_gene = crate::fusion_index::KmerMap::default();
         let mut map = HashMap::new();
         for (h, pos, fwd) in kmer_iter_stranded(&reference[g0..g1], k) {
             kmer_to_gene.insert(h, 0u32);

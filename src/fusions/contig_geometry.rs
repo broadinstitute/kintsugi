@@ -982,7 +982,7 @@ mod tests {
         genes: [(usize, usize); 2],
         indexed: &dyn Fn(usize) -> bool,
     ) -> (FusionIndex, GeneKmerPositions, RefBases) {
-        let mut kmer_to_gene = HashMap::new();
+        let mut kmer_to_gene = crate::fusion_index::KmerMap::default();
         let mut map = HashMap::new();
         for (g, (lo, hi)) in genes.into_iter().enumerate() {
             for (h, pos, fwd) in crate::kmer::kmer_iter_stranded(&reference[lo..hi], k) {

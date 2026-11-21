@@ -14,7 +14,7 @@ const C: &str = "GATGCATACGCCTTTACTTGCTGTGTCCACCCCATCGGAC";
 /// An index over the three 40-base sequences above (genes 0, 1, 2), k = 11. The test
 /// sequences share no canonical 11-mer, which `index()` asserts.
 fn index() -> FusionIndex {
-    let mut map: HashMap<u64, u32> = HashMap::new();
+    let mut map: crate::fusion_index::KmerMap<u32> = Default::default();
     for (gene, seq) in [A, B, C].iter().enumerate() {
         for (kmer, _) in kmer_iter(seq.as_bytes(), K) {
             assert!(
@@ -239,7 +239,7 @@ fn a_read_whose_second_gene_is_not_the_asked_partner_is_not_spanning() {
 
 fn unique_index(unique: &[&str]) -> FusionIndex {
     let mut idx = index();
-    let mut set = HashSet::new();
+    let mut set = crate::fusion_index::KmerSet::default();
     for s in unique {
         for (kmer, _) in kmer_iter(s.as_bytes(), K) {
             set.insert(kmer);

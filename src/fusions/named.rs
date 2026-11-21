@@ -3139,7 +3139,7 @@ mod tests {
     /// E on chr3 with overlapping bodies. Strands per test.
     fn tie_index(strands: [char; 5]) -> FusionIndex {
         FusionIndex {
-            kmer_to_gene: HashMap::new(),
+            kmer_to_gene: Default::default(),
             gene_names: ["GA", "GB", "GC", "GD", "GE"].map(String::from).to_vec(),
             gene_chroms: ["chr1", "chr2", "chr2", "chr3", "chr3"]
                 .map(String::from)

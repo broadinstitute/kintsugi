@@ -2007,7 +2007,7 @@ mod tests {
 
     fn mk_index(tx_b: (i64, i64)) -> FusionIndex {
         FusionIndex {
-            kmer_to_gene: HashMap::new(),
+            kmer_to_gene: Default::default(),
             gene_names: vec!["GENEA".to_string(), "GENEB".to_string()],
             gene_chroms: vec!["chr1".to_string(), "chr2".to_string()],
             gene_strands: vec!['+', '+'],

@@ -10,7 +10,7 @@ use std::collections::HashMap;
 fn index(n: usize, has_strand: bool) -> FusionIndex {
     let len = |i: usize| 100 * ((i + 1) * (i + 1)) as i64;
     FusionIndex {
-        kmer_to_gene: HashMap::new(),
+        kmer_to_gene: Default::default(),
         gene_names: (0..n).map(|i| format!("G{i}")).collect(),
         gene_chroms: (0..n)
             .map(|i| if i % 2 == 0 { "chr1" } else { "chr2" }.to_string())

@@ -796,7 +796,7 @@ mod tests {
     fn mk_orient_index(strands: &[char], chroms: &[&str], has_strand: bool) -> FusionIndex {
         let n = strands.len();
         FusionIndex {
-            kmer_to_gene: HashMap::new(),
+            kmer_to_gene: Default::default(),
             gene_names: (0..n).map(|i| format!("G{i}")).collect(),
             gene_chroms: chroms.iter().map(|c| c.to_string()).collect(),
             gene_strands: strands.to_vec(),

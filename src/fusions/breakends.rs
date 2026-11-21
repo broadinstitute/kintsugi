@@ -4335,7 +4335,7 @@ mod tests {
 
     fn mk_index_ab() -> FusionIndex {
         FusionIndex {
-            kmer_to_gene: HashMap::new(),
+            kmer_to_gene: Default::default(),
             gene_names: vec!["GENEA".to_string(), "GENEB".to_string()],
             gene_chroms: vec!["chr2".to_string(), "chr13".to_string()],
             gene_strands: vec!['-', '-'],

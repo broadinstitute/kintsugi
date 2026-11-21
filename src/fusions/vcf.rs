@@ -3054,7 +3054,7 @@ mod tests {
     #[test]
     fn an_undecomposed_junction_is_placed_from_its_walls() {
         let index = FusionIndex {
-            kmer_to_gene: HashMap::new(),
+            kmer_to_gene: Default::default(),
             gene_names: vec!["G0".into(), "G1".into()],
             gene_chroms: vec!["chr1".into(), "chr2".into()],
             gene_strands: vec!['+', '+'],
@@ -3142,7 +3142,7 @@ mod tests {
     #[test]
     fn a_single_breakend_is_written_from_the_one_known_wall() {
         let index = FusionIndex {
-            kmer_to_gene: HashMap::new(),
+            kmer_to_gene: Default::default(),
             gene_names: vec!["G0".into(), "G1".into()],
             gene_chroms: vec!["chr1".into(), "chr2".into()],
             gene_strands: vec!['+', '+'],
@@ -3222,7 +3222,7 @@ mod tests {
     #[test]
     fn filter_descriptions_state_the_rule_and_the_threshold_in_force() {
         let index = FusionIndex {
-            kmer_to_gene: HashMap::new(),
+            kmer_to_gene: Default::default(),
             gene_names: vec![],
             gene_chroms: vec![],
             gene_strands: vec![],

@@ -25,10 +25,10 @@ use super::{ContigMarkers, ReadHit};
 /// resolve uniquely. Exact `A`/`B` are never altered. Written to the `FL` BAM tag so each
 /// evidence read carries its own A→B layout for IGV / samtools inspection. `diagnose-fusion`'s
 /// `layout_5to3` applies the same render + rescue, so the two are byte-for-byte identical.
-pub(crate) fn fusion_layout_track(
+pub(crate) fn fusion_layout_track<S1: std::hash::BuildHasher>(
     seq: &[u8],
     k: usize,
-    kmer_to_gene: &HashMap<u64, u32>,
+    kmer_to_gene: &std::collections::HashMap<u64, u32, S1>,
     ga: u32,
     gb: u32,
 ) -> String {

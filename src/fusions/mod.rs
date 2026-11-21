@@ -2782,7 +2782,7 @@ mod tests {
     // Minimal two-gene index for the fragment-TSV helpers: GENEA chr1:[100,200), GENEB chr2:[5000,5100).
     fn mk_index_2genes(has_strand: bool) -> FusionIndex {
         FusionIndex {
-            kmer_to_gene: HashMap::new(),
+            kmer_to_gene: Default::default(),
             gene_names: vec!["GENEA".to_string(), "GENEB".to_string()],
             gene_chroms: vec!["chr1".to_string(), "chr2".to_string()],
             gene_strands: vec!['+', '-'],
@@ -3235,7 +3235,7 @@ mod breakpoint_gate_population_tests {
     /// GENEA chr1:[100,200), GENEB chr2:[5000,5100).
     pub(super) fn index() -> FusionIndex {
         FusionIndex {
-            kmer_to_gene: HashMap::new(),
+            kmer_to_gene: Default::default(),
             gene_names: vec!["GENEA".to_string(), "GENEB".to_string()],
             gene_chroms: vec!["chr1".to_string(), "chr2".to_string()],
             gene_strands: vec!['+', '+'],

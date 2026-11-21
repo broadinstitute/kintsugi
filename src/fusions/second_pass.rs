@@ -842,12 +842,12 @@ pub(crate) fn run(
 /// reads them. `fl` uses the pair's own genes so the layout track means what it does on pass-1
 /// rows. Each row carries its record's read-through clip (`recruit_clips`, the clip extension
 /// applies, X-7), so a recruit is read as its insert wherever its row is (audit 7 R1-N6).
-fn recruit_report_rows(
+fn recruit_report_rows<S1: std::hash::BuildHasher>(
     kept_records: &[bam::Record],
     pks_of: &HashMap<&[u8], std::collections::HashSet<(u32, u32)>>,
     tnames: &[String],
     k: usize,
-    kmer_to_gene: &HashMap<u64, u32>,
+    kmer_to_gene: &std::collections::HashMap<u64, u32, S1>,
 ) -> Vec<((u32, u32), crate::fusion_report::ReadMeta)> {
     let described: Vec<&bam::Record> = kept_records
         .iter()
