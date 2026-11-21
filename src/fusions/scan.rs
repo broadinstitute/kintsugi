@@ -597,7 +597,7 @@ fn pass1_scan_serial(
     k: usize,
     spill_dir: Option<&std::path::Path>,
 ) -> Result<ScanAccumulator> {
-    let mut reader = crate::reads_input::open(args.bam(), args.reference.as_deref())?;
+    let mut reader = crate::reads_input::open_serial(args.bam(), args.reference.as_deref())?;
 
     // Total compressed size, used to estimate how far through the file we are.
     let bytes_total = std::fs::metadata(args.bam()).map(|m| m.len()).unwrap_or(0);

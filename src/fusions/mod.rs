@@ -250,6 +250,7 @@ fn import_fastq_to_ubam(
 pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
     // The run's wall time in qc.json's `run_resources` counts from here.
     let run_started = std::time::Instant::now();
+    crate::reads_input::set_serial_decode_threads(args.threads as usize);
     let k = args.kmer_size as usize;
     anyhow::ensure!(k > 0 && k <= 31, "--kmer-size must be between 1 and 31");
     // Before anything is read or written (the FASTQ import below writes beside --output):

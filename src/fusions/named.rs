@@ -2850,7 +2850,7 @@ fn for_each_record(
     policy: crate::read_policy::ReadPolicy,
     mut f: impl FnMut(&[u8], Vec<u8>, &bam::Record),
 ) -> Result<()> {
-    let mut reader = crate::reads_input::open(bam_path, Some(reference))
+    let mut reader = crate::reads_input::open_serial(bam_path, Some(reference))
         .with_context(|| format!("named breakends: failed to open {}", bam_path.display()))?;
     let mut record = bam::Record::new();
     while let Some(r) = reader.read(&mut record) {

@@ -6,12 +6,18 @@
 //! candidates are *found*. Everything downstream of it now operates per
 //! junction rather than per pair.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 use crate::fusion_index::FusionIndex;
 use crate::kmer::kmer_iter;
 
 use super::ReadHit;
+
+thread_local! {
+    // (gene_idx, total_count, unique_count, min_pos, max_pos) per matched gene.
+    static GENE_HITS: RefCell<Vec<(u32, u32, u32, usize, usize)>> = const { RefCell::new(Vec::new()) };
+}
 
 pub(crate) fn assign_gene(
     seq: &[u8],
@@ -24,23 +30,32 @@ pub(crate) fn assign_gene(
     // total_count: all matching k-mers; unique_count: matching k-mers that are
     // genome-unique (only tracked when the unique-anchor filter is active). Gene
     // winner selection and the min_hits gate both use total_count.
-    let mut gene_hits: HashMap<u32, (u32, u32, usize, usize)> = HashMap::new();
     let mut kmer_hits: Vec<(u64, u32, usize)> = Vec::new();
     let unique_kmers = index.unique_kmers.as_ref();
     // The genome-copy filter (--max-kmer-copies) is applied at index load time:
     // excluded k-mers are absent from kmer_to_gene, so a plain lookup is correct.
+    // A read matches a handful of genes, so a linear scan of a reused scratch Vec
+    // replaces a per-read HashMap.
+    GENE_HITS.with(|cell| {
+    let mut gene_hits = cell.borrow_mut();
+    gene_hits.clear();
     for (kmer, pos_in_read) in kmer_iter(seq, k) {
         if let Some(&gene_idx) = index.kmer_to_gene.get(&kmer) {
-            let e = gene_hits
-                .entry(gene_idx)
-                .or_insert((0, 0, pos_in_read, pos_in_read));
-            e.0 += 1;
+            let slot = match gene_hits.iter().position(|e| e.0 == gene_idx) {
+                Some(i) => i,
+                None => {
+                    gene_hits.push((gene_idx, 0, 0, pos_in_read, pos_in_read));
+                    gene_hits.len() - 1
+                }
+            };
+            let e = &mut gene_hits[slot];
+            e.1 += 1;
             // Unique lookup only happens when the filter is on (unique_kmers is Some).
             if unique_kmers.is_some_and(|u| u.contains(&kmer)) {
-                e.1 += 1;
+                e.2 += 1;
             }
-            e.2 = e.2.min(pos_in_read);
-            e.3 = e.3.max(pos_in_read);
+            e.3 = e.3.min(pos_in_read);
+            e.4 = e.4.max(pos_in_read);
             // Retaining every matching k-mer for every assigned read costs
             // gigabytes on deep BAMs; only do it when the detail TSV is requested.
             if collect_detail {
@@ -49,15 +64,28 @@ pub(crate) fn assign_gene(
         }
     }
 
-    // Sort by total_count desc, then gene_idx asc so the result is deterministic
-    // (HashMap iteration order must not influence the winner choice).
-    let mut sorted: Vec<(u32, u32, u32, usize, usize)> = gene_hits
-        .into_iter()
-        .map(|(gi, (total, uniq, mn, mx))| (gi, total, uniq, mn, mx))
-        .collect();
-    sorted.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    // Top two genes by total_count desc, then gene_idx asc (a total order, so the
+    // result does not depend on insertion order).
+    let better = |a: &(u32, u32, u32, usize, usize), b: &(u32, u32, u32, usize, usize)| {
+        a.1 > b.1 || (a.1 == b.1 && a.0 < b.0)
+    };
+    let mut first: Option<(u32, u32, u32, usize, usize)> = None;
+    let mut second: Option<(u32, u32, u32, usize, usize)> = None;
+    for e in gene_hits.iter() {
+        match first {
+            None => first = Some(*e),
+            Some(f) if better(e, &f) => {
+                second = first;
+                first = Some(*e);
+            }
+            _ => match second {
+                Some(sc) if !better(e, &sc) => {}
+                _ => second = Some(*e),
+            },
+        }
+    }
 
-    let (winning_gene, count, g1_unique, g1_min, g1_max) = *sorted.first()?;
+    let (winning_gene, count, g1_unique, g1_min, g1_max) = first?;
     if count < min_hits {
         return None;
     }
@@ -69,8 +97,7 @@ pub(crate) fn assign_gene(
     // is gated on min_hits. Setting gene2_idx at the 1-k-mer level means
     // n_spanning_reads counts every read whose two top genes are the pair (no order or
     // position test), even when the anchor on one side is short (asymmetric junction coverage).
-    let (gene2_idx, gene2_kmer_count, g2_unique, g2_min, g2_max) = if sorted.len() >= 2 {
-        let (g2, c2, u2, mn2, mx2) = sorted[1];
+    let (gene2_idx, gene2_kmer_count, g2_unique, g2_min, g2_max) = if let Some((g2, c2, u2, mn2, mx2)) = second {
         (Some(g2), c2, u2, mn2, mx2)
     } else {
         (None, 0, 0, 0, 0)
@@ -89,7 +116,8 @@ pub(crate) fn assign_gene(
         gene2_unique_count: g2_unique,
         mate: 0,
         family: 1,
-        kmer_hits,
+        kmer_hits: std::mem::take(&mut kmer_hits),
+    })
     })
 }
 

@@ -1045,7 +1045,7 @@ pub(crate) fn run(
 ) -> Result<BreakendReport> {
     // ---- B1: candidate sweep -------------------------------------------------
     // The reference is set for CRAM decoding; it is read again, base by base, for the walls.
-    let mut reader = crate::reads_input::open(bam_path, Some(reference))
+    let mut reader = crate::reads_input::open_serial(bam_path, Some(reference))
         .with_context(|| format!("breakends: failed to open {}", bam_path.display()))?;
 
     let mut candidates: Vec<Candidate> = Vec::new();
@@ -1524,7 +1524,7 @@ fn whole_fragment_counts(
     }
     let mut frag_reads: HashMap<Vec<u8>, Vec<Vec<u8>>> = HashMap::new();
     {
-        let mut reader = crate::reads_input::open(bam_path, Some(reference))
+        let mut reader = crate::reads_input::open_serial(bam_path, Some(reference))
             .with_context(|| format!("breakends: failed to open {}", bam_path.display()))?;
         let mut record = bam::Record::new();
         while let Some(r) = reader.read(&mut record) {
