@@ -1070,6 +1070,141 @@ fn segments_of(
         .flatten()
 }
 
+/// Multiplicative hasher for the packed k-mer keys of [`SeedTable`]; the table is only
+/// looked up, never iterated, so the hash cannot change an output.
+#[derive(Default)]
+struct PackedHasher(u64);
+
+impl std::hash::Hasher for PackedHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0 ^ b as u64).wrapping_mul(0x100_0000_01b3);
+        }
+    }
+    fn write_u64(&mut self, v: u64) {
+        let x = (v ^ (v >> 32)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        self.0 = x ^ (x >> 29);
+    }
+}
+
+/// 2-bit code of an unambiguous uppercase base.
+fn base_code(b: u8) -> Option<u64> {
+    match b {
+        b'A' => Some(0),
+        b'C' => Some(1),
+        b'G' => Some(2),
+        b'T' => Some(3),
+        _ => None,
+    }
+}
+
+/// Packs a k-mer of `k <= 32` unambiguous uppercase bases into a u64.
+fn pack_kmer(kmer: &[u8]) -> Option<u64> {
+    if kmer.len() > 32 {
+        return None;
+    }
+    let mut v = 0u64;
+    for &b in kmer {
+        v = (v << 2) | base_code(b)?;
+    }
+    Some(v)
+}
+
+/// k-mer -> (window, offset) hits, for the k-mers of a pair's contigs only (both strands).
+/// Each k-mer's hits are in window order, then offset order, and at most `MAX_SEED_HITS + 1`
+/// are kept: enough to tell a k-mer over the cap, which `segment_one` skips.
+struct SeedTable {
+    packed: HashMap<u64, usize, std::hash::BuildHasherDefault<PackedHasher>>,
+    /// k-mers that do not pack (ambiguous or lowercase bases, or k > 32), keyed by bytes.
+    loose: HashMap<Vec<u8>, usize>,
+    hits: Vec<Vec<(u8, u32)>>,
+}
+
+impl SeedTable {
+    fn build(contigs: &[&[u8]], windows: &[(String, String, i64, Vec<u8>)], k: usize) -> Self {
+        let mut t = SeedTable {
+            packed: HashMap::default(),
+            loose: HashMap::new(),
+            hits: Vec::new(),
+        };
+        for c in contigs.iter().filter(|c| c.len() >= k) {
+            for q in 0..=c.len() - k {
+                let fwd = &c[q..q + k];
+                t.slot(fwd);
+                t.slot(&revcomp(fwd));
+            }
+        }
+        for (wi, (_, _, _, wseq)) in windows.iter().enumerate() {
+            if wseq.len() < k {
+                continue;
+            }
+            let fast = k <= 32;
+            let mask = if k == 32 { u64::MAX } else { (1u64 << (2 * k)) - 1 };
+            let (mut v, mut last_bad) = (0u64, -1i64);
+            for off in 0..=wseq.len() - k {
+                let id = if fast {
+                    // Roll in the last base of this k-mer, wseq[off + k - 1]; the k - 1
+                    // before it are rolled in at offset 0.
+                    if off == 0 {
+                        for (i, &b) in wseq[..k - 1].iter().enumerate() {
+                            match base_code(b) {
+                                Some(x) => v = (v << 2) | x,
+                                None => last_bad = i as i64,
+                            }
+                        }
+                    }
+                    let end = off + k - 1;
+                    match base_code(wseq[end]) {
+                        Some(x) => v = ((v << 2) | x) & mask,
+                        None => last_bad = end as i64,
+                    }
+                    if end as i64 - last_bad >= k as i64 {
+                        t.packed.get(&v).copied()
+                    } else if t.loose.is_empty() {
+                        None
+                    } else {
+                        t.loose.get(&wseq[off..off + k]).copied()
+                    }
+                } else {
+                    t.loose.get(&wseq[off..off + k]).copied()
+                };
+                if let Some(id) = id {
+                    let h = &mut t.hits[id];
+                    if h.len() <= MAX_SEED_HITS {
+                        h.push((wi as u8, off as u32));
+                    }
+                }
+            }
+        }
+        t
+    }
+
+    /// Index of `kmer`'s hit list, created empty when absent.
+    fn slot(&mut self, kmer: &[u8]) -> usize {
+        let next = self.hits.len();
+        let id = match pack_kmer(kmer) {
+            Some(p) => *self.packed.entry(p).or_insert(next),
+            None => *self.loose.entry(kmer.to_vec()).or_insert(next),
+        };
+        if id == next {
+            self.hits.push(Vec::new());
+        }
+        id
+    }
+
+    /// The hits of `kmer`, `None` when no window holds it.
+    fn get(&self, kmer: &[u8]) -> Option<&Vec<(u8, u32)>> {
+        let id = match pack_kmer(kmer) {
+            Some(p) => self.packed.get(&p),
+            None => self.loose.get(kmer),
+        }?;
+        Some(&self.hits[*id]).filter(|h| !h.is_empty())
+    }
+}
+
 /// The two genes' padded reference windows of one pair, fetched once: the reference
 /// [`segments_of`] seeds every contig of the pair against.
 struct PairWindows {
@@ -1118,20 +1253,9 @@ impl PairWindows {
         genes: Option<&GeneMap>,
         walls: &[Anchors],
     ) -> Vec<Option<Vec<Segment>>> {
-        // Seed table over both windows: k-mer slice -> (window, offset). Windows are ~1 Mb
-        // apiece so this is small and transient.
-        let mut seeds: HashMap<&[u8], Vec<(u8, u32)>> = HashMap::new();
-        for (wi, (_, _, _, wseq)) in self.windows.iter().enumerate() {
-            if wseq.len() < k {
-                continue;
-            }
-            for off in 0..=wseq.len() - k {
-                seeds
-                    .entry(&wseq[off..off + k])
-                    .or_default()
-                    .push((wi as u8, off as u32));
-            }
-        }
+        // Seed table: only the contigs' own k-mers (both strands) are keyed, and each window
+        // is scanned once for them, so the table never holds the windows' ~2M k-mers.
+        let seeds = SeedTable::build(contigs, &self.windows, k);
         contigs
             .iter()
             .enumerate()
@@ -1146,7 +1270,7 @@ impl PairWindows {
     fn segment_one(
         &self,
         index: &FusionIndex,
-        seeds: &HashMap<&[u8], Vec<(u8, u32)>>,
+        seeds: &SeedTable,
         contig: &[u8],
         k: usize,
         genes: Option<&GeneMap>,
