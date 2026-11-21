@@ -64,7 +64,7 @@ use tracing::info;
 
 use crate::fusion_index::FusionIndex;
 use crate::kmer::{kmer_iter, kmer_iter_stranded};
-use crate::reference_kmers::{novel_runs, ReferenceKmers};
+use crate::reference_kmers::{novel_runs_outside, ReferenceKmers};
 use crate::reference_positions::{sampled, Hit, ReferencePositions};
 
 use super::kmer_wall::{self, GeneKmerPositions, ReadWalls, RefBases};
@@ -1092,7 +1092,7 @@ pub(crate) fn run(
         // The straddle: a novel run ADJACENT to the gene block, outside it, bounded
         // by gene k-mers on exactly one side (outside the block there are none, by
         // the definition of g_min/g_max).
-        let runs = novel_runs(&seq, k, ref_kmers);
+        let runs = novel_runs_outside(&seq, k, ref_kmers, g_min, g_max);
         let best = choose_straddle(&runs, g_min, g_max, params.min_straddle_block, k);
         let Some((gene_left, run)) = best else {
             continue;

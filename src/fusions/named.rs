@@ -2053,7 +2053,10 @@ pub(crate) fn run(
         }
         let offs = hits.iter().filter(|h| h.3 == g1).map(|h| h.0);
         let (gmin, gmax) = offs.fold((usize::MAX, 0), |(a, b), o| (a.min(o), b.max(o)));
-        let kmers: Vec<(u64, usize)> = kmer_iter(&seq, k).collect();
+        // Only runs wholly outside the gene block can qualify: skip the filter inside it.
+        let kmers: Vec<(u64, usize)> = kmer_iter(&seq, k)
+            .filter(|&(_, off)| off <= gmin || off >= gmax)
+            .collect();
         if best_straddle(
             &kmers,
             &|h| !ref_kmers.contains(h),
