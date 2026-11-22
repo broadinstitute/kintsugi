@@ -2015,7 +2015,11 @@ mod tests {
 
     /// `seq` as an assembled junction contig: labelled by `index`, its junction at the first
     /// gene-B k-mer, as the assembler places it.
-    fn junction_contig<HS: std::hash::BuildHasher + Sync>(seq: &[u8], k: usize, index: &FusionIndex<HS>) -> FusionContig {
+    fn junction_contig<HS: std::hash::BuildHasher + Sync>(
+        seq: &[u8],
+        k: usize,
+        index: &FusionIndex<HS>,
+    ) -> FusionContig {
         let kmer_genes = labels_of(seq, k, index);
         let jp = kmer_genes
             .iter()

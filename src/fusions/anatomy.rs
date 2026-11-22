@@ -1142,7 +1142,11 @@ impl SeedTable {
                 continue;
             }
             let fast = k <= 32;
-            let mask = if k == 32 { u64::MAX } else { (1u64 << (2 * k)) - 1 };
+            let mask = if k == 32 {
+                u64::MAX
+            } else {
+                (1u64 << (2 * k)) - 1
+            };
             let (mut v, mut last_bad) = (0u64, -1i64);
             for off in 0..=wseq.len() - k {
                 let id = if fast {
@@ -1579,7 +1583,13 @@ impl PairWindows {
 
 /// Distance from the reference range `[r_start, r_end)` of `chrom` to gene `g`'s transcript; 0
 /// inside it, `None` when the gene is on another chromosome.
-fn dist_to_tx<HS: std::hash::BuildHasher + Sync>(index: &FusionIndex<HS>, g: u32, chrom: &str, r_start: i64, r_end: i64) -> Option<i64> {
+fn dist_to_tx<HS: std::hash::BuildHasher + Sync>(
+    index: &FusionIndex<HS>,
+    g: u32,
+    chrom: &str,
+    r_start: i64,
+    r_end: i64,
+) -> Option<i64> {
     let gi = g as usize;
     (index.gene_chroms.get(gi)? == chrom).then(|| {
         let (ts, te) = (index.gene_tx_start[gi], index.gene_tx_end[gi]);

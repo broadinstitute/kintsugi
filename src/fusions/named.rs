@@ -278,7 +278,10 @@ impl NamedBreakend {
         self.wall_dir > 0
     }
     /// The call's 5'->3' partner order (see `orient`), from the genes' transcription strands.
-    pub(crate) fn orientation<HS: std::hash::BuildHasher + Sync>(&self, index: &FusionIndex<HS>) -> Orientation {
+    pub(crate) fn orientation<HS: std::hash::BuildHasher + Sync>(
+        &self,
+        index: &FusionIndex<HS>,
+    ) -> Orientation {
         let strand = |g: u32| index.gene_strands.get(g as usize).copied().unwrap_or('.');
         orient(
             strand(self.gene_idx),
@@ -289,7 +292,10 @@ impl NamedBreakend {
     }
     /// (5' gene, 3' gene) when the orientation is determined; the partner side is
     /// `partner_idx()`, displayed as `partner_name`.
-    pub(crate) fn five_three<HS: std::hash::BuildHasher + Sync>(&self, index: &FusionIndex<HS>) -> Option<(u32, u32)> {
+    pub(crate) fn five_three<HS: std::hash::BuildHasher + Sync>(
+        &self,
+        index: &FusionIndex<HS>,
+    ) -> Option<(u32, u32)> {
         match self.orientation(index) {
             Orientation::GeneFivePrime => Some((self.gene_idx, self.partner_idx())),
             Orientation::PartnerFivePrime => Some((self.partner_idx(), self.gene_idx)),
@@ -401,7 +407,10 @@ impl NameReport {
 }
 
 /// Evidence-BAM tags for the named calls' member fragments: (fragment, `NB<n> <gene>`).
-pub(crate) fn evidence_tags<HS: std::hash::BuildHasher + Sync>(rep: &NameReport, index: &FusionIndex<HS>) -> Vec<(Vec<u8>, String)> {
+pub(crate) fn evidence_tags<HS: std::hash::BuildHasher + Sync>(
+    rep: &NameReport,
+    index: &FusionIndex<HS>,
+) -> Vec<(Vec<u8>, String)> {
     let mut out = Vec::new();
     for (i, c) in rep.calls().into_iter().enumerate() {
         let tag = format!("NB{} {}", i + 1, index.gene_names[c.gene_idx as usize]);
@@ -476,7 +485,10 @@ pub(crate) fn report_entries<HS: std::hash::BuildHasher + Sync>(
 
 /// The partner as every output names it: the gene, or the tied genes joined by `/` in genomic
 /// order (`GENE1/GENE2`).
-pub(crate) fn partner_name<HS: std::hash::BuildHasher + Sync>(c: &NamedBreakend, index: &FusionIndex<HS>) -> String {
+pub(crate) fn partner_name<HS: std::hash::BuildHasher + Sync>(
+    c: &NamedBreakend,
+    index: &FusionIndex<HS>,
+) -> String {
     c.partners
         .iter()
         .map(|&g| index.gene_names[g as usize].as_str())
@@ -486,12 +498,18 @@ pub(crate) fn partner_name<HS: std::hash::BuildHasher + Sync>(c: &NamedBreakend,
 
 /// The A/B label of a tied call, keyed by the partner index it stands for: `None` when the
 /// partner is one gene.
-fn tie_label<HS: std::hash::BuildHasher + Sync>(c: &NamedBreakend, index: &FusionIndex<HS>) -> Option<(u32, String)> {
+fn tie_label<HS: std::hash::BuildHasher + Sync>(
+    c: &NamedBreakend,
+    index: &FusionIndex<HS>,
+) -> Option<(u32, String)> {
     (c.partners.len() > 1).then(|| (c.partner_idx(), partner_name(c, index)))
 }
 
 /// The call's name: `5'::3'` when the orientation is determined, else gene-index order.
-pub(crate) fn fusion_name<HS: std::hash::BuildHasher + Sync>(c: &NamedBreakend, index: &FusionIndex<HS>) -> String {
+pub(crate) fn fusion_name<HS: std::hash::BuildHasher + Sync>(
+    c: &NamedBreakend,
+    index: &FusionIndex<HS>,
+) -> String {
     let (a, b) = c
         .five_three(index)
         .unwrap_or_else(|| pair_key(c.gene_idx, c.partner_idx()));
@@ -506,7 +524,10 @@ pub(crate) fn fusion_name<HS: std::hash::BuildHasher + Sync>(c: &NamedBreakend, 
 }
 
 /// `5to3` when `fusion_name` is in 5'->3' order, `index` when it is in gene-index order.
-pub(crate) fn order_label<HS: std::hash::BuildHasher + Sync>(c: &NamedBreakend, index: &FusionIndex<HS>) -> &'static str {
+pub(crate) fn order_label<HS: std::hash::BuildHasher + Sync>(
+    c: &NamedBreakend,
+    index: &FusionIndex<HS>,
+) -> &'static str {
     if c.five_three(index).is_some() {
         "5to3"
     } else {
@@ -516,7 +537,10 @@ pub(crate) fn order_label<HS: std::hash::BuildHasher + Sync>(c: &NamedBreakend, 
 
 /// The calls as the call rows (calls parquet and TSV) carry them, `NB<n>` in `calls()` order as
 /// in the VCF and the HTML report.
-pub(crate) fn call_rows<HS: std::hash::BuildHasher + Sync>(rep: &NameReport, index: &FusionIndex<HS>) -> Vec<super::emit::NamedCallRow> {
+pub(crate) fn call_rows<HS: std::hash::BuildHasher + Sync>(
+    rep: &NameReport,
+    index: &FusionIndex<HS>,
+) -> Vec<super::emit::NamedCallRow> {
     rep.calls()
         .into_iter()
         .enumerate()
@@ -740,7 +764,11 @@ struct Rec {
 }
 
 /// The read's index hits: (offset, canonical, read spells it canonically, gene).
-fn index_hits<HS: std::hash::BuildHasher + Sync>(seq: &[u8], k: usize, index: &FusionIndex<HS>) -> Vec<(usize, u64, bool, u32)> {
+fn index_hits<HS: std::hash::BuildHasher + Sync>(
+    seq: &[u8],
+    k: usize,
+    index: &FusionIndex<HS>,
+) -> Vec<(usize, u64, bool, u32)> {
     kmer_iter_stranded(seq, k)
         .filter_map(|(h, off, fwd)| index.kmer_to_gene.get(&h).map(|&g| (off, h, fwd, g)))
         .collect()
@@ -1909,7 +1937,11 @@ fn segment(read: &[u8], gene: &[Option<u8>], partner: &[Option<u8>]) -> Seg {
 
 /// Bases from 0-based `pos0` to gene `g`'s annotated body (`tx_start`..`tx_end`, half-open): 0
 /// inside it (C7-051).
-pub(crate) fn dist_to_body<HS: std::hash::BuildHasher + Sync>(index: &FusionIndex<HS>, g: u32, pos0: i64) -> i64 {
+pub(crate) fn dist_to_body<HS: std::hash::BuildHasher + Sync>(
+    index: &FusionIndex<HS>,
+    g: u32,
+    pos0: i64,
+) -> i64 {
     let (lo, hi) = (
         index.gene_tx_start[g as usize],
         index.gene_tx_end[g as usize],
@@ -1933,7 +1965,11 @@ pub(crate) fn dist_to_body<HS: std::hash::BuildHasher + Sync>(index: &FusionInde
 /// or a position only in paddings) are a true tie the annotation cannot break: all are
 /// returned, in genomic order (`tx_start`, then `tx_end`, then gene index), and named together.
 /// Empty when no padded body holds the position.
-pub(crate) fn partners_at<HS: std::hash::BuildHasher + Sync>(index: &FusionIndex<HS>, chrom: &str, pos0: i64) -> Vec<u32> {
+pub(crate) fn partners_at<HS: std::hash::BuildHasher + Sync>(
+    index: &FusionIndex<HS>,
+    chrom: &str,
+    pos0: i64,
+) -> Vec<u32> {
     let on = |g: usize, pad: i64| {
         index.gene_chroms[g] == chrom
             && pos0 >= index.gene_tx_start[g] - pad

@@ -397,7 +397,10 @@ fn junction_evidence(
 
 /// Annotated body window `[lo, hi]` of gene `gidx` on its chromosome, padded, for partner-locus
 /// SA/mate localization.
-fn gene_window<HS: std::hash::BuildHasher + Sync>(index: &FusionIndex<HS>, gidx: u32) -> (String, i64, i64) {
+fn gene_window<HS: std::hash::BuildHasher + Sync>(
+    index: &FusionIndex<HS>,
+    gidx: u32,
+) -> (String, i64, i64) {
     let i = gidx as usize;
     (
         index.gene_chroms[i].clone(),

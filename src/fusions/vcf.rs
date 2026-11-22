@@ -919,7 +919,11 @@ fn filter_description_bare(meaning: &str) -> String {
 /// switch the gate off or leave it unable to fire (a duplicate-ratio ceiling at or above 1; the
 /// spanning gate at or below the support floor). A reason with no threshold (`nojunction`,
 /// `undecomposed`, `wall_na`) is always declared.
-fn filter_description<HS: std::hash::BuildHasher + Sync>(id: &str, meaning: &str, inp: &VcfInputs<'_, HS>) -> Option<String> {
+fn filter_description<HS: std::hash::BuildHasher + Sync>(
+    id: &str,
+    meaning: &str,
+    inp: &VcfInputs<'_, HS>,
+) -> Option<String> {
     let p = inp.contig_params;
     let n = inp.min_junction_spanning_molecules;
     let named = inp.named.is_some();
@@ -1214,7 +1218,9 @@ impl VcfBuild {
 /// Every VCF record of the run, built before any is written: [`write_built`] keeps the records of a
 /// scope ([`VcfScope`]). Records are sorted by the reference's contig order, then `POS`, then `ID`,
 /// so the file is valid without a sort step.
-pub(crate) fn build_vcf<HS: std::hash::BuildHasher + Sync>(inp: &VcfInputs<'_, HS>) -> Result<VcfBuild> {
+pub(crate) fn build_vcf<HS: std::hash::BuildHasher + Sync>(
+    inp: &VcfInputs<'_, HS>,
+) -> Result<VcfBuild> {
     let mut fasta = IndexedFasta::open(inp.reference)
         .with_context(|| format!("--vcf-output: opening {}", inp.reference.display()))?;
     let contigs = fasta.contigs();

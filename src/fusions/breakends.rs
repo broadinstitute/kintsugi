@@ -3732,7 +3732,10 @@ pub(crate) fn report_entries<HS: std::hash::BuildHasher + Sync>(
 /// One arm's geometry for the report's genome-path plot (display only): the gene's wall and
 /// extent, the foreign placement, and the foreign bases its reads carry (the k-mer consensus's,
 /// else the longest straddle). `None` without a wall or a placement.
-fn arm_geometry<HS: std::hash::BuildHasher + Sync>(be: &Breakend, index: &FusionIndex<HS>) -> Option<super::path_plot::BridgeArm> {
+fn arm_geometry<HS: std::hash::BuildHasher + Sync>(
+    be: &Breakend,
+    index: &FusionIndex<HS>,
+) -> Option<super::path_plot::BridgeArm> {
     let gi = be.gene_idx as usize;
     let (chrom, wall) = be.wall.clone()?;
     let place = be.place.as_ref()?;

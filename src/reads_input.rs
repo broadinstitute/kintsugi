@@ -155,8 +155,12 @@ pub(crate) fn open_serial(path: &Path, reference: Option<&Path>) -> Result<bam::
     let mut r = open(path, reference)?;
     let n = SERIAL_DECODE_THREADS.load(Ordering::Relaxed);
     if n > 0 {
-        r.set_threads(n)
-            .with_context(|| format!("failed to start decompression threads for {}", path.display()))?;
+        r.set_threads(n).with_context(|| {
+            format!(
+                "failed to start decompression threads for {}",
+                path.display()
+            )
+        })?;
     }
     Ok(r)
 }

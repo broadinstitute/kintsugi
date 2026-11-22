@@ -137,7 +137,10 @@ pub(crate) struct ChimeraNoiseSummary {
 /// Transcript body length of gene index `g`, or `None` when the index lacks transcript
 /// coordinates (a legacy index without `gene_strand=1`), so a call whose genes have no
 /// length is annotated `NA` rather than given a bogus background.
-fn gene_body_len<HS: std::hash::BuildHasher + Sync>(index: &FusionIndex<HS>, g: u32) -> Option<f64> {
+fn gene_body_len<HS: std::hash::BuildHasher + Sync>(
+    index: &FusionIndex<HS>,
+    g: u32,
+) -> Option<f64> {
     if !index.has_strand {
         return None;
     }

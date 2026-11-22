@@ -138,7 +138,12 @@ pub(super) fn read_xv_tag(record: &bam::Record) -> i64 {
 /// transcript body. False for a legacy index without tx coords (`has_strand == false`) or an
 /// out-of-range gene index. Membership is by alignment start only (matches the existing
 /// spanning-read gene containment logic).
-pub(super) fn gene_contains<HS: std::hash::BuildHasher + Sync>(index: &FusionIndex<HS>, g: u32, chrom: &str, pos: i64) -> bool {
+pub(super) fn gene_contains<HS: std::hash::BuildHasher + Sync>(
+    index: &FusionIndex<HS>,
+    g: u32,
+    chrom: &str,
+    pos: i64,
+) -> bool {
     let i = g as usize;
     index.has_strand
         && index.gene_chroms.get(i).is_some_and(|c| c == chrom)

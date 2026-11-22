@@ -3434,7 +3434,10 @@ pub(crate) fn with_edge_reads<T>(
 }
 
 /// One indexed gene's extent for the bridged and named paths.
-fn gene_span<HS: std::hash::BuildHasher + Sync>(index: &FusionIndex<HS>, g: u32) -> Option<crate::fusions::path_plot::GeneSpan> {
+fn gene_span<HS: std::hash::BuildHasher + Sync>(
+    index: &FusionIndex<HS>,
+    g: u32,
+) -> Option<crate::fusions::path_plot::GeneSpan> {
     let gi = g as usize;
     Some(crate::fusions::path_plot::GeneSpan {
         name: index.gene_names.get(gi)?.clone(),

@@ -3,8 +3,8 @@
 //! `kintsugi build-fusion-index`. Split out of `fusions.rs` (the productionization audit's item 4)
 //! purely as code movement — every symbol here keeps its prior behavior verbatim.
 
-use std::collections::{HashMap, HashSet};
 use std::collections::hash_map::RandomState;
+use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, BuildHasherDefault, Hasher};
 use std::path::Path;
 
