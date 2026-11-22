@@ -190,7 +190,6 @@ pub(crate) fn header(path: &Path) -> Result<bam::HeaderView> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rust_htslib::bam::Read as _;
 
     fn dna(seed: u64, n: usize) -> String {
         let mut x = seed | 1;
