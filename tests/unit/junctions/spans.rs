@@ -91,7 +91,7 @@ fn two_gene_contig(k: usize) -> (Vec<u8>, HashMap<u64, u32>, Vec<u64>, Vec<u64>)
 fn an_arm_is_panel_unique_only_when_all_its_index_kmers_are_multi_copy() {
     const K: usize = 15;
     let (contig, map, a_kmers, b_kmers) = two_gene_contig(K);
-    let multi: crate::fusion_index::KmerSet = a_kmers.iter().copied().collect();
+    let multi: HashSet<u64> = a_kmers.iter().copied().collect();
     // Every gene-0 k-mer is multi-copy; gene 1's are all genome-unique.
     assert_eq!(
         panel_unique_arms(&contig, K, &map, Some(&multi), (0, 1)),
@@ -110,7 +110,7 @@ fn an_arm_is_panel_unique_only_when_all_its_index_kmers_are_multi_copy() {
         Some([false, false])
     );
     // Both arms multi-copy.
-    let both: crate::fusion_index::KmerSet = a_kmers.iter().chain(&b_kmers).copied().collect();
+    let both: HashSet<u64> = a_kmers.iter().chain(&b_kmers).copied().collect();
     assert_eq!(
         panel_unique_arms(&contig, K, &map, Some(&both), (0, 1)),
         Some([true, true])
@@ -123,7 +123,7 @@ fn panel_unique_arms_is_unknown_without_copy_counts_and_false_for_absent_arms() 
     let (contig, map, a_kmers, _) = two_gene_contig(K);
     // No copy counts in the index: unknown, not false.
     assert_eq!(panel_unique_arms(&contig, K, &map, None, (0, 1)), None);
-    let multi: crate::fusion_index::KmerSet = a_kmers.iter().copied().collect();
+    let multi: HashSet<u64> = a_kmers.iter().copied().collect();
     // A contig carrying only gene 1 has no gene-0 k-mer, so gene 0 is not flagged.
     assert_eq!(
         panel_unique_arms(&contig[40..], K, &map, Some(&multi), (0, 1)),

@@ -397,7 +397,7 @@ fn junction_evidence(
 
 /// Annotated body window `[lo, hi]` of gene `gidx` on its chromosome, padded, for partner-locus
 /// SA/mate localization.
-fn gene_window(index: &FusionIndex, gidx: u32) -> (String, i64, i64) {
+fn gene_window<HS: std::hash::BuildHasher + Sync>(index: &FusionIndex<HS>, gidx: u32) -> (String, i64, i64) {
     let i = gidx as usize;
     (
         index.gene_chroms[i].clone(),
@@ -410,10 +410,10 @@ fn gene_window(index: &FusionIndex, gidx: u32) -> (String, i64, i64) {
 /// if that junction's breakpoints have not converged on both sides or a locus is missing from the
 /// BAM header. `fai`, when present, enables anchored clip realignment (recovers short partner
 /// tails); without it the estimate uses SA + mate-spanning.
-fn vaf_for_call(
+fn vaf_for_call<HS: std::hash::BuildHasher + Sync>(
     r: &FusionRecord,
     stats: &BreakpointStats,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     fai: Option<&mut IndexedFasta>,
     reader: &mut bam::IndexedReader,
     alpha: f64,
@@ -513,10 +513,10 @@ fn vaf_for_call(
 /// one VAF per passing junction (audit 6 C6-023), the first row's standing for the call. Each
 /// junction is anchored at its own breakpoints, so a pair with two passing junctions costs one
 /// more pair of indexed fetches around its second junction's breakpoints.
-fn compute_fusion_vaf(
+fn compute_fusion_vaf<HS: std::hash::BuildHasher + Sync>(
     records: &[FusionRecord],
     breakpoint_stats: &HashMap<String, Vec<BreakpointStats>>,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     mut fai: Option<&mut IndexedFasta>,
     reader: &mut bam::IndexedReader,
     alpha: f64,
@@ -667,11 +667,11 @@ pub(super) fn vaf_requested(args: &FusionsArgs) -> bool {
 /// Compute per-call junction VAF (see [`vaf_requested`]). Opens an indexed reader over
 /// `args.bam`; returns all-`None` (aligned with `records`) when VAF is not requested or the BAM
 /// cannot be opened for indexed access.
-pub(super) fn compute_call_vafs(
+pub(super) fn compute_call_vafs<HS: std::hash::BuildHasher + Sync>(
     args: &FusionsArgs,
     records: &[FusionRecord],
     breakpoint_stats: &HashMap<String, Vec<BreakpointStats>>,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     // `--second-pass` recruit qnames per pair (empty map with the pass off): the third
     // alt-confirmation tier. See the module comment and `junction_evidence`.
     recruited_names: &HashMap<(u32, u32), HashSet<String>>,

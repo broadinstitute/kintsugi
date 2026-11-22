@@ -699,9 +699,9 @@ pub(crate) fn sense_flip(segments: &[Segment]) -> bool {
 /// fetched (chrom naming mismatch, truncated reference) — absent, not zero, exactly like
 /// [`decompose`], whose gating this inherits by sharing its segmentation.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn arm_ref_runs(
+pub(crate) fn arm_ref_runs<HS: std::hash::BuildHasher + Sync>(
     fasta: &mut IndexedFasta,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     ga: u32,
     gb: u32,
     contig: &[u8],
@@ -917,9 +917,9 @@ fn choose_segments(cands: Vec<Cand>, place: &dyn Fn(&Cand) -> (Placement, Site))
 /// Returns `None` when the index carries no transcript coordinates (`has_strand`
 /// false — legacy indexes) or a window cannot be fetched; the caller reports NA.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn decompose(
+pub(crate) fn decompose<HS: std::hash::BuildHasher + Sync>(
     fasta: &mut IndexedFasta,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     ga: u32,
     gb: u32,
     contig: &[u8],
@@ -948,9 +948,9 @@ pub(crate) fn decompose(
 /// contig's anatomy is exactly what [`decompose`] returns for it alone. For the report, which
 /// draws contigs the caller never decomposes (display only; nothing reads it back).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn decompose_all(
+pub(crate) fn decompose_all<HS: std::hash::BuildHasher + Sync>(
     fasta: &mut IndexedFasta,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     ga: u32,
     gb: u32,
     contigs: &[&[u8]],
@@ -1047,9 +1047,9 @@ fn merge_small_indels(segments: Vec<Segment>, k: usize) -> Vec<Segment> {
 
 /// The query-range segmentation [`decompose`] reads: seeded, chained and chosen, NOT merged.
 #[allow(clippy::too_many_arguments)]
-fn segments_of(
+fn segments_of<HS: std::hash::BuildHasher + Sync>(
     fasta: &mut IndexedFasta,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     ga: u32,
     gb: u32,
     contig: &[u8],
@@ -1218,9 +1218,9 @@ impl PairWindows {
     /// Window per gene: transcript bounds ± pad. Both fetched up front; a failed fetch
     /// (chrom naming mismatch, truncated reference) disables anatomy rather than erroring
     /// the run — this is an annotation, not a gate.
-    fn fetch(
+    fn fetch<HS: std::hash::BuildHasher + Sync>(
         fasta: &mut IndexedFasta,
-        index: &FusionIndex,
+        index: &FusionIndex<HS>,
         ga: u32,
         gb: u32,
         pad: usize,
@@ -1245,9 +1245,9 @@ impl PairWindows {
     /// Each contig's segmentation against the windows (`None` for one shorter than `k`). The
     /// seed table is built once for all of them; every contig is segmented exactly as it would
     /// be alone.
-    fn segment_all(
+    fn segment_all<HS: std::hash::BuildHasher + Sync>(
         &self,
-        index: &FusionIndex,
+        index: &FusionIndex<HS>,
         contigs: &[&[u8]],
         k: usize,
         genes: Option<&GeneMap>,
@@ -1267,9 +1267,9 @@ impl PairWindows {
     }
 
     /// One contig against the seed table of [`PairWindows::segment_all`].
-    fn segment_one(
+    fn segment_one<HS: std::hash::BuildHasher + Sync>(
         &self,
-        index: &FusionIndex,
+        index: &FusionIndex<HS>,
         seeds: &SeedTable,
         contig: &[u8],
         k: usize,
@@ -1494,9 +1494,9 @@ impl PairWindows {
     /// (`vcf::junction_boundaries`), the breakpoint of record, which the same walk places on the
     /// gene k-mers' runs; the two agree wherever the seed segment and the k-mer run hold the
     /// same diagonal up to the stretch the walk reads.
-    fn place_joins(
+    fn place_joins<HS: std::hash::BuildHasher + Sync>(
         &self,
-        index: &FusionIndex,
+        index: &FusionIndex<HS>,
         contig: &[u8],
         segments: Vec<Segment>,
         k: usize,
@@ -1579,7 +1579,7 @@ impl PairWindows {
 
 /// Distance from the reference range `[r_start, r_end)` of `chrom` to gene `g`'s transcript; 0
 /// inside it, `None` when the gene is on another chromosome.
-fn dist_to_tx(index: &FusionIndex, g: u32, chrom: &str, r_start: i64, r_end: i64) -> Option<i64> {
+fn dist_to_tx<HS: std::hash::BuildHasher + Sync>(index: &FusionIndex<HS>, g: u32, chrom: &str, r_start: i64, r_end: i64) -> Option<i64> {
     let gi = g as usize;
     (index.gene_chroms.get(gi)? == chrom).then(|| {
         let (ts, te) = (index.gene_tx_start[gi], index.gene_tx_end[gi]);
@@ -2007,7 +2007,7 @@ mod tests {
 
     fn mk_index(tx_b: (i64, i64)) -> FusionIndex {
         FusionIndex {
-            kmer_to_gene: Default::default(),
+            kmer_to_gene: HashMap::new(),
             gene_names: vec!["GENEA".to_string(), "GENEB".to_string()],
             gene_chroms: vec!["chr1".to_string(), "chr2".to_string()],
             gene_strands: vec!['+', '+'],

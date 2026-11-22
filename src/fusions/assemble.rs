@@ -238,7 +238,7 @@ pub(super) fn build_junctions<S1: std::hash::BuildHasher>(
     // The index's k-mer genes and multi-copy set, for each arm's panel-unique disclosure
     // (`fusion_junctions::panel_unique_arms`; `None` leaves it unknown).
     kmer_to_gene: &std::collections::HashMap<u64, u32, S1>,
-    multi_copy: Option<&crate::fusion_index::KmerSet>,
+    multi_copy: Option<&std::collections::HashSet<u64, S1>>,
 ) -> HashMap<(u32, u32), Vec<crate::fusion_junctions::JunctionCall>> {
     let mut out = HashMap::new();
     let mut prog = StageProgress::new("junction calling", assembled.len());
@@ -305,9 +305,9 @@ pub(super) fn build_junctions<S1: std::hash::BuildHasher>(
 /// contig too (gene B's locus carrying a run of gene A's alleles), which has no join at all; and
 /// an undecidable reading claims nothing either. Returns how many twins were added and how many
 /// candidates were not twinned for that.
-pub(super) fn add_reciprocal_twins(
+pub(super) fn add_reciprocal_twins<HS: std::hash::BuildHasher + Sync>(
     assembled: &mut HashMap<(u32, u32), Vec<crate::fusion_assembly::FusionContig>>,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     k: usize,
     walls: &mut super::contig_geometry::WallReader,
 ) -> anyhow::Result<(usize, usize)> {
@@ -742,10 +742,10 @@ pub(super) struct RepoolCounts {
 /// seed, and both at `0` skip this pass (`fusions::detect_fusions`). It changes contigs, and
 /// every verdict downstream is computed from those.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn repool_foreign_fragments(
+pub(super) fn repool_foreign_fragments<HS: std::hash::BuildHasher + Sync>(
     assembled: &mut HashMap<(u32, u32), Vec<crate::fusion_assembly::FusionContig>>,
     contig_reads: &HashMap<(u32, u32), Vec<AsmRead>>,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     k: usize,
     boundary_scan: bool,
     seed_novel: Option<&crate::reference_kmers::ReferenceKmers>,
@@ -1032,9 +1032,9 @@ pub(super) fn repool_foreign_fragments(
     }
 }
 
-pub(super) fn assemble_all(
+pub(super) fn assemble_all<HS: std::hash::BuildHasher + Sync>(
     contig_reads: &HashMap<(u32, u32), Vec<AsmRead>>,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     k: usize,
     boundary_scan: bool,
     // `--seed-novel-first`. `None` leaves the seed order exactly as it was.

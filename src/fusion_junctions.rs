@@ -136,7 +136,7 @@ pub(crate) fn panel_unique_arms<S1: std::hash::BuildHasher>(
     seq: &[u8],
     k: usize,
     kmer_to_gene: &std::collections::HashMap<u64, u32, S1>,
-    multi_copy: Option<&crate::fusion_index::KmerSet>,
+    multi_copy: Option<&std::collections::HashSet<u64, S1>>,
     genes: (u32, u32),
 ) -> Option<[bool; 2]> {
     let multi = multi_copy?;

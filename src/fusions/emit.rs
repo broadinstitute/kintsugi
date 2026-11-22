@@ -978,11 +978,11 @@ pub(super) fn write_fusion_parquet(
 /// and its columns are `.`). The contigs are named as WRITTEN (audit 7 C7-062: 5'->3' where their
 /// junction reads a 5' partner): `left_rc` and `right_rc` say which written contig is reverse-
 /// complemented for the left's tail to meet the right's head.
-pub(super) fn write_fusion_seams(
+pub(super) fn write_fusion_seams<HS: std::hash::BuildHasher + Sync>(
     path: &Path,
     seams: &HashMap<(u32, u32), Vec<crate::fusion_assembly::Seam>>,
     assembled: &HashMap<(u32, u32), Vec<crate::fusion_assembly::FusionContig>>,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     k: usize,
     sample_id: &str,
     // Each contig's reading, for the frame it is written in (audit 7 C7-062).
@@ -1180,11 +1180,11 @@ pub(super) fn write_fusion_background(
     Ok(())
 }
 
-pub(super) fn assemble_and_write_contigs(
+pub(super) fn assemble_and_write_contigs<HS: std::hash::BuildHasher + Sync>(
     records: &[FusionRecord],
     contig_reads: &HashMap<(u32, u32), Vec<AsmRead>>,
     assembled: &HashMap<(u32, u32), Vec<crate::fusion_assembly::FusionContig>>,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     k: usize,
     sample_id: &str,
     contig_path: Option<&Path>,

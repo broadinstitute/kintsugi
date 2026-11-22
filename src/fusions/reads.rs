@@ -138,7 +138,7 @@ pub(super) fn read_xv_tag(record: &bam::Record) -> i64 {
 /// transcript body. False for a legacy index without tx coords (`has_strand == false`) or an
 /// out-of-range gene index. Membership is by alignment start only (matches the existing
 /// spanning-read gene containment logic).
-pub(super) fn gene_contains(index: &FusionIndex, g: u32, chrom: &str, pos: i64) -> bool {
+pub(super) fn gene_contains<HS: std::hash::BuildHasher + Sync>(index: &FusionIndex<HS>, g: u32, chrom: &str, pos: i64) -> bool {
     let i = g as usize;
     index.has_strand
         && index.gene_chroms.get(i).is_some_and(|c| c == chrom)
@@ -148,12 +148,12 @@ pub(super) fn gene_contains(index: &FusionIndex, g: u32, chrom: &str, pos: i64) 
 
 /// Which of a fragment's two genes this specific read aligns within (by chrom + tx bounds),
 /// or "?" when it maps outside both (off-locus co-capture) or the index lacks tx coords.
-pub(super) fn read_gene_name(
+pub(super) fn read_gene_name<HS: std::hash::BuildHasher + Sync>(
     record: &bam::Record,
     ga: u32,
     gb: u32,
     tnames: &[String],
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
 ) -> String {
     let tid = record.tid();
     if tid < 0 {
@@ -208,9 +208,9 @@ pub(super) fn junction_first_clip(seq: &[u8], lead_at: bool, lead: u32, trail: u
 ///
 /// Order-insensitive, because the pair key is an ordering the caller chose and a user naming a fusion
 /// writes it 5'->3' or however the literature does.
-pub(super) fn resolve_pool_pair(
+pub(super) fn resolve_pool_pair<HS: std::hash::BuildHasher + Sync>(
     args: &FusionsArgs,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
 ) -> Result<Option<(u32, u32)>> {
     match (&args.fusion_pool_fastq, &args.fusion_pool_pair) {
         (None, None) => Ok(None),

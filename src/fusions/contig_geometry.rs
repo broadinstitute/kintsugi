@@ -572,12 +572,12 @@ pub(crate) fn five_prime_from_sense(sense_a: Option<bool>, sense_b: Option<bool>
 /// A's walk toward the junction is its right end and B's its left. Each run is taken from its own
 /// side of `junction_pos` (the first gene-B k-mer), so a second transition elsewhere in the
 /// contig (A, B, then A again) cannot stand in for this junction's.
-fn contig_geometry(
+fn contig_geometry<HS: std::hash::BuildHasher + Sync>(
     seq: &[u8],
     junction_pos: usize,
     pair: (u32, u32),
     k: usize,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     positions: &GeneKmerPositions,
     refb: &mut RefBases,
 ) -> ContigGeometry {
@@ -596,13 +596,13 @@ fn contig_geometry(
 /// [`contig_geometry`] with each gene's run taken from k-mers starting in its own range: gene A's
 /// from `a_starts` (left of the junction), gene B's from `b_starts` (right of it).
 #[allow(clippy::too_many_arguments)]
-fn contig_geometry_within(
+fn contig_geometry_within<HS: std::hash::BuildHasher + Sync>(
     seq: &[u8],
     a_starts: std::ops::Range<usize>,
     b_starts: std::ops::Range<usize>,
     pair: (u32, u32),
     k: usize,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     positions: &GeneKmerPositions,
     refb: &mut RefBases,
 ) -> ContigGeometry {
@@ -689,11 +689,11 @@ fn contig_geometry_within(
 /// Empty when the contig's junction is not one of its label track's boundaries (it always is, as
 /// the assembler places `junction_pos`; the guard keeps a contig whose track says otherwise out
 /// of merging rather than guessing which transition is its junction).
-fn further_boundaries(
+fn further_boundaries<HS: std::hash::BuildHasher + Sync>(
     contig: &FusionContig,
     pair: (u32, u32),
     k: usize,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     positions: &GeneKmerPositions,
     refb: &mut RefBases,
 ) -> Vec<FurtherBoundary> {
@@ -812,8 +812,8 @@ pub(crate) struct WallReader {
 impl WallReader {
     /// `None` without a reference or a strand-annotated index: nothing is known (module doc). Opens
     /// nothing yet: the reference is opened by the first read that has gene k-mers to place.
-    pub(crate) fn open(
-        index: &FusionIndex,
+    pub(crate) fn open<HS: std::hash::BuildHasher + Sync>(
+        index: &FusionIndex<HS>,
         index_path: &Path,
         reference: Option<&Path>,
     ) -> Result<Option<Self>> {
@@ -835,9 +835,9 @@ impl WallReader {
     /// The facts of every junction contig of `assembled`. The strand of each gene k-mer is read
     /// off the reference at the index's recorded position, and so is every base the walks
     /// compare.
-    pub(crate) fn analyze(
+    pub(crate) fn analyze<HS: std::hash::BuildHasher + Sync>(
         &mut self,
-        index: &FusionIndex,
+        index: &FusionIndex<HS>,
         assembled: &HashMap<(u32, u32), Vec<FusionContig>>,
         k: usize,
     ) -> Result<Geometry> {
@@ -982,7 +982,7 @@ mod tests {
         genes: [(usize, usize); 2],
         indexed: &dyn Fn(usize) -> bool,
     ) -> (FusionIndex, GeneKmerPositions, RefBases) {
-        let mut kmer_to_gene = crate::fusion_index::KmerMap::default();
+        let mut kmer_to_gene = HashMap::new();
         let mut map = HashMap::new();
         for (g, (lo, hi)) in genes.into_iter().enumerate() {
             for (h, pos, fwd) in crate::kmer::kmer_iter_stranded(&reference[lo..hi], k) {
@@ -1993,10 +1993,10 @@ mod tests {
     const PK: (u32, u32) = (0, 1);
 
     /// Gene labels of `seq`'s k-mers under `index` (gene 0 = A, gene 1 = B).
-    fn labels_of(
+    fn labels_of<HS: std::hash::BuildHasher + Sync>(
         seq: &[u8],
         k: usize,
-        index: &FusionIndex,
+        index: &FusionIndex<HS>,
     ) -> Vec<crate::fusion_assembly::KmerGene> {
         use crate::fusion_assembly::KmerGene;
         (0..=seq.len() - k)
@@ -2015,7 +2015,7 @@ mod tests {
 
     /// `seq` as an assembled junction contig: labelled by `index`, its junction at the first
     /// gene-B k-mer, as the assembler places it.
-    fn junction_contig(seq: &[u8], k: usize, index: &FusionIndex) -> FusionContig {
+    fn junction_contig<HS: std::hash::BuildHasher + Sync>(seq: &[u8], k: usize, index: &FusionIndex<HS>) -> FusionContig {
         let kmer_genes = labels_of(seq, k, index);
         let jp = kmer_genes
             .iter()
@@ -2033,10 +2033,10 @@ mod tests {
     }
 
     /// The contig's geometry, read as the caller reads it.
-    fn geometry_for(
+    fn geometry_for<HS: std::hash::BuildHasher + Sync>(
         contig: &FusionContig,
         k: usize,
-        index: &FusionIndex,
+        index: &FusionIndex<HS>,
         pos: &GeneKmerPositions,
         refb: &mut RefBases,
     ) -> Geometry {
@@ -2079,12 +2079,12 @@ mod tests {
     /// support (`contig_evidence_from`'s `n_span`), the second pass's pass-1 molecules
     /// (`pass1_molecules`) and the junction row (`build_junctions`, its names). One rule: the
     /// three must agree, so this asserts that before returning the names.
-    fn spanning(
+    fn spanning<HS: std::hash::BuildHasher + Sync>(
         contig: &FusionContig,
         geometry: &Geometry,
         reads: Vec<crate::fusion_report::ReadMeta>,
         k: usize,
-        index: &FusionIndex,
+        index: &FusionIndex<HS>,
     ) -> Vec<String> {
         let assembled = HashMap::from([(PK, vec![contig.clone()])]);
         let report_reads = HashMap::from([(PK, reads)]);
@@ -2485,26 +2485,26 @@ mod tests {
     /// fragment), with `geometry` as the wall read on the contig as assembled: the names it
     /// credits to the one junction contig (min block 8, as the default; floor 1; the credit
     /// guard off, so these tests pin the spanning rule alone: see [`recruited_guarded`]).
-    fn recruited(
+    fn recruited<HS: std::hash::BuildHasher + Sync>(
         contig: &FusionContig,
         geometry: &Geometry,
         rk: &crate::reference_kmers::ReferenceKmers,
         recruits: &[(&str, &[u8])],
         k: usize,
-        index: &FusionIndex,
+        index: &FusionIndex<HS>,
     ) -> Vec<String> {
         recruited_guarded(contig, geometry, rk, recruits, k, index, 0)
     }
 
     /// [`recruited`] with the credit guard (`--second-pass-min-crossing-windows`) at
     /// `min_crossing`.
-    fn recruited_guarded(
+    fn recruited_guarded<HS: std::hash::BuildHasher + Sync>(
         contig: &FusionContig,
         geometry: &Geometry,
         rk: &crate::reference_kmers::ReferenceKmers,
         recruits: &[(&str, &[u8])],
         k: usize,
-        index: &FusionIndex,
+        index: &FusionIndex<HS>,
         min_crossing: usize,
     ) -> Vec<String> {
         use rust_htslib::bam;

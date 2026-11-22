@@ -1029,11 +1029,11 @@ fn median(v: &mut [i64]) -> Option<i64> {
 /// The whole feature: sweep, cluster, place, chain, write. Returns
 /// (n_breakends_passing, n_bridged) for the caller's summary log.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn run(
+pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
     bam_path: &std::path::Path,
     reference: &std::path::Path,
     index_path: &std::path::Path,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     k: usize,
     ref_kmers: &ReferenceKmers,
     ref_positions: &ReferencePositions,
@@ -1946,9 +1946,9 @@ fn wall_families(cands: &[&Candidate], contig_name: &dyn Fn(u16) -> String) -> V
 /// independent molecules ([`molecules_possible`]). `n_molecules` is the count from the junction
 /// reads alone until `run` widens each fragment's footprint by its other reads
 /// ([`whole_fragment_counts`]).
-fn reduce_cluster(
+fn reduce_cluster<HS: std::hash::BuildHasher + Sync>(
     cands: &[&Candidate],
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     contig_name: &dyn Fn(u16) -> String,
     want_members: bool,
 ) -> Option<(Breakend, Vec<bool>)> {
@@ -2116,7 +2116,7 @@ fn reduce_cluster(
 /// Derive what follows from `place` and `wall`: the two demotions that keep a placed breakend
 /// out of chaining. Called whenever `place` is (re)decided, so every route is judged by one
 /// rule.
-fn annotate_place(be: &mut Breakend, index: &FusionIndex) {
+fn annotate_place<HS: std::hash::BuildHasher + Sync>(be: &mut Breakend, index: &FusionIndex<HS>) {
     // Panel overlap: a foreign boundary inside ANOTHER indexed gene's transcript span is the
     // direct-pair machinery's claim, not ours — and one inside the breakend's OWN gene is an
     // intragenic event (or the mirror image of a chimera anchored elsewhere), not a fusion
@@ -3044,9 +3044,9 @@ pub(crate) fn modal_diagonal(obs: &mut [(u16, bool, i64, u32)]) -> Option<ModalD
 }
 
 /// Cap, chain and write the reduced breakend set — the back half of `run`.
-fn reduce_and_chain(
+fn reduce_and_chain<HS: std::hash::BuildHasher + Sync>(
     mut breakends: Vec<Breakend>,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     params: &BreakendParams,
     sample_id: &str,
     output: Option<&std::path::Path>,
@@ -3488,12 +3488,12 @@ fn reduce_and_chain(
 /// any, its gene) or `BK:Z:NB<n> <gene>` (a named breakend), and no `BK` on a record of no
 /// member fragment. So a member the second pass recruited carries `XC` and `BK`, its two mates
 /// carry the same `BK`, and `BK` does not move when recruitment does.
-pub(crate) fn write_evidence(
+pub(crate) fn write_evidence<HS: std::hash::BuildHasher + Sync>(
     bam_path: &std::path::Path,
     reference: Option<&std::path::Path>,
     reads_output: &std::path::Path,
     report: Option<&BreakendReport>,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     named: &[(Vec<u8>, String)],
     policy: crate::read_policy::ReadPolicy,
 ) -> Result<usize> {
@@ -3582,9 +3582,9 @@ pub(crate) fn write_evidence(
 /// strongest first (a qname shared by two breakends takes the stronger's tag — deterministic,
 /// `breakends` is pre-sorted), then the named breakends' member fragments (`NB<n> <gene>`), so
 /// a re-run over the evidence BAM sees every read the naming path used. First match wins.
-fn evidence_membership<'a>(
+fn evidence_membership<'a, HS: std::hash::BuildHasher + Sync>(
     report: Option<&'a BreakendReport>,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     named: &'a [(Vec<u8>, String)],
 ) -> HashMap<&'a [u8], String> {
     let mut tag_of: HashMap<&[u8], String> = HashMap::new();
@@ -3635,9 +3635,9 @@ pub(crate) fn call_rows(report: &BreakendReport) -> Vec<super::emit::BridgedCall
         .collect()
 }
 
-pub(crate) fn report_entries(
+pub(crate) fn report_entries<HS: std::hash::BuildHasher + Sync>(
     report: &BreakendReport,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
 ) -> (
     Vec<crate::fusion_report::BreakendEntry>,
     Vec<crate::fusion_report::BridgeEntry>,
@@ -3732,7 +3732,7 @@ pub(crate) fn report_entries(
 /// One arm's geometry for the report's genome-path plot (display only): the gene's wall and
 /// extent, the foreign placement, and the foreign bases its reads carry (the k-mer consensus's,
 /// else the longest straddle). `None` without a wall or a placement.
-fn arm_geometry(be: &Breakend, index: &FusionIndex) -> Option<super::path_plot::BridgeArm> {
+fn arm_geometry<HS: std::hash::BuildHasher + Sync>(be: &Breakend, index: &FusionIndex<HS>) -> Option<super::path_plot::BridgeArm> {
     let gi = be.gene_idx as usize;
     let (chrom, wall) = be.wall.clone()?;
     let place = be.place.as_ref()?;
@@ -3767,11 +3767,11 @@ fn arm_geometry(be: &Breakend, index: &FusionIndex) -> Option<super::path_plot::
 /// (`a_max + k`, clamped to the contig). It used to be `a_max + 1` there, the first k-mer
 /// containing a foreign base, whose first base is k - 1 bases inside the gene, so the arm's
 /// junction-window count (`edge_molecules`) looked for the window in the gene (audit 6 C6-040).
-fn assemble_breakend_arm(
+fn assemble_breakend_arm<HS: std::hash::BuildHasher + Sync>(
     reads: &[Vec<u8>],
     gene_idx: u32,
     k: usize,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
 ) -> Option<(Vec<u8>, Option<usize>, bool)> {
     use crate::fusion_assembly::KmerGene;
     // Each read is its own observation here (`&[]`, per-read coverage, unchanged by C6-010):
@@ -3837,12 +3837,12 @@ struct ArmSpec {
 /// → pileups): a bridge's two arms under `fusion_report::bridge_pileup_key`, a named call's one
 /// pileup under `fusion_report::named_pileup_key`, for insertion into the report's `align` map.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn evidence_pileups(
+pub(crate) fn evidence_pileups<HS: std::hash::BuildHasher + Sync>(
     bam_path: &std::path::Path,
     reference: Option<&std::path::Path>,
     report: Option<&BreakendReport>,
     named: Option<&super::named::NameReport>,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     k: usize,
     ref_kmers: Option<&ReferenceKmers>,
     policy: crate::read_policy::ReadPolicy,
@@ -4335,7 +4335,7 @@ mod tests {
 
     fn mk_index_ab() -> FusionIndex {
         FusionIndex {
-            kmer_to_gene: Default::default(),
+            kmer_to_gene: HashMap::new(),
             gene_names: vec!["GENEA".to_string(), "GENEB".to_string()],
             gene_chroms: vec!["chr2".to_string(), "chr13".to_string()],
             gene_strands: vec!['-', '-'],

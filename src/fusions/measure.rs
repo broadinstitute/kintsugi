@@ -84,11 +84,11 @@ pub(super) struct FragmentSupport {
 }
 
 /// Reduce one fragment's reads to the facts every support count is built from.
-pub(super) fn fragment_support(
+pub(super) fn fragment_support<HS: std::hash::BuildHasher + Sync>(
     read_hits: &[ReadHit],
     ga: u32,
     gb: u32,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     k: usize,
     min_anchor: u32,
 ) -> FragmentSupport {
@@ -372,7 +372,7 @@ impl LibraryFragments {
 
 /// Measure every contig's claimed evidence, once.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn contig_evidence_from(
+pub(super) fn contig_evidence_from<HS: std::hash::BuildHasher + Sync>(
     assembled: &HashMap<(u32, u32), Vec<crate::fusion_assembly::FusionContig>>,
     report_reads: &HashMap<(u32, u32), Vec<crate::fusion_report::ReadMeta>>,
     coherent_qnames: &std::collections::HashSet<String>,
@@ -386,7 +386,7 @@ pub(super) fn contig_evidence_from(
     // derived value that could then disagree.
     molecules_out: Option<&mut dyn std::io::Write>,
     molecules_min_span: usize,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     sample_id: &str,
     // Marker sets and fragment labels, measured once by `label_all`. Passed in rather than
     // recomputed so the counts written here describe the same labelling the metrics used.

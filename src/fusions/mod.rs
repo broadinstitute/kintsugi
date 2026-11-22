@@ -5,7 +5,7 @@ use rust_htslib::bam;
 use tracing::info;
 
 use crate::cli::FusionsArgs;
-use crate::fusion_index::load_index;
+use crate::fusion_index::{load_index_with, KmerBuild};
 use crate::fusion_noise::{compute_chimera_noise, write_fusion_qc_json};
 
 // ─── Read → gene assignment ───────────────────────────────────────────────────
@@ -474,7 +474,7 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
     };
 
     info!(index = %args.index.display(), "loading fusion k-mer index...");
-    let index = load_index(
+    let index = load_index_with::<KmerBuild>(
         &args.index,
         k,
         args.max_kmer_copies,
@@ -2596,9 +2596,9 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
 /// linked them, else undetermined. By sequence: the pair's reads placed on its contigs, never
 /// their alignments. `siblings` is the pair's contigs for the check, built on first use.
 #[allow(clippy::too_many_arguments)]
-fn decompose_junction<'a>(
+fn decompose_junction<'a, HS: std::hash::BuildHasher + Sync>(
     fasta: &mut crate::build_fusion_index::IndexedFasta,
-    index: &crate::fusion_index::FusionIndex,
+    index: &crate::fusion_index::FusionIndex<HS>,
     pk: (u32, u32),
     c: &crate::fusion_junctions::JunctionCall,
     contigs: &'a [crate::fusion_assembly::FusionContig],
@@ -2825,7 +2825,7 @@ mod tests {
     // Minimal two-gene index for the fragment-TSV helpers: GENEA chr1:[100,200), GENEB chr2:[5000,5100).
     fn mk_index_2genes(has_strand: bool) -> FusionIndex {
         FusionIndex {
-            kmer_to_gene: Default::default(),
+            kmer_to_gene: HashMap::new(),
             gene_names: vec!["GENEA".to_string(), "GENEB".to_string()],
             gene_chroms: vec!["chr1".to_string(), "chr2".to_string()],
             gene_strands: vec!['+', '-'],
@@ -3278,7 +3278,7 @@ mod breakpoint_gate_population_tests {
     /// GENEA chr1:[100,200), GENEB chr2:[5000,5100).
     pub(super) fn index() -> FusionIndex {
         FusionIndex {
-            kmer_to_gene: Default::default(),
+            kmer_to_gene: HashMap::new(),
             gene_names: vec!["GENEA".to_string(), "GENEB".to_string()],
             gene_chroms: vec!["chr1".to_string(), "chr2".to_string()],
             gene_strands: vec!['+', '+'],

@@ -55,7 +55,7 @@ fn write_ref(dir: &std::path::Path, chroms: &[(&str, &[u8])]) -> std::path::Path
 /// Two '+' genes: GENEA on chr1 and GENEB on chr2, GENEB's transcript at `tx_b`.
 fn index(tx_b: (i64, i64)) -> FusionIndex {
     FusionIndex {
-        kmer_to_gene: Default::default(),
+        kmer_to_gene: HashMap::new(),
         gene_names: vec!["GENEA".to_string(), "GENEB".to_string()],
         gene_chroms: vec!["chr1".to_string(), "chr2".to_string()],
         gene_strands: vec!['+', '+'],

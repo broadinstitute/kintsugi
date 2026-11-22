@@ -19,9 +19,9 @@ thread_local! {
     static GENE_HITS: RefCell<Vec<(u32, u32, u32, usize, usize)>> = const { RefCell::new(Vec::new()) };
 }
 
-pub(crate) fn assign_gene(
+pub(crate) fn assign_gene<HS: std::hash::BuildHasher + Sync>(
     seq: &[u8],
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     k: usize,
     min_hits: u32,
     collect_detail: bool,

@@ -389,10 +389,10 @@ pub(super) fn credited(spans: bool, crossing: usize, min_crossing: usize) -> boo
 
 /// Scan the BAM once against the junction-straddling C k-mers of every junction contig.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn run(
+pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
     bam_path: &std::path::Path,
     reference: Option<&std::path::Path>,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     k: usize,
     assembled: &HashMap<(u32, u32), Vec<crate::fusion_assembly::FusionContig>>,
     fusion_qnames: &HashMap<Vec<u8>, String>,
@@ -1153,10 +1153,10 @@ fn fragment_umis(
 /// junction merging, anatomy, the report) sees one contig set.
 ///
 /// Returns (contigs extended, total bases added).
-pub(crate) fn extend_contigs(
+pub(crate) fn extend_contigs<HS: std::hash::BuildHasher + Sync>(
     assembled: &mut HashMap<(u32, u32), Vec<crate::fusion_assembly::FusionContig>>,
     sp: &SecondPass,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     k: usize,
 ) -> (usize, usize) {
     let mut n_contigs = 0usize;
