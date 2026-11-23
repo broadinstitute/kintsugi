@@ -5,7 +5,7 @@ use rust_htslib::bam;
 use tracing::info;
 
 use crate::cli::FusionsArgs;
-use crate::fusion_index::load_index;
+use crate::fusion_index::{load_index_with, KmerBuild};
 use crate::fusion_noise::{compute_chimera_noise, write_fusion_qc_json};
 
 // ─── Read → gene assignment ───────────────────────────────────────────────────
@@ -250,6 +250,7 @@ fn import_fastq_to_ubam(
 pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
     // The run's wall time in qc.json's `run_resources` counts from here.
     let run_started = std::time::Instant::now();
+    crate::reads_input::set_serial_decode_threads(args.threads as usize);
     let k = args.kmer_size as usize;
     anyhow::ensure!(k > 0 && k <= 31, "--kmer-size must be between 1 and 31");
     // Before anything is read or written (the FASTQ import below writes beside --output):
@@ -473,7 +474,7 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
     };
 
     info!(index = %args.index.display(), "loading fusion k-mer index...");
-    let index = load_index(
+    let index = load_index_with::<KmerBuild>(
         &args.index,
         k,
         args.max_kmer_copies,
@@ -864,211 +865,6 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
     // pass over the source, keyed by read name: never fetched by where a record aligned, and the
     // same whichever outputs are requested.
     let evidence_shards = scan.shards.clone();
-    let (contig_reads, mut report_reads) = collect_supporting_reads(
-        args,
-        &index,
-        k,
-        &sample_id,
-        &fusion_qnames,
-        &fusion_pairs,
-        reads_processed,
-        source_frags,
-        &output_plan,
-        &umi_census,
-        &mut duplicate_primaries,
-    )?;
-    // Every collected record has been checked: with the opt-in, one warning for them all, and
-    // the count qc.json writes.
-    duplicate_primaries.check(
-        args.allow_duplicate_primary_records,
-        "in the collected records",
-    )?;
-    duplicates.n_duplicate_primary = duplicate_primaries.n_records();
-    info!(
-        n_duplicate_primary_records = duplicates.n_duplicate_primary,
-        allow_duplicate_primary_records = args.allow_duplicate_primary_records,
-        "one primary record per read and mate: checked"
-    );
-
-    // Assemble ONCE, before anything consumes contigs. Previously each consumer
-    // assembled for itself, and assembly ran after every filter had already decided
-    // — which is why a contig could only ever be labelled with a verdict, never
-    // inform one.
-    let mut seams: HashMap<(u32, u32), Vec<crate::fusion_assembly::Seam>> = HashMap::new();
-    let assembled = assemble_all(
-        &contig_reads,
-        &index,
-        k,
-        args.junction_boundaries,
-        args.seed_novel_first
-            .then_some(ref_kmers.as_ref())
-            .flatten(),
-        args.fusion_seams_output.is_some().then_some(&mut seams),
-    );
-
-    // `--fusion-repool-flips`: split any junction contig whose own pool contradicts it, before
-    // anything downstream measures or judges it. Placed HERE, immediately after assembly, so
-    // every later stage -- evidence, agreement, markers, verdicts, the report -- sees one contig
-    // set and needs no knowledge that repooling happened.
-    let mut assembled = assembled;
-    // Default-on; `0` disables a seed, both `0` skips the pass entirely and the
-    // contig set is byte-identical to the pre-repool caller.
-    let repool_flips = (args.fusion_repool_flips > 0).then_some(args.fusion_repool_flips);
-    let repool_mm = (args.fusion_repool_mismatches > 0).then_some(args.fusion_repool_mismatches);
-    // What repooling refused or changed (`assemble::RepoolCounts`), for qc.json: `None` when the
-    // pass did not run, so qc.json writes the counts exactly when they were measured, 0 included.
-    let mut repool_counts: Option<assemble::RepoolCounts> = None;
-    if repool_flips.is_some() || repool_mm.is_some() {
-        repool_counts = Some(repool_foreign_fragments(
-            &mut assembled,
-            &contig_reads,
-            &index,
-            k,
-            args.junction_boundaries,
-            args.seed_novel_first
-                .then_some(ref_kmers.as_ref())
-                .flatten(),
-            repool_flips,
-            repool_mm,
-        ));
-    }
-
-    // ---- `--second-pass`: recruit junction-crossing fragments pass 1 could not see ----
-    // Runs HERE, immediately after assembly and repool, because recruits EXTEND contigs
-    // (a recruit read exact-overlapping a contig end carries the junction molecule past
-    // where pass-1 evidence ran out) — and extension must precede everything that
-    // consumes contig sequence: markers, mm/flip stats, junction merging, measurement,
-    // anatomy, the report. Only CREDITED recruits extend (C6-004): the recount, flood-cap and
-    // floor decisions are taken inside `second_pass::run`, before this extension, and an
-    // uncredited recruit never reaches it. The recruits' evidence CREDIT (support floor,
-    // distinct starts) is applied later, after `contig_evidence_from`, so the organic metrics
-    // stay organic. See second_pass.rs for the recruitment rule and the flood cap.
-    let mut sp_opt: Option<second_pass::SecondPass> = None;
-    // The reference and the index's gene k-mer positions, for the junction contigs' walls
-    // (`contig_geometry`). Opened once and read twice when the second pass runs (audit 6,
-    // C6-113): the walls of the contigs as assembled, read here, are the ONE reading the second
-    // pass's pass-1 molecules and credit and, after extension, the verdict and every output use
-    // (EVB-4, `Geometry::pre_extension`); the read after extension only discloses where it would
-    // have differed.
-    let mut wall_reader =
-        contig_geometry::WallReader::open(&index, &args.index, args.reference.as_deref())?;
-
-    // Reciprocal sandwich contigs carry two junctions: emit each one's twin, so each join is a
-    // junction of its own (audit 7 C7-008), where the reference reads the twin's junction as a
-    // join. After repool, before anything measures a contig. Without a reference, no twin.
-    if args.junction_boundaries {
-        if let Some(reader) = wall_reader.as_mut() {
-            let (n_twins, n_one_locus) =
-                assemble::add_reciprocal_twins(&mut assembled, &index, k, reader)?;
-            if n_twins + n_one_locus > 0 {
-                info!(
-                    n_twins,
-                    n_one_locus,
-                    "reciprocal sandwich contigs: each join emitted as its own junction contig \
-                     (one-locus candidates not twinned)"
-                );
-            }
-        }
-    }
-    // The early read and its junction offsets, carried past extension below.
-    let mut early_geometry: Option<(
-        contig_geometry::Geometry,
-        HashMap<((u32, u32), usize), usize>,
-    )> = None;
-    // DEFAULT ON when --reference-kmers is supplied (the C track is defined on it);
-    // unset + no filter = silently off, explicit `true` + no filter = refused at startup.
-    let second_pass_on = match args.second_pass {
-        Some(on) => on,
-        None => {
-            if ref_kmers.is_none() {
-                info!("second pass: off (no --reference-kmers; pass --second-pass true to make this an error)");
-            }
-            ref_kmers.is_some()
-        }
-    };
-    if second_pass_on {
-        let Some(rk) = ref_kmers.as_ref() else {
-            anyhow::bail!("--second-pass requires --reference-kmers (validated at startup)");
-        };
-        // The walls of the contigs as assembled, for the pass-1 molecules (`pass1_molecules`).
-        let early_start = std::time::Instant::now();
-        let early = match wall_reader.as_mut() {
-            Some(r) => r.analyze(&index, &assembled, k)?,
-            None => contig_geometry::Geometry::default(),
-        };
-        info!(
-            n_junction_contigs = early.n_contigs(),
-            early_wall_read_ms = early_start.elapsed().as_millis() as u64,
-            "second pass: junction-contig walls read before extension"
-        );
-        let early_jp: HashMap<((u32, u32), usize), usize> = assembled
-            .iter()
-            .flat_map(|(pk, cs)| {
-                cs.iter()
-                    .enumerate()
-                    .filter_map(move |(ci, c)| c.junction_pos.map(|j| ((*pk, ci), j)))
-            })
-            .collect();
-        let sp_start = std::time::Instant::now();
-        let sp = second_pass::run(
-            args.bam(),
-            args.reference.as_deref(),
-            &index,
-            k,
-            &assembled,
-            &fusion_qnames,
-            &fusion_label,
-            rk,
-            args.second_pass_min_block,
-            args.second_pass_min_crossing_windows as usize,
-            args.second_pass_max_recruit_molecules,
-            args.second_pass_min_recruit_molecules,
-            args.reads_output.is_some(),
-            &report_reads,
-            &umi_census,
-            &early,
-            args.junction_straddle_max_insert as i64,
-            args.read_policy(),
-        )?;
-        early_geometry = Some((early, early_jp));
-        let mut comp: HashMap<&'static str, usize> = HashMap::new();
-        let mut n_frag = 0usize;
-        let mut max_block = 0usize;
-        for list in sp.recruits.values() {
-            for r in list {
-                *comp.entry(r.comp).or_insert(0) += 1;
-                n_frag += 1;
-                max_block = max_block.max(r.block);
-            }
-        }
-        // Contigs over the flood cap. Not "raw > 0 and nothing credited": that also counted a
-        // contig under the reproducibility floor, and one whose hits were not credited
-        // (FIXSPAN-3, CRIT-3).
-        let max_recruits = args.second_pass_max_recruit_molecules;
-        let n_flooded = sp
-            .n_recruit_raw
-            .values()
-            .filter(|&&raw| max_recruits > 0 && raw > max_recruits)
-            .count();
-        let (n_extended, ext_bp) = second_pass::extend_contigs(&mut assembled, &sp, &index, k);
-        info!(
-            n_fragments = n_frag,
-            n_contigs = sp.n_recruited.len(),
-            n_recounts = sp.n_recounts,
-            n_not_spanning = sp.n_not_spanning,
-            n_no_crossing_block = sp.n_no_crossing_block,
-            n_flooded,
-            n_extended,
-            ext_bp,
-            max_block,
-            comp = ?comp,
-            elapsed_s = sp_start.elapsed().as_secs(),
-            "second pass: recruited C-k-mer fragments"
-        );
-        sp_opt = Some(sp);
-    }
-    let assembled = assembled;
-
     // ---- `--breakends`: single-gene breakend detection + chaining (EXPERIMENTAL) ----
     // Insertion-bridged fusions have no two-gene fragment anywhere, so the pair
     // machinery above never sees them; this pass finds each gene::non-gene junction
@@ -1076,7 +872,8 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
     // claim. Each bridged fusion is a call row (calls parquet and TSV, call class
     // `bridged`), a VCF event and a report entry; the breakends TSV discloses every cluster.
     // See docs/BREAKEND_CHAINING.md and breakends.rs.
-    let breakend_report: Option<breakends::BreakendReport> = if breakends_on {
+    let run_breakends = |rp_in: Option<&crate::reference_positions::ReferencePositions>| -> Result<Option<breakends::BreakendReport>> {
+      if breakends_on {
         let Some(rk) = ref_kmers.as_ref() else {
             anyhow::bail!("--breakends requires --reference-kmers (validated above)");
         };
@@ -1095,7 +892,7 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
             umi: umi_census.clone(),
             policy: args.read_policy(),
         };
-        let (Some(reference), Some(rp)) = (args.reference.as_deref(), ref_positions.as_ref())
+        let (Some(reference), Some(rp)) = (args.reference.as_deref(), rp_in)
         else {
             anyhow::bail!(
                 "--breakends requires --reference and --reference-positions (validated above)"
@@ -1123,18 +920,20 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
             elapsed_s = be_start.elapsed().as_secs(),
             "breakend chaining complete"
         );
-        Some(rep)
+        Ok(Some(rep))
     } else {
-        None
+        Ok(None)
+    }
     };
 
     // ---- `--breakend-names`: name a one-gene breakend's partner from its unique tail ----
     // Its own sequence-only sweep (sequence-defined walls; no alignment field is read), so it
     // takes no slot from the breakend chainer's per-gene cap and never enters chaining.
-    let named_report: Option<named::NameReport> = if names_on {
+    let run_named = |rp: Option<&crate::reference_positions::ReferencePositions>| -> Result<Option<named::NameReport>> {
+      if names_on {
         let (Some(rk), Some(rp), Some(fa)) = (
             ref_kmers.as_ref(),
-            ref_positions.as_ref(),
+            rp,
             args.reference.as_deref(),
         ) else {
             anyhow::bail!("--breakend-names requires its sequence inputs (validated above)");
@@ -1164,14 +963,281 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
             elapsed_s = t0.elapsed().as_secs(),
             "breakend naming complete"
         );
-        if let Some(path) = args.fusion_named_breakends_output.as_deref() {
-            named::write_tsv(&rep, &sample_id, &index, path)?;
-            info!(output = %path.display(), "named-breakend TSV written");
-        }
-        Some(rep)
+        Ok(Some(rep))
     } else {
-        None
+        Ok(None)
+    }
     };
+
+    // Both stages read only state that exists before the supporting-read sweep (the BAM
+    // path, the index, the reference k-mers, `fusion_qnames`, the UMI census and the
+    // parameters), and neither reads the other's report nor anything the middle stages
+    // write, so they run on scoped threads beside the middle stages and are joined here.
+    // A DuckDB connection is not Sync: each stage gets its own read-only handle on the
+    // positions sidecar. The named TSV is written once both have returned.
+    let open_rp = || -> Result<Option<crate::reference_positions::ReferencePositions>> {
+        Ok(match args.reference_positions {
+            Some(ref p) => Some(crate::reference_positions::ReferencePositions::open(
+                p, k as u8,
+            )?),
+            None => None,
+        })
+    };
+    let (breakend_res, named_res, mid_res) = std::thread::scope(|sc| {
+        let (open_rp, run_breakends, run_named) = (&open_rp, &run_breakends, &run_named);
+        let hb = sc.spawn(move || -> Result<Option<breakends::BreakendReport>> {
+            let own = if breakends_on { open_rp()? } else { None };
+            run_breakends(own.as_ref())
+        });
+        let hn = sc.spawn(move || -> Result<Option<named::NameReport>> {
+            let own = if names_on { open_rp()? } else { None };
+            run_named(own.as_ref())
+        });
+        let mid_res = (|| -> Result<_> {
+            let (contig_reads, report_reads) = collect_supporting_reads(
+                args,
+                &index,
+                k,
+                &sample_id,
+                &fusion_qnames,
+                &fusion_pairs,
+                reads_processed,
+                source_frags,
+                &output_plan,
+                &umi_census,
+                &mut duplicate_primaries,
+            )?;
+            // Every collected record has been checked: with the opt-in, one warning for them all, and
+            // the count qc.json writes.
+            duplicate_primaries.check(
+                args.allow_duplicate_primary_records,
+                "in the collected records",
+            )?;
+            duplicates.n_duplicate_primary = duplicate_primaries.n_records();
+            info!(
+                n_duplicate_primary_records = duplicates.n_duplicate_primary,
+                allow_duplicate_primary_records = args.allow_duplicate_primary_records,
+                "one primary record per read and mate: checked"
+            );
+
+            // Assemble ONCE, before anything consumes contigs. Previously each consumer
+            // assembled for itself, and assembly ran after every filter had already decided
+            // — which is why a contig could only ever be labelled with a verdict, never
+            // inform one.
+            let mut seams: HashMap<(u32, u32), Vec<crate::fusion_assembly::Seam>> = HashMap::new();
+            let assembled = assemble_all(
+                &contig_reads,
+                &index,
+                k,
+                args.junction_boundaries,
+                args.seed_novel_first
+                    .then_some(ref_kmers.as_ref())
+                    .flatten(),
+                args.fusion_seams_output.is_some().then_some(&mut seams),
+            );
+
+            // `--fusion-repool-flips`: split any junction contig whose own pool contradicts it, before
+            // anything downstream measures or judges it. Placed HERE, immediately after assembly, so
+            // every later stage -- evidence, agreement, markers, verdicts, the report -- sees one contig
+            // set and needs no knowledge that repooling happened.
+            let mut assembled = assembled;
+            // Default-on; `0` disables a seed, both `0` skips the pass entirely and the
+            // contig set is byte-identical to the pre-repool caller.
+            let repool_flips = (args.fusion_repool_flips > 0).then_some(args.fusion_repool_flips);
+            let repool_mm =
+                (args.fusion_repool_mismatches > 0).then_some(args.fusion_repool_mismatches);
+            // What repooling refused or changed (`assemble::RepoolCounts`), for qc.json: `None` when the
+            // pass did not run, so qc.json writes the counts exactly when they were measured, 0 included.
+            let mut repool_counts: Option<assemble::RepoolCounts> = None;
+            if repool_flips.is_some() || repool_mm.is_some() {
+                repool_counts = Some(repool_foreign_fragments(
+                    &mut assembled,
+                    &contig_reads,
+                    &index,
+                    k,
+                    args.junction_boundaries,
+                    args.seed_novel_first
+                        .then_some(ref_kmers.as_ref())
+                        .flatten(),
+                    repool_flips,
+                    repool_mm,
+                ));
+            }
+
+            // ---- `--second-pass`: recruit junction-crossing fragments pass 1 could not see ----
+            // Runs HERE, immediately after assembly and repool, because recruits EXTEND contigs
+            // (a recruit read exact-overlapping a contig end carries the junction molecule past
+            // where pass-1 evidence ran out) — and extension must precede everything that
+            // consumes contig sequence: markers, mm/flip stats, junction merging, measurement,
+            // anatomy, the report. Only CREDITED recruits extend (C6-004): the recount, flood-cap and
+            // floor decisions are taken inside `second_pass::run`, before this extension, and an
+            // uncredited recruit never reaches it. The recruits' evidence CREDIT (support floor,
+            // distinct starts) is applied later, after `contig_evidence_from`, so the organic metrics
+            // stay organic. See second_pass.rs for the recruitment rule and the flood cap.
+            let mut sp_opt: Option<second_pass::SecondPass> = None;
+            // The reference and the index's gene k-mer positions, for the junction contigs' walls
+            // (`contig_geometry`). Opened once and read twice when the second pass runs (audit 6,
+            // C6-113): the walls of the contigs as assembled, read here, are the ONE reading the second
+            // pass's pass-1 molecules and credit and, after extension, the verdict and every output use
+            // (EVB-4, `Geometry::pre_extension`); the read after extension only discloses where it would
+            // have differed.
+            let mut wall_reader =
+                contig_geometry::WallReader::open(&index, &args.index, args.reference.as_deref())?;
+
+            // Reciprocal sandwich contigs carry two junctions: emit each one's twin, so each join is a
+            // junction of its own (audit 7 C7-008), where the reference reads the twin's junction as a
+            // join. After repool, before anything measures a contig. Without a reference, no twin.
+            if args.junction_boundaries {
+                if let Some(reader) = wall_reader.as_mut() {
+                    let (n_twins, n_one_locus) =
+                        assemble::add_reciprocal_twins(&mut assembled, &index, k, reader)?;
+                    if n_twins + n_one_locus > 0 {
+                        info!(
+                    n_twins,
+                    n_one_locus,
+                    "reciprocal sandwich contigs: each join emitted as its own junction contig \
+                     (one-locus candidates not twinned)"
+                );
+                    }
+                }
+            }
+            // The early read and its junction offsets, carried past extension below.
+            let mut early_geometry: Option<(
+                contig_geometry::Geometry,
+                HashMap<((u32, u32), usize), usize>,
+            )> = None;
+            // DEFAULT ON when --reference-kmers is supplied (the C track is defined on it);
+            // unset + no filter = silently off, explicit `true` + no filter = refused at startup.
+            let second_pass_on = match args.second_pass {
+                Some(on) => on,
+                None => {
+                    if ref_kmers.is_none() {
+                        info!("second pass: off (no --reference-kmers; pass --second-pass true to make this an error)");
+                    }
+                    ref_kmers.is_some()
+                }
+            };
+            if second_pass_on {
+                let Some(rk) = ref_kmers.as_ref() else {
+                    anyhow::bail!(
+                        "--second-pass requires --reference-kmers (validated at startup)"
+                    );
+                };
+                // The walls of the contigs as assembled, for the pass-1 molecules (`pass1_molecules`).
+                let early_start = std::time::Instant::now();
+                let early = match wall_reader.as_mut() {
+                    Some(r) => r.analyze(&index, &assembled, k)?,
+                    None => contig_geometry::Geometry::default(),
+                };
+                info!(
+                    n_junction_contigs = early.n_contigs(),
+                    early_wall_read_ms = early_start.elapsed().as_millis() as u64,
+                    "second pass: junction-contig walls read before extension"
+                );
+                let early_jp: HashMap<((u32, u32), usize), usize> = assembled
+                    .iter()
+                    .flat_map(|(pk, cs)| {
+                        cs.iter()
+                            .enumerate()
+                            .filter_map(move |(ci, c)| c.junction_pos.map(|j| ((*pk, ci), j)))
+                    })
+                    .collect();
+                let sp_start = std::time::Instant::now();
+                let sp = second_pass::run(
+                    args.bam(),
+                    args.reference.as_deref(),
+                    &index,
+                    k,
+                    &assembled,
+                    &fusion_qnames,
+                    &fusion_label,
+                    rk,
+                    args.second_pass_min_block,
+                    args.second_pass_min_crossing_windows as usize,
+                    args.second_pass_max_recruit_molecules,
+                    args.second_pass_min_recruit_molecules,
+                    args.reads_output.is_some(),
+                    &report_reads,
+                    &umi_census,
+                    &early,
+                    args.junction_straddle_max_insert as i64,
+                    args.read_policy(),
+                )?;
+                early_geometry = Some((early, early_jp));
+                let mut comp: HashMap<&'static str, usize> = HashMap::new();
+                let mut n_frag = 0usize;
+                let mut max_block = 0usize;
+                for list in sp.recruits.values() {
+                    for r in list {
+                        *comp.entry(r.comp).or_insert(0) += 1;
+                        n_frag += 1;
+                        max_block = max_block.max(r.block);
+                    }
+                }
+                // Contigs over the flood cap. Not "raw > 0 and nothing credited": that also counted a
+                // contig under the reproducibility floor, and one whose hits were not credited
+                // (FIXSPAN-3, CRIT-3).
+                let max_recruits = args.second_pass_max_recruit_molecules;
+                let n_flooded = sp
+                    .n_recruit_raw
+                    .values()
+                    .filter(|&&raw| max_recruits > 0 && raw > max_recruits)
+                    .count();
+                let (n_extended, ext_bp) =
+                    second_pass::extend_contigs(&mut assembled, &sp, &index, k);
+                info!(
+                    n_fragments = n_frag,
+                    n_contigs = sp.n_recruited.len(),
+                    n_recounts = sp.n_recounts,
+                    n_not_spanning = sp.n_not_spanning,
+                    n_no_crossing_block = sp.n_no_crossing_block,
+                    n_flooded,
+                    n_extended,
+                    ext_bp,
+                    max_block,
+                    comp = ?comp,
+                    elapsed_s = sp_start.elapsed().as_secs(),
+                    "second pass: recruited C-k-mer fragments"
+                );
+                sp_opt = Some(sp);
+            }
+            let assembled = assembled;
+            Ok((
+                contig_reads,
+                report_reads,
+                seams,
+                assembled,
+                repool_counts,
+                sp_opt,
+                wall_reader,
+                early_geometry,
+                second_pass_on,
+            ))
+        })();
+        let b = hb.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+        let n = hn.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+        (b, n, mid_res)
+    });
+    let (
+        contig_reads,
+        mut report_reads,
+        seams,
+        assembled,
+        repool_counts,
+        mut sp_opt,
+        mut wall_reader,
+        mut early_geometry,
+        second_pass_on,
+    ) = mid_res?;
+    let breakend_report = breakend_res?;
+    let named_report = named_res?;
+    if let (Some(rep), Some(path)) = (
+        named_report.as_ref(),
+        args.fusion_named_breakends_output.as_deref(),
+    ) {
+        named::write_tsv(rep, &sample_id, &index, path)?;
+        info!(output = %path.display(), "named-breakend TSV written");
+    }
 
     // Read-vs-contig agreement for EVERY contig, computed once here and shared.
     //
@@ -2553,9 +2619,9 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
 /// linked them, else undetermined. By sequence: the pair's reads placed on its contigs, never
 /// their alignments. `siblings` is the pair's contigs for the check, built on first use.
 #[allow(clippy::too_many_arguments)]
-fn decompose_junction<'a>(
+fn decompose_junction<'a, HS: std::hash::BuildHasher + Sync>(
     fasta: &mut crate::build_fusion_index::IndexedFasta,
-    index: &crate::fusion_index::FusionIndex,
+    index: &crate::fusion_index::FusionIndex<HS>,
     pk: (u32, u32),
     c: &crate::fusion_junctions::JunctionCall,
     contigs: &'a [crate::fusion_assembly::FusionContig],

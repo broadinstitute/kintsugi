@@ -627,13 +627,27 @@ pub struct NovelRun {
 /// Canonical throughout, matching `kmer_iter`: the filter was built from canonical k-mers, so
 /// testing a forward-only encoding would report every reverse-strand contig as entirely novel.
 fn scan(seq: &[u8], k: usize, rk: &ReferenceKmers) -> (usize, Vec<NovelRun>) {
+    scan_skipping(seq, k, rk, None)
+}
+
+/// [`scan`], except that k-mers at offsets strictly inside `skip` are not probed and count as
+/// not novel.
+fn scan_skipping(
+    seq: &[u8],
+    k: usize,
+    rk: &ReferenceKmers,
+    skip: Option<(usize, usize)>,
+) -> (usize, Vec<NovelRun>) {
     let mut runs: Vec<NovelRun> = Vec::new();
     let mut tested = 0usize;
     let mut open: Option<usize> = None; // offset of the first k-mer of the run in progress
     let mut prev = 0usize;
     for (kmer, pos) in crate::kmer::kmer_iter(seq, k) {
         tested += 1;
-        let novel = !rk.contains(kmer);
+        let novel = match skip {
+            Some((lo, hi)) if pos > lo && pos < hi => false,
+            _ => !rk.contains(kmer),
+        };
         // A run also breaks on a POSITION gap, not only on a present k-mer: `kmer_iter` skips
         // windows carrying a non-ACGT base, so consecutive yields are not necessarily
         // consecutive offsets. A Bloom false positive splits a genuinely contiguous run too,
@@ -665,6 +679,20 @@ fn scan(seq: &[u8], k: usize, rk: &ReferenceKmers) -> (usize, Vec<NovelRun>) {
 /// Every contiguous stretch of this contig that the reference does not contain.
 pub fn novel_runs(seq: &[u8], k: usize, rk: &ReferenceKmers) -> Vec<NovelRun> {
     scan(seq, k, rk).1
+}
+
+/// [`novel_runs`] for a caller that only reads runs lying wholly above `g_max` or wholly below
+/// `g_min`: k-mers at offsets strictly between the two are not probed and count as not novel, so
+/// a run crossing the gene block comes back cut at `g_min` and `g_max`, where it qualifies on
+/// neither side either way. Every other run is unchanged.
+pub fn novel_runs_outside(
+    seq: &[u8],
+    k: usize,
+    rk: &ReferenceKmers,
+    g_min: usize,
+    g_max: usize,
+) -> Vec<NovelRun> {
+    scan_skipping(seq, k, rk, Some((g_min, g_max))).1
 }
 
 /// The same measurement as counts, for the per-contig `n_novel` / `novel_run` fields.

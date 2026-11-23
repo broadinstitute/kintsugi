@@ -493,11 +493,11 @@ impl Run {
 }
 
 /// The walls of `seq` against gene `gene_idx`.
-pub(crate) fn read_walls(
+pub(crate) fn read_walls<HS: std::hash::BuildHasher + Sync>(
     seq: &[u8],
     gene_idx: u32,
     k: usize,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     positions: &GeneKmerPositions,
     refb: &mut RefBases,
 ) -> ReadWalls {
@@ -516,11 +516,11 @@ pub(crate) fn read_walls(
 }
 
 /// The gene's run in `seq` and what lies past it at each end (`read_walls` keeps only the walls).
-pub(crate) fn read_ends(
+pub(crate) fn read_ends<HS: std::hash::BuildHasher + Sync>(
     seq: &[u8],
     gene_idx: u32,
     k: usize,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     positions: &GeneKmerPositions,
     refb: &mut RefBases,
 ) -> ReadEnds {
@@ -531,11 +531,11 @@ pub(crate) fn read_ends(
 /// The walks still cover the whole sequence. A junction contig can carry more than one
 /// transition (A, then B, then A again); its junction's run for A is the one before
 /// `junction_pos`, and B's the one after, however long a run elsewhere in the contig is.
-pub(crate) fn read_ends_within(
+pub(crate) fn read_ends_within<HS: std::hash::BuildHasher + Sync>(
     seq: &[u8],
     gene_idx: u32,
     k: usize,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     positions: &GeneKmerPositions,
     refb: &mut RefBases,
     starts: std::ops::Range<usize>,

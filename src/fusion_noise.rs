@@ -137,7 +137,10 @@ pub(crate) struct ChimeraNoiseSummary {
 /// Transcript body length of gene index `g`, or `None` when the index lacks transcript
 /// coordinates (a legacy index without `gene_strand=1`), so a call whose genes have no
 /// length is annotated `NA` rather than given a bogus background.
-fn gene_body_len(index: &FusionIndex, g: u32) -> Option<f64> {
+fn gene_body_len<HS: std::hash::BuildHasher + Sync>(
+    index: &FusionIndex<HS>,
+    g: u32,
+) -> Option<f64> {
     if !index.has_strand {
         return None;
     }
@@ -262,9 +265,9 @@ pub(crate) fn support_score(n: u32, lambda: f64) -> Option<f64> {
 /// Fit the coverage-product background model (reads, and molecules) on the background calls
 /// ([`is_background`]) and score every call against it. Returns per-call annotations aligned
 /// with `records` and the QC summary. Pure over its inputs; mutates nothing.
-pub(crate) fn compute_chimera_noise(
+pub(crate) fn compute_chimera_noise<HS: std::hash::BuildHasher + Sync>(
     records: &[FusionRecord],
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     // Independent molecules on each record's REPRESENTATIVE contig (`n_footprints`), aligned
     // index-for-index with `records`. `None` when the pair assembled nothing.
     mol_counts: &[Option<u32>],

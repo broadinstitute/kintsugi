@@ -23,9 +23,10 @@
 //! A BAM needs no reference; one given is set anyway (htslib ignores it for BAM), as before.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::{bail, Context, Result};
-use rust_htslib::bam;
+use rust_htslib::bam::{self, Read as _};
 
 /// What htslib's `REF_PATH` is set to for the whole process: a template under `/dev/null`, which
 /// is not a directory, so no file can match it. With `REF_PATH` set (and `REF_CACHE` unset)
@@ -136,6 +137,34 @@ pub(crate) fn open(path: &Path, reference: Option<&Path>) -> Result<bam::Reader>
     Ok(r)
 }
 
+/// Extra BGZF decompression threads for [`open_serial`] (0 = decompress on the calling thread).
+static SERIAL_DECODE_THREADS: AtomicUsize = AtomicUsize::new(0);
+
+/// Set the run's BGZF thread-pool size for readers that stream the input on one thread: the
+/// run's `--threads` (0 = all CPUs; 1 = none), at most the available parallelism and 4.
+pub(crate) fn set_serial_decode_threads(threads: usize) {
+    let avail = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let want = if threads == 0 { avail } else { threads };
+    let n = if want <= 1 { 0 } else { want.min(avail).min(4) };
+    SERIAL_DECODE_THREADS.store(n, Ordering::Relaxed);
+}
+
+/// [`open`] for a reader walked start to end on one thread: its BGZF blocks are inflated on
+/// the pool sized by [`set_serial_decode_threads`]. Records come back in file order.
+pub(crate) fn open_serial(path: &Path, reference: Option<&Path>) -> Result<bam::Reader> {
+    let mut r = open(path, reference)?;
+    let n = SERIAL_DECODE_THREADS.load(Ordering::Relaxed);
+    if n > 0 {
+        r.set_threads(n).with_context(|| {
+            format!(
+                "failed to start decompression threads for {}",
+                path.display()
+            )
+        })?;
+    }
+    Ok(r)
+}
+
 /// [`open`] for an indexed (region-fetching) reader.
 pub(crate) fn open_indexed(path: &Path, reference: Option<&Path>) -> Result<bam::IndexedReader> {
     let mut r = bam::IndexedReader::from_path(path)
@@ -161,7 +190,6 @@ pub(crate) fn header(path: &Path) -> Result<bam::HeaderView> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rust_htslib::bam::Read as _;
 
     fn dna(seed: u64, n: usize) -> String {
         let mut x = seed | 1;

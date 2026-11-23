@@ -347,10 +347,10 @@ impl ScanAccumulator {
 /// mapping quality.) `collect_detail` controls whether per-k-mer hit positions are retained — only the
 /// detail passes need them; keeping them in pass 1 would cost gigabytes on a deep BAM.
 #[inline]
-fn scan_eligible_read_hit(
+fn scan_eligible_read_hit<HS: std::hash::BuildHasher + Sync>(
     record: &bam::Record,
     policy: crate::read_policy::ReadPolicy,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     k: usize,
     min_kmer_hits: u32,
     collect_detail: bool,
@@ -392,11 +392,11 @@ pub(super) fn capped_family(family: u64) -> u16 {
 /// Apply the PASS-1 per-record logic to one record, updating `acc`. Single source of
 /// truth shared by the serial and parallel drivers so they cannot diverge.
 #[inline]
-fn scan_record_into(
+fn scan_record_into<HS: std::hash::BuildHasher + Sync>(
     acc: &mut ScanAccumulator,
     record: &bam::Record,
     policy: crate::read_policy::ReadPolicy,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     k: usize,
     min_kmer_hits: u32,
 ) {
@@ -503,9 +503,9 @@ pub(super) fn open_indexed_for_scan(args: &FusionsArgs) -> Result<bam::IndexedRe
 /// uses the original single-threaded streaming scan (byte-identical output, no index
 /// required). Any other value scans reference contigs in parallel (one rayon task per
 /// contig + one for the unmapped bucket) and merges the per-task accumulators.
-pub(super) fn pass1_scan(
+pub(super) fn pass1_scan<HS: std::hash::BuildHasher + Sync>(
     args: &FusionsArgs,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     k: usize,
     spill_dir: Option<&std::path::Path>,
 ) -> Result<ScanAccumulator> {
@@ -591,13 +591,13 @@ pub(super) fn pass1_scan(
 /// The original single-threaded streaming scan, preserved verbatim (including the
 /// progress/ETA logging) so `--threads 1` produces byte-identical output and needs no
 /// index.
-fn pass1_scan_serial(
+fn pass1_scan_serial<HS: std::hash::BuildHasher + Sync>(
     args: &FusionsArgs,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     k: usize,
     spill_dir: Option<&std::path::Path>,
 ) -> Result<ScanAccumulator> {
-    let mut reader = crate::reads_input::open(args.bam(), args.reference.as_deref())?;
+    let mut reader = crate::reads_input::open_serial(args.bam(), args.reference.as_deref())?;
 
     // Total compressed size, used to estimate how far through the file we are.
     let bytes_total = std::fs::metadata(args.bam()).map(|m| m.len()).unwrap_or(0);
@@ -707,9 +707,9 @@ fn enumerate_scan_regions(args: &FusionsArgs) -> Result<Vec<ScanRegion>> {
 /// The shards hold only records pass 1 found eligible, and `scan_eligible_read_hit`
 /// applies the same gate again here, so the two passes cannot disagree about which
 /// records count.
-fn parallel_breakpoint_scan(
+fn parallel_breakpoint_scan<HS: std::hash::BuildHasher + Sync>(
     args: &FusionsArgs,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     k: usize,
     fusion_qnames: &HashMap<Vec<u8>, String>,
     fusion_label: &HashMap<(u32, u32), String>,
@@ -859,9 +859,9 @@ impl OutputPlan {
 /// This pass does not reuse `scan_eligible_read_hit` wholesale; see the module-level doc
 /// comment on `scan_eligible_read_hit`.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn collect_supporting_reads(
+pub(super) fn collect_supporting_reads<HS: std::hash::BuildHasher + Sync>(
     args: &FusionsArgs,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     k: usize,
     sample_id: &str,
     fusion_qnames: &HashMap<Vec<u8>, String>,
@@ -1364,9 +1364,9 @@ pub(super) fn collect_supporting_reads(
 /// order when known (`BreakpointStats::gene_a_is_5prime`, set once the junctions are judged),
 /// one row per junction the pair's views list (every junction past the junction gate, the
 /// representative first), each read from that junction and named by `isoform`/`contig_idx`.
-pub(super) fn write_breakpoints_tsv(
+pub(super) fn write_breakpoints_tsv<HS: std::hash::BuildHasher + Sync>(
     args: &FusionsArgs,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     breakpoint_stats: &HashMap<String, Vec<BreakpointStats>>,
 ) -> Result<()> {
     use std::io::Write;
@@ -1473,9 +1473,9 @@ pub(super) fn write_breakpoints_tsv(
 /// was added to the consensus filter but to neither copy, so setting it alone left
 /// `breakpoint_stats` empty and tagged EVERY call filter=chimera with no error
 /// (--fusion-vaf-output silently emitted a header-only file for the same reason).
-pub(super) fn run_breakpoint_pass(
+pub(super) fn run_breakpoint_pass<HS: std::hash::BuildHasher + Sync>(
     args: &FusionsArgs,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     k: usize,
     sample_id: &str,
     fusion_qnames: &HashMap<Vec<u8>, String>,

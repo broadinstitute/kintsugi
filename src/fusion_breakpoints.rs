@@ -541,9 +541,9 @@ pub(crate) struct BreakpointStats {
 ///
 /// Takes no junction argument either: the accumulator handed in already holds only the
 /// records whose molecules claimed this contig, so there is nothing left to attribute.
-pub(crate) fn compute_breakpoint_stats(
+pub(crate) fn compute_breakpoint_stats<HS: std::hash::BuildHasher + Sync>(
     acc: &BreakpointAccumulator,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     gene_a_is_5prime: Option<bool>,
 ) -> BreakpointStats {
     // A gene's chromosome is a fixed annotation, not a matter of read consensus. In a

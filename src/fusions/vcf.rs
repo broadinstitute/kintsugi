@@ -406,10 +406,10 @@ fn written_elsewhere(
 /// between crossed walls (each end may extend into them, `0,g` / `-g,0`, as
 /// [`junction_boundaries`] writes them). `None` unless both walls, their sides and the contig
 /// offsets are known ([`JunctionCall::contig_walls`]). Such a record is never PASS.
-pub(crate) fn wall_boundary(
+pub(crate) fn wall_boundary<HS: std::hash::BuildHasher + Sync>(
     c: &JunctionCall,
     pk: (u32, u32),
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     contig: Option<&[u8]>,
 ) -> Option<JunctionBoundary> {
     let w = c.contig_walls(pk)?;
@@ -522,10 +522,10 @@ fn contig_bases(contig: Option<&[u8]>, r: std::ops::Range<usize>) -> Vec<u8> {
 /// candidate with no junction coordinate is not (the scope line). A wall counts only with its
 /// side (`Walls::complete`'s rule per wall), since without one there is no retained side and so
 /// no `ALT`.
-pub(crate) fn known_wall_end(
+pub(crate) fn known_wall_end<HS: std::hash::BuildHasher + Sync>(
     c: &JunctionCall,
     pk: (u32, u32),
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
 ) -> Option<(usize, End)> {
     let end = |g: u32, pos: i64, retained: Retained| -> Option<End> {
         Some(End {
@@ -919,7 +919,11 @@ fn filter_description_bare(meaning: &str) -> String {
 /// switch the gate off or leave it unable to fire (a duplicate-ratio ceiling at or above 1; the
 /// spanning gate at or below the support floor). A reason with no threshold (`nojunction`,
 /// `undecomposed`, `wall_na`) is always declared.
-fn filter_description(id: &str, meaning: &str, inp: &VcfInputs) -> Option<String> {
+fn filter_description<HS: std::hash::BuildHasher + Sync>(
+    id: &str,
+    meaning: &str,
+    inp: &VcfInputs<'_, HS>,
+) -> Option<String> {
     let p = inp.contig_params;
     let n = inp.min_junction_spanning_molecules;
     let named = inp.named.is_some();
@@ -986,7 +990,7 @@ fn vaf_side(end_gene: Option<&str>, pk: (u32, u32), gene_names: &[String]) -> Op
     }
 }
 
-pub(crate) struct VcfInputs<'a> {
+pub(crate) struct VcfInputs<'a, HS = std::collections::hash_map::RandomState> {
     pub sample_id: &'a str,
     pub reference: &'a Path,
     pub provenance: &'a [(String, String)],
@@ -1017,7 +1021,7 @@ pub(crate) struct VcfInputs<'a> {
     pub with_vaf: bool,
     pub breakends: Option<&'a BreakendReport>,
     pub include_lone_breakends: bool,
-    pub index: &'a FusionIndex,
+    pub index: &'a FusionIndex<HS>,
     /// Named breakends (`--breakend-names`), when that path ran.
     pub named: Option<&'a super::named::NameReport>,
     /// `--breakend-name-min-molecules` and `--breakend-name-margin`, for the `##FILTER`
@@ -1214,7 +1218,9 @@ impl VcfBuild {
 /// Every VCF record of the run, built before any is written: [`write_built`] keeps the records of a
 /// scope ([`VcfScope`]). Records are sorted by the reference's contig order, then `POS`, then `ID`,
 /// so the file is valid without a sort step.
-pub(crate) fn build_vcf(inp: &VcfInputs) -> Result<VcfBuild> {
+pub(crate) fn build_vcf<HS: std::hash::BuildHasher + Sync>(
+    inp: &VcfInputs<'_, HS>,
+) -> Result<VcfBuild> {
     let mut fasta = IndexedFasta::open(inp.reference)
         .with_context(|| format!("--vcf-output: opening {}", inp.reference.display()))?;
     let contigs = fasta.contigs();
@@ -1942,11 +1948,11 @@ pub(crate) fn build_vcf(inp: &VcfInputs) -> Result<VcfBuild> {
 
 /// Write a built VCF ([`build_vcf`]) to `path`, keeping the records of `scope`. Returns how many
 /// junction boundaries the walls' indel readings widened the `CIPOS` of.
-pub(crate) fn write_built(
+pub(crate) fn write_built<HS: std::hash::BuildHasher + Sync>(
     path: &Path,
     scope: VcfScope,
     b: &VcfBuild,
-    inp: &VcfInputs,
+    inp: &VcfInputs<'_, HS>,
 ) -> Result<usize> {
     let [n_junctions, n_junctions_pass, n_from_walls, n_gate_flagged, n_unplaced, n_single, n_bridges, n_lone, n_named, n_named_rejected] =
         b.stats;
@@ -1979,12 +1985,12 @@ pub(crate) fn write_built(
 /// A [`VcfScope::Calls`] file declares only what it can hold: no measurement key
 /// ([`MEASUREMENT_INFO_IDS`]) and, of the `FILTER` values, only [`CALL_FILTER_IDS`]. A
 /// [`VcfScope::Judged`] file declares every `FILTER` that can fire in the run.
-fn write_file(
+fn write_file<HS: std::hash::BuildHasher + Sync>(
     path: &Path,
     scope: VcfScope,
     recs: &[Rec],
     contigs: &[(String, usize)],
-    inp: &VcfInputs,
+    inp: &VcfInputs<'_, HS>,
 ) -> Result<usize> {
     let recs: Vec<&Rec> = recs
         .iter()

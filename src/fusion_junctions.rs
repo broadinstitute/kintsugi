@@ -132,11 +132,11 @@ impl Walls {
 /// panel gene, so the GENE is certain), and its wall is written at the annotated copy's
 /// coordinate though the bases could be any copy (the LOCUS is not certain). One genome-unique
 /// k-mer of the gene on the contig places it. `None` when the index records no copy counts.
-pub(crate) fn panel_unique_arms(
+pub(crate) fn panel_unique_arms<S1: std::hash::BuildHasher>(
     seq: &[u8],
     k: usize,
-    kmer_to_gene: &HashMap<u64, u32>,
-    multi_copy: Option<&HashSet<u64>>,
+    kmer_to_gene: &std::collections::HashMap<u64, u32, S1>,
+    multi_copy: Option<&std::collections::HashSet<u64, S1>>,
     genes: (u32, u32),
 ) -> Option<[bool; 2]> {
     let multi = multi_copy?;

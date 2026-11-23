@@ -389,10 +389,10 @@ pub(super) fn credited(spans: bool, crossing: usize, min_crossing: usize) -> boo
 
 /// Scan the BAM once against the junction-straddling C k-mers of every junction contig.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn run(
+pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
     bam_path: &std::path::Path,
     reference: Option<&std::path::Path>,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     k: usize,
     assembled: &HashMap<(u32, u32), Vec<crate::fusion_assembly::FusionContig>>,
     fusion_qnames: &HashMap<Vec<u8>, String>,
@@ -842,12 +842,12 @@ pub(crate) fn run(
 /// reads them. `fl` uses the pair's own genes so the layout track means what it does on pass-1
 /// rows. Each row carries its record's read-through clip (`recruit_clips`, the clip extension
 /// applies, X-7), so a recruit is read as its insert wherever its row is (audit 7 R1-N6).
-fn recruit_report_rows(
+fn recruit_report_rows<S1: std::hash::BuildHasher>(
     kept_records: &[bam::Record],
     pks_of: &HashMap<&[u8], std::collections::HashSet<(u32, u32)>>,
     tnames: &[String],
     k: usize,
-    kmer_to_gene: &HashMap<u64, u32>,
+    kmer_to_gene: &std::collections::HashMap<u64, u32, S1>,
 ) -> Vec<((u32, u32), crate::fusion_report::ReadMeta)> {
     let described: Vec<&bam::Record> = kept_records
         .iter()
@@ -1153,10 +1153,10 @@ fn fragment_umis(
 /// junction merging, anatomy, the report) sees one contig set.
 ///
 /// Returns (contigs extended, total bases added).
-pub(crate) fn extend_contigs(
+pub(crate) fn extend_contigs<HS: std::hash::BuildHasher + Sync>(
     assembled: &mut HashMap<(u32, u32), Vec<crate::fusion_assembly::FusionContig>>,
     sp: &SecondPass,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     k: usize,
 ) -> (usize, usize) {
     let mut n_contigs = 0usize;

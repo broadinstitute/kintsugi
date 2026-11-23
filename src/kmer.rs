@@ -202,11 +202,11 @@ fn flanking_letter(anchors: &[u8], i: usize) -> Option<u8> {
 ///
 /// `seq` is the read sequence in the same orientation the track was rendered from; window `i`
 /// is `seq[i..i+k]`. The caller guarantees `track.len() == seq.len() - k + 1`.
-pub fn rescue_layout_track(
+pub fn rescue_layout_track<S: std::hash::BuildHasher>(
     track: &mut [u8],
     seq: &[u8],
     k: usize,
-    kmer_to_gene: &HashMap<u64, u32>,
+    kmer_to_gene: &HashMap<u64, u32, S>,
     ga: u32,
     gb: u32,
 ) {

@@ -2717,13 +2717,13 @@ pub(crate) fn fragment_misfit(
 /// belongs to neither gene by construction, so whatever label either side assigns it is an
 /// artefact of where the rescue rules happened to land, not evidence about the read.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn contig_flip_stats(
+pub(crate) fn contig_flip_stats<S1: std::hash::BuildHasher>(
     contig: &[u8],
     junction: Option<usize>,
     reads: &[FlipRead<'_>],
     k: usize,
-    kmer_to_gene: &HashMap<u64, u32>,
-    unique_kmers: Option<&std::collections::HashSet<u64>>,
+    kmer_to_gene: &std::collections::HashMap<u64, u32, S1>,
+    unique_kmers: Option<&std::collections::HashSet<u64, S1>>,
     ga_idx: u32,
     gb_idx: u32,
 ) -> FlipStats {
@@ -2820,11 +2820,11 @@ pub(crate) fn contig_flip_stats(
 /// Per-k-mer gene label along a contig (one char per k-mer start position). `ga_idx`/`gb_idx`
 /// are the fusion pair's gene indices; `unique_kmers` (the genome-unique set) drives the
 /// upper/lower case, `None` ⇒ all upper-case (uniqueness not tracked).
-pub fn gene_track(
+pub fn gene_track<S1: std::hash::BuildHasher>(
     seq: &[u8],
     k: usize,
-    kmer_to_gene: &HashMap<u64, u32>,
-    unique_kmers: Option<&std::collections::HashSet<u64>>,
+    kmer_to_gene: &std::collections::HashMap<u64, u32, S1>,
+    unique_kmers: Option<&std::collections::HashSet<u64, S1>>,
     ga_idx: u32,
     gb_idx: u32,
     ref_kmers: Option<&crate::reference_kmers::ReferenceKmers>,
@@ -2878,7 +2878,7 @@ pub fn gene_track(
 /// group read pairs into fragment rows, and list reads whose mate maps off-contig. Mirrors
 /// the prototype's `build_call`/`build_pair`.
 #[allow(clippy::too_many_arguments)]
-pub fn build_pileup(
+pub fn build_pileup<S1: std::hash::BuildHasher>(
     contig_seq: &[u8],
     junction: Option<usize>,
     contig_idx: usize,
@@ -2890,8 +2890,8 @@ pub fn build_pileup(
     pair_label: &str,
     reads: &[ReadMeta],
     k: usize,
-    kmer_to_gene: &HashMap<u64, u32>,
-    unique_kmers: Option<&std::collections::HashSet<u64>>,
+    kmer_to_gene: &std::collections::HashMap<u64, u32, S1>,
+    unique_kmers: Option<&std::collections::HashSet<u64, S1>>,
     ref_kmers: Option<&crate::reference_kmers::ReferenceKmers>,
     // Fragment labels for THIS contig, measured once by the caller. `None` when no reference
     // filter was supplied, in which case nothing is dimmed.
@@ -3211,8 +3211,8 @@ fn gene_a_right(track: &str, junction: Option<usize>) -> bool {
 }
 
 /// The join plot of junction contig `ci` of pair `pk` ([`crate::fusions::join_plot`]).
-fn join_for(
-    index: &FusionIndex,
+fn join_for<HS: std::hash::BuildHasher + Sync>(
+    index: &FusionIndex<HS>,
     pk: (u32, u32),
     ci: usize,
     geometry: &crate::fusions::Geometry,
@@ -3283,8 +3283,8 @@ fn join_for(
 /// pair's reads and contigs, the contig's own agreement). Keyed by contig ordinal; `None` where
 /// the windows could not be read. Empty without an open `--reference`.
 #[allow(clippy::too_many_arguments)]
-fn display_anatomies<'s>(
-    index: &FusionIndex,
+fn display_anatomies<'s, HS: std::hash::BuildHasher + Sync>(
+    index: &FusionIndex<HS>,
     pk: (u32, u32),
     geometry: &crate::fusions::Geometry,
     contigs: impl Iterator<Item = (usize, &'s [u8])>,
@@ -3347,10 +3347,10 @@ fn display_anatomies<'s>(
 /// The genome-path plot of one contig ([`crate::fusions::path_plot`]): from the caller's anatomy
 /// when it has one (`call`), else from the display-only one (`shown`), else the reason there is
 /// neither.
-fn path_for(
+fn path_for<HS: std::hash::BuildHasher + Sync>(
     call: Option<&crate::fusions::anatomy::Anatomy>,
     shown: Option<&Option<crate::fusions::anatomy::Anatomy>>,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     pk: (u32, u32),
     contig: &[u8],
     fasta: &mut Option<Option<crate::build_fusion_index::IndexedFasta>>,
@@ -3434,7 +3434,10 @@ pub(crate) fn with_edge_reads<T>(
 }
 
 /// One indexed gene's extent for the bridged and named paths.
-fn gene_span(index: &FusionIndex, g: u32) -> Option<crate::fusions::path_plot::GeneSpan> {
+fn gene_span<HS: std::hash::BuildHasher + Sync>(
+    index: &FusionIndex<HS>,
+    g: u32,
+) -> Option<crate::fusions::path_plot::GeneSpan> {
     let gi = g as usize;
     Some(crate::fusions::path_plot::GeneSpan {
         name: index.gene_names.get(gi)?.clone(),
@@ -3446,12 +3449,12 @@ fn gene_span(index: &FusionIndex, g: u32) -> Option<crate::fusions::path_plot::G
 
 /// The genome paths of the calls with no contig of their own, by evidence key: each bridged
 /// call (its two arms, in its 5'->3' order when the call row has one), and each named breakend.
-fn call_paths(
+fn call_paths<HS: std::hash::BuildHasher + Sync>(
     call_rows: &[crate::fusions::CallRow],
     align: &std::collections::BTreeMap<String, Vec<Pileup>>,
     bridges: &[BridgeEntry],
     named: &[NamedEntry],
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     fasta: &mut Option<Option<crate::build_fusion_index::IndexedFasta>>,
 ) -> std::collections::BTreeMap<String, crate::fusions::path_plot::PathPlot> {
     use crate::fusions::path_plot::{bridged_path, named_path, NamedTail, PathPlot};
@@ -3746,7 +3749,7 @@ pub fn render_html(report: &Report) -> Result<String> {
 /// Emit-only: assembled from the finished call set, the de-novo junction contigs, and the
 /// supporting reads captured in the second BAM pass. Never alters a `filter` tag.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn write_fusion_html_report(
+pub(crate) fn write_fusion_html_report<HS: std::hash::BuildHasher + Sync>(
     path: &std::path::Path,
     // The run's `--sample-id`. Not read off the first record: with no pair-path candidate there
     // is no record, and a report whose only calls are bridged or named read "Kintsugi fusions —"
@@ -3827,7 +3830,7 @@ pub(crate) fn write_fusion_html_report(
     // Named `prebuilt` because this function already has a local `assembled`
     // cache holding a different, rendered shape.
     prebuilt: &HashMap<(u32, u32), Vec<crate::fusion_assembly::FusionContig>>,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     k: usize,
     min_junction_spanning_molecules: u32,
     contig_params: &crate::fusions::filters::ContigFilterParams,

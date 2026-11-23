@@ -3,15 +3,40 @@
 //! `kintsugi build-fusion-index`. Split out of `fusions.rs` (the productionization audit's item 4)
 //! purely as code movement — every symbol here keeps its prior behavior verbatim.
 
+use std::collections::hash_map::RandomState;
 use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasher, BuildHasherDefault, Hasher};
 use std::path::Path;
 
 use anyhow::{Context, Result};
 use duckdb::Connection;
 use tracing::info;
 
-pub(crate) struct FusionIndex {
-    pub(crate) kmer_to_gene: HashMap<u64, u32>,
+/// Hasher for keys that are already canonical 2-bit k-mer values: one multiply and an xor-shift.
+#[derive(Default, Clone, Copy)]
+pub struct KmerHasher(u64);
+
+impl Hasher for KmerHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0 ^ u64::from(b)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        }
+    }
+    fn write_u64(&mut self, x: u64) {
+        let m = (self.0 ^ x).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        self.0 = m ^ (m >> 32);
+    }
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+pub type KmerBuild = BuildHasherDefault<KmerHasher>;
+
+/// `S` is the tables' hasher: the production index uses `KmerBuild`, and `RandomState` (std's
+/// default) lets a table built with `HashMap::new()` be used as is.
+pub(crate) struct FusionIndex<S = RandomState> {
+    pub(crate) kmer_to_gene: HashMap<u64, u32, S>,
     pub(crate) gene_names: Vec<String>,
     pub(crate) gene_chroms: Vec<String>,
     /// Per-gene transcription strand ('+'/'-'/'.'); all '.' when `has_strand` is false.
@@ -27,7 +52,7 @@ pub(crate) struct FusionIndex {
     /// filter is active (`--min-unique-anchor-reads > 0`) and the index carries copy counts.
     /// Used to tell a genuine "this read is from gene X" anchor from a multi-copy repeat hit.
     /// `None` when the filter is disabled, so the default hot path is unchanged.
-    pub(crate) unique_kmers: Option<HashSet<u64>>,
+    pub(crate) unique_kmers: Option<HashSet<u64, S>>,
     /// Per-gene count of genome-unique k-mers (parallel to `gene_names`); used to pick the
     /// higher-uniqueness partner of a pair as the side that must be unique-anchored. Populated
     /// alongside `unique_kmers`.
@@ -37,7 +62,7 @@ pub(crate) struct FusionIndex {
     /// index built at `--max-genome-copies 1`, so the set is small. Read for the
     /// `panel_unique_arm` disclosure ([`crate::fusion_junctions::panel_unique_arms`]); `None` when
     /// the index records no copy counts (built without `--check-genome-uniqueness`).
-    pub(crate) multi_copy_kmers: Option<HashSet<u64>>,
+    pub(crate) multi_copy_kmers: Option<HashSet<u64, S>>,
 }
 
 /// Read a value from the index `meta` table by key.
@@ -197,7 +222,28 @@ fn kmers_has_copies_column(conn: &Connection) -> Result<bool> {
     Ok(false)
 }
 
+/// `load_index_with` for std's default hasher, the form the unit tests call.
+#[cfg(test)]
+#[allow(dead_code)]
 pub(crate) fn load_index(
+    index_path: &Path,
+    k: usize,
+    max_kmer_copies: Option<u32>,
+    track_unique: bool,
+    unique_explicit: bool,
+    skip_version_check: bool,
+) -> Result<FusionIndex> {
+    load_index_with(
+        index_path,
+        k,
+        max_kmer_copies,
+        track_unique,
+        unique_explicit,
+        skip_version_check,
+    )
+}
+
+pub(crate) fn load_index_with<S: BuildHasher + Default>(
     index_path: &Path,
     k: usize,
     max_kmer_copies: Option<u32>,
@@ -208,7 +254,7 @@ pub(crate) fn load_index(
     // implied ones degrade with a warning.
     unique_explicit: bool,
     skip_version_check: bool,
-) -> Result<FusionIndex> {
+) -> Result<FusionIndex<S>> {
     let conn = open_index_read_only(index_path)?;
 
     check_index_identity(&conn, k, skip_version_check)?;
@@ -335,11 +381,11 @@ pub(crate) fn load_index(
     // no-copies load path instead of querying a column it cannot use.
     let need_copies = max_kmer_copies.is_some() || track_unique;
 
-    let mut kmer_to_gene: HashMap<u64, u32> = HashMap::new();
+    let mut kmer_to_gene: HashMap<u64, u32, S> = HashMap::default();
     // Genome-unique k-mer set + per-gene unique totals, built only for the unique-anchor
     // filter. `unique_kmers` lets a per-read scan tell a genuine anchor from a repeat hit;
     // `gene_unique_total` picks the higher-uniqueness partner of a pair.
-    let mut unique_kmers: Option<HashSet<u64>> = track_unique.then(HashSet::new);
+    let mut unique_kmers: Option<HashSet<u64, S>> = track_unique.then(HashSet::default);
     let mut gene_unique_total: Option<Vec<u32>> =
         track_unique.then(|| vec![0u32; gene_names.len()]);
 
@@ -410,14 +456,14 @@ pub(crate) fn load_index(
         }
     }
     // Loaded whatever the run's flags: a small query, and the disclosure it feeds is not optional.
-    let multi_copy_kmers: Option<HashSet<u64>> = if kmers_has_copies_column(&conn)? && {
+    let multi_copy_kmers: Option<HashSet<u64, S>> = if kmers_has_copies_column(&conn)? && {
         let n_with_copies: i64 =
             conn.query_row("SELECT count(genome_copies) FROM kmers", [], |r| r.get(0))?;
         n_total == 0 || n_with_copies > 0
     } {
         let mut stmt = conn.prepare("SELECT kmer_hash FROM kmers WHERE genome_copies > 1")?;
         let mut rows = stmt.query([])?;
-        let mut set = HashSet::new();
+        let mut set = HashSet::default();
         while let Some(row) = rows.next()? {
             let h: i64 = row.get(0)?;
             set.insert(h as u64);

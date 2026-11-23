@@ -246,7 +246,7 @@ impl NamedBreakend {
     }
     /// The partners' common transcription strand, or `.` when they disagree (a tie of genes on
     /// opposite strands has no 5'->3' reading).
-    fn partner_strand(&self, index: &FusionIndex) -> char {
+    fn partner_strand<HS: std::hash::BuildHasher + Sync>(&self, index: &FusionIndex<HS>) -> char {
         let strand = |g: u32| index.gene_strands.get(g as usize).copied().unwrap_or('.');
         let s0 = strand(self.partner_idx());
         if self.partners.iter().all(|&g| strand(g) == s0) {
@@ -278,7 +278,10 @@ impl NamedBreakend {
         self.wall_dir > 0
     }
     /// The call's 5'->3' partner order (see `orient`), from the genes' transcription strands.
-    pub(crate) fn orientation(&self, index: &FusionIndex) -> Orientation {
+    pub(crate) fn orientation<HS: std::hash::BuildHasher + Sync>(
+        &self,
+        index: &FusionIndex<HS>,
+    ) -> Orientation {
         let strand = |g: u32| index.gene_strands.get(g as usize).copied().unwrap_or('.');
         orient(
             strand(self.gene_idx),
@@ -289,7 +292,10 @@ impl NamedBreakend {
     }
     /// (5' gene, 3' gene) when the orientation is determined; the partner side is
     /// `partner_idx()`, displayed as `partner_name`.
-    pub(crate) fn five_three(&self, index: &FusionIndex) -> Option<(u32, u32)> {
+    pub(crate) fn five_three<HS: std::hash::BuildHasher + Sync>(
+        &self,
+        index: &FusionIndex<HS>,
+    ) -> Option<(u32, u32)> {
         match self.orientation(index) {
             Orientation::GeneFivePrime => Some((self.gene_idx, self.partner_idx())),
             Orientation::PartnerFivePrime => Some((self.partner_idx(), self.gene_idx)),
@@ -401,7 +407,10 @@ impl NameReport {
 }
 
 /// Evidence-BAM tags for the named calls' member fragments: (fragment, `NB<n> <gene>`).
-pub(crate) fn evidence_tags(rep: &NameReport, index: &FusionIndex) -> Vec<(Vec<u8>, String)> {
+pub(crate) fn evidence_tags<HS: std::hash::BuildHasher + Sync>(
+    rep: &NameReport,
+    index: &FusionIndex<HS>,
+) -> Vec<(Vec<u8>, String)> {
     let mut out = Vec::new();
     for (i, c) in rep.calls().into_iter().enumerate() {
         let tag = format!("NB{} {}", i + 1, index.gene_names[c.gene_idx as usize]);
@@ -413,9 +422,9 @@ pub(crate) fn evidence_tags(rep: &NameReport, index: &FusionIndex) -> Vec<(Vec<u
 }
 
 /// The calls as the HTML report's named-breakends table shows them (`NB<n>` as in the VCF).
-pub(crate) fn report_entries(
+pub(crate) fn report_entries<HS: std::hash::BuildHasher + Sync>(
     rep: &NameReport,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
 ) -> Vec<crate::fusion_report::NamedEntry> {
     rep.calls()
         .into_iter()
@@ -476,7 +485,10 @@ pub(crate) fn report_entries(
 
 /// The partner as every output names it: the gene, or the tied genes joined by `/` in genomic
 /// order (`GENE1/GENE2`).
-pub(crate) fn partner_name(c: &NamedBreakend, index: &FusionIndex) -> String {
+pub(crate) fn partner_name<HS: std::hash::BuildHasher + Sync>(
+    c: &NamedBreakend,
+    index: &FusionIndex<HS>,
+) -> String {
     c.partners
         .iter()
         .map(|&g| index.gene_names[g as usize].as_str())
@@ -486,12 +498,18 @@ pub(crate) fn partner_name(c: &NamedBreakend, index: &FusionIndex) -> String {
 
 /// The A/B label of a tied call, keyed by the partner index it stands for: `None` when the
 /// partner is one gene.
-fn tie_label(c: &NamedBreakend, index: &FusionIndex) -> Option<(u32, String)> {
+fn tie_label<HS: std::hash::BuildHasher + Sync>(
+    c: &NamedBreakend,
+    index: &FusionIndex<HS>,
+) -> Option<(u32, String)> {
     (c.partners.len() > 1).then(|| (c.partner_idx(), partner_name(c, index)))
 }
 
 /// The call's name: `5'::3'` when the orientation is determined, else gene-index order.
-pub(crate) fn fusion_name(c: &NamedBreakend, index: &FusionIndex) -> String {
+pub(crate) fn fusion_name<HS: std::hash::BuildHasher + Sync>(
+    c: &NamedBreakend,
+    index: &FusionIndex<HS>,
+) -> String {
     let (a, b) = c
         .five_three(index)
         .unwrap_or_else(|| pair_key(c.gene_idx, c.partner_idx()));
@@ -506,7 +524,10 @@ pub(crate) fn fusion_name(c: &NamedBreakend, index: &FusionIndex) -> String {
 }
 
 /// `5to3` when `fusion_name` is in 5'->3' order, `index` when it is in gene-index order.
-pub(crate) fn order_label(c: &NamedBreakend, index: &FusionIndex) -> &'static str {
+pub(crate) fn order_label<HS: std::hash::BuildHasher + Sync>(
+    c: &NamedBreakend,
+    index: &FusionIndex<HS>,
+) -> &'static str {
     if c.five_three(index).is_some() {
         "5to3"
     } else {
@@ -516,7 +537,10 @@ pub(crate) fn order_label(c: &NamedBreakend, index: &FusionIndex) -> &'static st
 
 /// The calls as the call rows (calls parquet and TSV) carry them, `NB<n>` in `calls()` order as
 /// in the VCF and the HTML report.
-pub(crate) fn call_rows(rep: &NameReport, index: &FusionIndex) -> Vec<super::emit::NamedCallRow> {
+pub(crate) fn call_rows<HS: std::hash::BuildHasher + Sync>(
+    rep: &NameReport,
+    index: &FusionIndex<HS>,
+) -> Vec<super::emit::NamedCallRow> {
     rep.calls()
         .into_iter()
         .enumerate()
@@ -592,8 +616,8 @@ struct Refs {
     positions: HashMap<u64, (i64, bool)>,
 }
 
-fn load_bodies(
-    index: &FusionIndex,
+fn load_bodies<HS: std::hash::BuildHasher + Sync>(
+    index: &FusionIndex<HS>,
     fasta: &mut crate::build_fusion_index::IndexedFasta,
 ) -> Result<Vec<Body>> {
     let lens: HashMap<String, usize> = fasta.sequences().into_iter().collect();
@@ -623,10 +647,10 @@ fn load_bodies(
 /// Positions of the needed gene k-mers from the index's `kmer_positions`, each strand read off
 /// the reference at the recorded position (a position whose bases do not spell the k-mer is
 /// dropped).
-fn load_positions(
+fn load_positions<HS: std::hash::BuildHasher + Sync>(
     index_path: &Path,
     needed: &HashSet<u64>,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     bodies: &[Body],
     fasta: &mut crate::build_fusion_index::IndexedFasta,
     k: usize,
@@ -740,7 +764,11 @@ struct Rec {
 }
 
 /// The read's index hits: (offset, canonical, read spells it canonically, gene).
-fn index_hits(seq: &[u8], k: usize, index: &FusionIndex) -> Vec<(usize, u64, bool, u32)> {
+fn index_hits<HS: std::hash::BuildHasher + Sync>(
+    seq: &[u8],
+    k: usize,
+    index: &FusionIndex<HS>,
+) -> Vec<(usize, u64, bool, u32)> {
     kmer_iter_stranded(seq, k)
         .filter_map(|(h, off, fwd)| index.kmer_to_gene.get(&h).map(|&g| (off, h, fwd, g)))
         .collect()
@@ -875,11 +903,11 @@ fn refine_side(
 }
 
 /// B1 for one record against its gene. `None` when it is not a candidate.
-fn candidate(
+fn candidate<HS: std::hash::BuildHasher + Sync>(
     rec_i: usize,
     rec: &Rec,
     k: usize,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     refs: &Refs,
     ref_kmers: &ReferenceKmers,
     min_block: usize,
@@ -1909,7 +1937,11 @@ fn segment(read: &[u8], gene: &[Option<u8>], partner: &[Option<u8>]) -> Seg {
 
 /// Bases from 0-based `pos0` to gene `g`'s annotated body (`tx_start`..`tx_end`, half-open): 0
 /// inside it (C7-051).
-pub(crate) fn dist_to_body(index: &FusionIndex, g: u32, pos0: i64) -> i64 {
+pub(crate) fn dist_to_body<HS: std::hash::BuildHasher + Sync>(
+    index: &FusionIndex<HS>,
+    g: u32,
+    pos0: i64,
+) -> i64 {
     let (lo, hi) = (
         index.gene_tx_start[g as usize],
         index.gene_tx_end[g as usize],
@@ -1933,7 +1965,11 @@ pub(crate) fn dist_to_body(index: &FusionIndex, g: u32, pos0: i64) -> i64 {
 /// or a position only in paddings) are a true tie the annotation cannot break: all are
 /// returned, in genomic order (`tx_start`, then `tx_end`, then gene index), and named together.
 /// Empty when no padded body holds the position.
-pub(crate) fn partners_at(index: &FusionIndex, chrom: &str, pos0: i64) -> Vec<u32> {
+pub(crate) fn partners_at<HS: std::hash::BuildHasher + Sync>(
+    index: &FusionIndex<HS>,
+    chrom: &str,
+    pos0: i64,
+) -> Vec<u32> {
     let on = |g: usize, pad: i64| {
         index.gene_chroms[g] == chrom
             && pos0 >= index.gene_tx_start[g] - pad
@@ -2012,11 +2048,11 @@ fn carry_min(p0: f64, min_block: usize) -> usize {
 
 /// Run the named-breakend path over one BAM.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn run(
+pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
     bam_path: &Path,
     reference: &Path,
     index_path: &Path,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     k: usize,
     ref_kmers: &ReferenceKmers,
     ref_positions: &ReferencePositions,
@@ -2053,7 +2089,10 @@ pub(crate) fn run(
         }
         let offs = hits.iter().filter(|h| h.3 == g1).map(|h| h.0);
         let (gmin, gmax) = offs.fold((usize::MAX, 0), |(a, b), o| (a.min(o), b.max(o)));
-        let kmers: Vec<(u64, usize)> = kmer_iter(&seq, k).collect();
+        // Only runs wholly outside the gene block can qualify: skip the filter inside it.
+        let kmers: Vec<(u64, usize)> = kmer_iter(&seq, k)
+            .filter(|&(_, off)| off <= gmin || off >= gmax)
+            .collect();
         if best_straddle(
             &kmers,
             &|h| !ref_kmers.contains(h),
@@ -2747,10 +2786,10 @@ pub(crate) const TSV_HEADER: &str = "sample_id\tgene\tpartner\tverdict\tname_mar
 /// cluster that yielded no tail and a `short_tail` row per kept cluster whose tail is under the
 /// placement floor. An `unplaced` or `short_tail` row has no partner columns (`NA`) and carries
 /// the tail that could not be placed; a `no_seed` row has neither partner nor tail.
-pub(crate) fn write_tsv(
+pub(crate) fn write_tsv<HS: std::hash::BuildHasher + Sync>(
     rep: &NameReport,
     sample_id: &str,
-    index: &FusionIndex,
+    index: &FusionIndex<HS>,
     path: &Path,
 ) -> Result<()> {
     use std::io::Write;
@@ -2850,7 +2889,7 @@ fn for_each_record(
     policy: crate::read_policy::ReadPolicy,
     mut f: impl FnMut(&[u8], Vec<u8>, &bam::Record),
 ) -> Result<()> {
-    let mut reader = crate::reads_input::open(bam_path, Some(reference))
+    let mut reader = crate::reads_input::open_serial(bam_path, Some(reference))
         .with_context(|| format!("named breakends: failed to open {}", bam_path.display()))?;
     let mut record = bam::Record::new();
     while let Some(r) = reader.read(&mut record) {
