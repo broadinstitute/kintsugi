@@ -39,7 +39,7 @@ pub const CALL_CHANGING: &str = "Call classes and call-changing inputs (CHANGES 
 /// `--version`: the release, then the git commit the binary was built from and whether tracked
 /// files had uncommitted changes (`build.rs`; `unknown` without a `.git` unless the builder sets
 /// `KINTSUGI_GIT_COMMIT`/`KINTSUGI_GIT_DIRTY`). The release stays the second word of the line
-/// (`kintsugi 0.1.33 (commit …, dirty: no)`), which is what the WDLs record.
+/// (`kintsugi 0.1.34 (commit …, dirty: no)`), which is what the WDLs record.
 pub const VERSION_LINE: &str = concat!(
     env!("CARGO_PKG_VERSION"),
     " (commit ",
