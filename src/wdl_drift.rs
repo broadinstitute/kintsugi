@@ -121,6 +121,13 @@ mod tests {
             changes_calls: false,
             why: OUTPUTS_ON,
         },
+        Allowed {
+            input: "cpu",
+            flag: "--threads",
+            changes_calls: false,
+            why: "the pipeline runs on a multi-core machine; outputs do not depend on the thread \
+                  count (tests/call_rows.rs, outputs_are_byte_identical_run_to_run_and_across_threads)",
+        },
     ];
 
     /// Call-changing flags the WDL deliberately does not expose: (flag, why). Every other flag

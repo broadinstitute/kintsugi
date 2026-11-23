@@ -125,9 +125,9 @@ version 1.0
 ##   memory_gb             - Memory in GB (default: 64)
 ##   disk_gb               - Disk space in GB (default: 100)
 ##   preemptible           - Preemptible retries (default: 1)
-##   cpu                   - Threads for the BAM scan (default: 1 = single-threaded, byte-identical).
-##                           >1 scans reference contigs in parallel and requires the BAM/CRAM index
-##                           (input_bam_index is always provided here). Sets both --threads and runtime cpu.
+##   cpu                   - Threads (default: 8). >1 scans reference contigs in parallel and requires
+##                           the BAM/CRAM index (input_bam_index is always provided here); calls are the
+##                           same at any thread count. Sets both --threads and runtime cpu.
 ##
 ## Diagnostic-output toggles (all default `true` except `emit_kmer_hits`, `vcf_pass_only` and
 ## `emit_molecules`):
@@ -449,7 +449,7 @@ workflow KintsugiFusions {
         Int    memory_gb   = 64
         Int    disk_gb     = 100
         Int    preemptible = 1
-        Int    cpu         = 1
+        Int    cpu         = 8
     }
 
     call Fusions {
