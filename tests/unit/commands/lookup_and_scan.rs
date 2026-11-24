@@ -55,6 +55,18 @@ fn lookup_prints_the_canonical_hash_and_the_gene_and_position_of_an_indexed_kmer
     assert_eq!(text, want);
 }
 
+/// The log goes to stderr, so stdout holds the command's output and nothing else (#36).
+#[test]
+fn lookup_prints_no_log_lines_on_stdout() {
+    let g = Genome::new();
+    let idx = g.index(K as u8);
+    let query = g.at(150, 150 + K);
+    let out = kintsugi(&["lookup-kmer", "--index", s(&idx), "--kmer", &query]);
+    assert!(out.status.success());
+    let stdout = String::from_utf8(out.stdout.clone()).unwrap();
+    assert_eq!(stdout, data(out.stdout), "a log line reached stdout:\n{stdout}");
+}
+
 #[test]
 fn lookup_of_an_absent_kmer_prints_a_dotted_row() {
     let g = Genome::new();

@@ -9,6 +9,20 @@ use std::collections::HashSet;
 use std::path::Path;
 use tempfile::TempDir;
 
+/// A failed run's error message: its stderr without the log lines that share it (#36), which name
+/// the run's inputs before any check has fired.
+fn error_text(stderr: &[u8]) -> String {
+    let is_log = |l: &str| {
+        let b = l.as_bytes();
+        b.len() > 20 && b[4] == b'-' && b[7] == b'-' && b[10] == b'T' && b[13] == b':'
+    };
+    String::from_utf8_lossy(stderr)
+        .lines()
+        .filter(|l| !is_log(l))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Zip a breakpoints-TSV data line against the header, giving a column-name lookup.
 /// These tests read the report by NAME rather than by position: keying on position meant
 /// that adding one column silently re-pointed every later index (`bp_b_n` reading
@@ -5424,7 +5438,7 @@ fn marker_metrics_without_a_filter_is_refused_before_anything_is_read() {
         !out.status.success(),
         "the combination must not be accepted"
     );
-    let err = String::from_utf8_lossy(&out.stderr);
+    let err = error_text(&out.stderr);
     assert!(
         err.contains("--marker-metrics needs --reference-kmers"),
         "the error must name both flags and say why: {err}"
@@ -5673,7 +5687,7 @@ fn seed_novel_first_without_a_filter_is_refused() {
         "--seed-novel-first",
     ]);
     assert!(!out.status.success());
-    let err = String::from_utf8_lossy(&out.stderr);
+    let err = error_text(&out.stderr);
     assert!(
         err.contains("--seed-novel-first needs --reference-kmers"),
         "must name both flags and say why: {err}"
@@ -5721,7 +5735,7 @@ fn novel_kmers_output_and_second_pass_without_a_filter_are_refused_at_startup() 
         args.extend(extra);
         let out = run_fusions(&args.iter().map(String::as_str).collect::<Vec<_>>());
         assert!(!out.status.success());
-        let err = String::from_utf8_lossy(&out.stderr);
+        let err = error_text(&out.stderr);
         assert!(
             err.contains(&format!("{flag} needs --reference-kmers")),
             "must name both flags: {err}"

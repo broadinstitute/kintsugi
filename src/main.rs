@@ -62,6 +62,9 @@ fn main() -> Result<()> {
                 .add_directive(tracing::Level::INFO.into()),
         )
         .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
+        // Logs go to stderr, so a command that prints its table to stdout (`--output` omitted)
+        // prints only the table there (#36).
+        .with_writer(std::io::stderr)
         .init();
 
     let cli = Cli::parse();
