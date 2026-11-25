@@ -2075,7 +2075,7 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
     let mut recs: Vec<Rec> = Vec::new();
     let mut needed: HashSet<u64> = HashSet::new();
     let mut n_records = 0usize;
-    for_each_record(bam_path, reference, params.policy, |qname, seq, record| {
+    for_each_record(bam_path, reference, params.policy, |_| true, |qname, seq, record| {
         n_records += 1;
         if fusion_qnames.contains_key(qname) || seq.len() < k + params.min_block {
             return;
@@ -2200,7 +2200,7 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
         .collect();
     let mut frag_reads: HashMap<Vec<u8>, Vec<(String, Vec<u8>)>> = HashMap::new();
     if !need.is_empty() {
-        for_each_record(bam_path, reference, params.policy, |qname, seq, record| {
+        for_each_record(bam_path, reference, params.policy, |q| need.contains(q), |qname, seq, record| {
             if need.contains(qname) {
                 frag_reads.entry(qname.to_vec()).or_default().push({
                     let (mut u, from_name) = record_umi_and_source(record);
@@ -2887,6 +2887,9 @@ fn for_each_record(
     bam_path: &Path,
     reference: &Path,
     policy: crate::read_policy::ReadPolicy,
+    // Read-name filter, tested before the sequence is decoded: a record it rejects is skipped
+    // exactly as if `f` had ignored it, without the decode.
+    wanted: impl Fn(&[u8]) -> bool,
     mut f: impl FnMut(&[u8], Vec<u8>, &bam::Record),
 ) -> Result<()> {
     let mut reader = crate::reads_input::open_serial(bam_path, Some(reference))
@@ -2894,7 +2897,7 @@ fn for_each_record(
     let mut record = bam::Record::new();
     while let Some(r) = reader.read(&mut record) {
         r.context("named breakends: error reading BAM record")?;
-        if !policy.is_calling_read(record.flags()) {
+        if !policy.is_calling_read(record.flags()) || !wanted(record.qname()) {
             continue;
         }
         let mut seq = crate::read_policy::as_sequenced(&record.seq().as_bytes(), record.flags());
