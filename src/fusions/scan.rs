@@ -324,10 +324,9 @@ impl ScanAccumulator {
             return Ok(());
         }
         for (qname, mut hits) in other.qname_to_reads {
-            self.qname_to_reads
-                .entry(qname)
-                .or_default()
-                .append(&mut hits);
+            let mine = self.qname_to_reads.entry(qname).or_default();
+            mine.reserve_exact(hits.len());
+            mine.append(&mut hits);
         }
         Ok(())
     }
@@ -436,10 +435,14 @@ fn scan_record_into<HS: std::hash::BuildHasher + Sync>(
         rh.mate = crate::read_policy::mate_of(record.flags());
         rh.family = capped_family(family_size(record));
         acc.census.note_on_target(rh.gene_idx);
-        acc.qname_to_reads
+        // Exact capacity: a Vec's first push reserves room for four 72-byte hits, and a fragment
+        // averages about two, so most of this table (one entry per fragment) was spare capacity.
+        let hits = acc
+            .qname_to_reads
             .entry(record.qname().to_vec())
-            .or_default()
-            .push(rh);
+            .or_default();
+        hits.reserve_exact(1);
+        hits.push(rh);
         acc.reads_assigned += 1;
 
         // Stream the record itself out to this task's shard. Only gene-hit records are
@@ -988,7 +991,7 @@ pub(super) fn collect_supporting_reads<HS: std::hash::BuildHasher + Sync>(
         let mut own_track: HashMap<(Vec<u8>, bool), String> = HashMap::new();
 
         for src in &sources {
-            let mut reader2 = crate::reads_input::open(src, args.reference.as_deref())
+            let mut reader2 = crate::reads_input::open_serial(src, args.reference.as_deref())
                 .with_context(|| format!("failed to open evidence source: {}", src.display()))?;
             for result in reader2.records() {
                 let mut record = result.context("error reading BAM record in second pass")?;
@@ -1593,10 +1596,10 @@ pub(super) fn run_breakpoint_pass<HS: std::hash::BuildHasher + Sync>(
             let mut rows_written: u64 = 0;
             let mut detail_reads_processed: u64 = 0;
             for src in &sources {
-                let mut reader2 = crate::reads_input::open(src, args.reference.as_deref())
+                let mut reader2 = crate::reads_input::open_serial(src, args.reference.as_deref())
                     .with_context(|| {
-                        format!("failed to open evidence source: {}", src.display())
-                    })?;
+                    format!("failed to open evidence source: {}", src.display())
+                })?;
                 for result in reader2.records() {
                     let record = result.context("error reading BAM record in detail pass")?;
                     detail_reads_processed += 1;

@@ -64,7 +64,11 @@ fn lookup_prints_no_log_lines_on_stdout() {
     let out = kintsugi(&["lookup-kmer", "--index", s(&idx), "--kmer", &query]);
     assert!(out.status.success());
     let stdout = String::from_utf8(out.stdout.clone()).unwrap();
-    assert_eq!(stdout, data(out.stdout), "a log line reached stdout:\n{stdout}");
+    assert_eq!(
+        stdout,
+        data(out.stdout),
+        "a log line reached stdout:\n{stdout}"
+    );
 }
 
 #[test]
