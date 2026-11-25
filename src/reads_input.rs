@@ -172,6 +172,19 @@ pub(crate) fn add_serial_decode_threads(r: &mut bam::Reader, path: &Path) -> Res
     Ok(())
 }
 
+/// Compress a BAM writer's BGZF blocks on the same pool size as [`open_serial`]'s inflate. Each
+/// block is compressed on its own, so the file is the same bytes whatever the pool size; only
+/// how long it takes changes.
+pub(crate) fn add_write_threads(w: &mut bam::Writer, path: &Path) -> Result<()> {
+    let n = SERIAL_DECODE_THREADS.load(Ordering::Relaxed);
+    if n > 0 {
+        w.set_threads(n).with_context(|| {
+            format!("failed to start compression threads for {}", path.display())
+        })?;
+    }
+    Ok(())
+}
+
 /// [`open`] for an indexed (region-fetching) reader.
 pub(crate) fn open_indexed(path: &Path, reference: Option<&Path>) -> Result<bam::IndexedReader> {
     let mut r = bam::IndexedReader::from_path(path)

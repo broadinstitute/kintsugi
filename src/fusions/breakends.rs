@@ -3533,6 +3533,7 @@ pub(crate) fn write_evidence<HS: std::hash::BuildHasher + Sync>(
         let header = bam::Header::from_template(existing.header());
         let mut writer = bam::Writer::from_path(&tmp, &header, bam::Format::Bam)
             .context("failed to create merged evidence BAM")?;
+        crate::reads_input::add_write_threads(&mut writer, &tmp)?;
         let mate_bit = |r: &bam::Record| r.flags() & 0xc0;
         let mut seen: HashSet<(Vec<u8>, u16)> = HashSet::new();
         let mut all: Vec<bam::Record> = Vec::new();

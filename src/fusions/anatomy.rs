@@ -760,20 +760,13 @@ pub(crate) fn arm_ref_runs<HS: std::hash::BuildHasher + Sync>(
         seq.make_ascii_uppercase();
         windows.push(seq);
     }
-    // Window k-mer COUNTS (not sets): uniqueness within the window is load-bearing. Keys
-    // borrow the fetched sequence — a ~1 Mb window holds ~1 M k-mers, and owning each
-    // would be most of the work.
-    let counts: Vec<std::collections::HashMap<&[u8], u32>> = windows
+    // Window k-mer COUNTS (not sets): uniqueness within the window is load-bearing. Only the
+    // contig's own k-mers (both strands) are ever looked up, so only they are counted: each
+    // window is scanned once and adds to the k-mers that are keys (`WindowCounts`), giving every
+    // queried k-mer the count a table of all ~1 M window k-mers would give it.
+    let counts: Vec<WindowCounts> = windows
         .iter()
-        .map(|w| {
-            let mut m: std::collections::HashMap<&[u8], u32> = std::collections::HashMap::new();
-            if w.len() >= k {
-                for off in 0..=w.len() - k {
-                    *m.entry(&w[off..off + k]).or_insert(0) += 1;
-                }
-            }
-            m
-        })
+        .map(|w| WindowCounts::count(contig, w, k))
         .collect();
     let (mut best_a, mut cur_a) = (0usize, 0usize);
     let (mut best_b, mut cur_b) = (0usize, 0usize);
@@ -784,9 +777,7 @@ pub(crate) fn arm_ref_runs<HS: std::hash::BuildHasher + Sync>(
         // one window locus scores 1: its forward form is counted by that locus and its
         // reverse complement occurs nowhere else, or vice versa. Any second locus —
         // either strand — pushes it past 1 and it stops vouching for the arm.
-        let occ = |m: &std::collections::HashMap<&[u8], u32>| {
-            m.get(fwd).copied().unwrap_or(0) + m.get(rev.as_slice()).copied().unwrap_or(0)
-        };
+        let occ = |m: &WindowCounts| m.get(fwd) + m.get(rev.as_slice());
         // Unique in its own window and absent from the other; with one union window, unique
         // in it.
         let (na, nb) = if union {
@@ -1111,6 +1102,89 @@ fn pack_kmer(kmer: &[u8]) -> Option<u64> {
         v = (v << 2) | base_code(b)?;
     }
     Some(v)
+}
+
+/// How often each of a contig's k-mers (both strands) occurs in one reference window, counted by
+/// scanning the window once. `get` answers for those k-mers only (0 for any other), exactly as a
+/// count over every window k-mer would for them. K-mers of unambiguous uppercase bases are packed
+/// (`pack_kmer`) and the window is rolled; any other k-mer is compared by its bytes.
+struct WindowCounts {
+    packed: HashMap<u64, u32, std::hash::BuildHasherDefault<PackedHasher>>,
+    loose: HashMap<Vec<u8>, u32>,
+    k: usize,
+}
+
+impl WindowCounts {
+    fn count(contig: &[u8], window: &[u8], k: usize) -> Self {
+        let mut t = WindowCounts {
+            packed: HashMap::default(),
+            loose: HashMap::new(),
+            k,
+        };
+        if contig.len() >= k {
+            for q in 0..=contig.len() - k {
+                let fwd = &contig[q..q + k];
+                for km in [fwd.to_vec(), revcomp(fwd)] {
+                    match pack_kmer(&km) {
+                        Some(p) => {
+                            t.packed.entry(p).or_insert(0);
+                        }
+                        None => {
+                            t.loose.entry(km).or_insert(0);
+                        }
+                    }
+                }
+            }
+        }
+        if window.len() < k || k == 0 || k > 32 {
+            if window.len() >= k && k > 32 {
+                for off in 0..=window.len() - k {
+                    if let Some(c) = t.loose.get_mut(&window[off..off + k]) {
+                        *c += 1;
+                    }
+                }
+            }
+            return t;
+        }
+        let mask = if k == 32 {
+            u64::MAX
+        } else {
+            (1u64 << (2 * k)) - 1
+        };
+        let (mut v, mut last_bad) = (0u64, -1i64);
+        for (i, &b) in window[..k - 1].iter().enumerate() {
+            match base_code(b) {
+                Some(x) => v = (v << 2) | x,
+                None => last_bad = i as i64,
+            }
+        }
+        for off in 0..=window.len() - k {
+            let end = off + k - 1;
+            match base_code(window[end]) {
+                Some(x) => v = ((v << 2) | x) & mask,
+                None => last_bad = end as i64,
+            }
+            if end as i64 - last_bad >= k as i64 {
+                if let Some(c) = t.packed.get_mut(&v) {
+                    *c += 1;
+                }
+            } else if !t.loose.is_empty() {
+                if let Some(c) = t.loose.get_mut(&window[off..off + k]) {
+                    *c += 1;
+                }
+            }
+        }
+        t
+    }
+
+    /// The window count of `kmer`, one of the contig's k-mers or their reverse complements.
+    fn get(&self, kmer: &[u8]) -> u32 {
+        debug_assert_eq!(kmer.len(), self.k);
+        match pack_kmer(kmer) {
+            Some(p) => self.packed.get(&p).copied().unwrap_or(0),
+            None => self.loose.get(kmer).copied().unwrap_or(0),
+        }
+    }
 }
 
 /// k-mer -> (window, offset) hits, for the k-mers of a pair's contigs only (both strands).
@@ -1754,6 +1828,82 @@ pub(crate) fn count_linking_fragments(
 
 #[cfg(test)]
 mod tests {
+    /// `WindowCounts` must give every contig k-mer (both strands) the count a table of EVERY
+    /// window k-mer gives it — the table `arm_ref_runs` used to build — whatever the bases:
+    /// unambiguous, N, IUPAC, lower case, a window shorter than k, k up to 31.
+    #[test]
+    fn window_counts_equal_a_count_of_every_window_kmer() {
+        use std::collections::HashMap;
+        let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut rnd = |n: u64| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x % n
+        };
+        let pick = |alphabet: &[u8], r: u64| alphabet[(r as usize) % alphabet.len()];
+        for case in 0..400 {
+            let k = [1usize, 3, 5, 7, 15, 21, 31][case % 7];
+            // Mostly ACGT; some cases sprinkle N, other IUPAC codes and lower case. A small
+            // alphabet window (case % 3 == 0) makes repeats, so counts above 1 occur.
+            let wlen = (rnd(600) as usize) + if case % 11 == 0 { 0 } else { k };
+            let rich: &[u8] = if case % 5 == 0 {
+                b"ACGTNacgtRY"
+            } else {
+                b"ACGT"
+            };
+            let small: &[u8] = b"AC";
+            let window: Vec<u8> = (0..wlen)
+                .map(|_| {
+                    let r = rnd(1000);
+                    if case % 3 == 0 {
+                        pick(small, r)
+                    } else {
+                        pick(rich, r)
+                    }
+                })
+                .collect();
+            // Contigs: a stretch of the window (so k-mers hit), its reverse complement, or
+            // random bases; occasionally shorter than k.
+            let contig: Vec<u8> = match case % 4 {
+                0 if window.len() > k + 2 => {
+                    let a = rnd((window.len() - k) as u64) as usize;
+                    let b = (a + k + rnd(80) as usize).min(window.len());
+                    window[a..b].to_vec()
+                }
+                1 if window.len() > k + 2 => {
+                    let a = rnd((window.len() - k) as u64) as usize;
+                    let b = (a + k + rnd(80) as usize).min(window.len());
+                    revcomp(&window[a..b])
+                }
+                _ => (0..(rnd(120) as usize))
+                    .map(|_| pick(rich, rnd(1000)))
+                    .collect(),
+            };
+            let mut all: HashMap<&[u8], u32> = HashMap::new();
+            if window.len() >= k {
+                for off in 0..=window.len() - k {
+                    *all.entry(&window[off..off + k]).or_insert(0) += 1;
+                }
+            }
+            let wc = WindowCounts::count(&contig, &window, k);
+            if contig.len() >= k {
+                for q in 0..=contig.len() - k {
+                    let fwd = &contig[q..q + k];
+                    let rev = revcomp(fwd);
+                    for km in [fwd, rev.as_slice()] {
+                        assert_eq!(
+                            wc.get(km),
+                            all.get(km).copied().unwrap_or(0),
+                            "case {case}, k {k}, k-mer {}",
+                            String::from_utf8_lossy(km)
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     /// Audit 7 C7-062: `anatomy_detail` in the contig as WRITTEN. Written from the stored frame
     /// it is `detail()`; written reverse-complemented, each segment's contig span is mirrored,
     /// its strand negated, its indel positions mirrored, and the segments come in the written

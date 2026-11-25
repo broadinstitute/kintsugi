@@ -205,9 +205,45 @@ impl StageProgress {
 /// One shard per task because the parallel driver scans regions concurrently; a single
 /// shared writer would serialise them. Shards are concatenated logically by the readers.
 pub(super) struct EvidenceSpill {
-    writer: bam::Writer,
+    /// Opened on this task's first gene-hit record: most regions of an hg38 header (alts,
+    /// decoys, unplaced contigs) have none, and every shard otherwise compressed a copy of the
+    /// whole header for nothing.
+    writer: Option<bam::Writer>,
+    header: bam::Header,
     path: std::path::PathBuf,
     n_written: u64,
+}
+
+/// When pass 1 spilled but no task wrote a record, leave one empty shard: the later passes read
+/// the shards when there are any and the source BAM otherwise, as they did when every task
+/// opened a shard up front.
+fn ensure_a_shard(
+    acc: &mut ScanAccumulator,
+    dir: &std::path::Path,
+    header: &bam::Header,
+) -> Result<()> {
+    if acc.shards.is_empty() {
+        let path = dir.join("kintsugi_evidence_empty.bam");
+        let w = open_shard(&path, header)?;
+        crate::out_file::close_bam(w, &path, "evidence shard")?;
+        acc.shards.push(path);
+    }
+    Ok(())
+}
+
+/// Open one evidence shard. A temporary file, read back by this run and deleted with it, so it
+/// is written at the fastest compression level: the records read back are the same at any level.
+fn open_shard(path: &std::path::Path, header: &bam::Header) -> Result<bam::Writer> {
+    let mut w = bam::Writer::from_path(path, header, bam::Format::Bam)
+        .with_context(|| format!("failed to open evidence shard: {}", path.display()))?;
+    w.set_compression_level(bam::CompressionLevel::Fastest)
+        .with_context(|| {
+            format!(
+                "failed to set evidence shard compression: {}",
+                path.display()
+            )
+        })?;
+    Ok(w)
 }
 
 pub(super) struct ScanAccumulator {
@@ -277,10 +313,9 @@ impl ScanAccumulator {
         header: &bam::Header,
     ) -> Result<Self> {
         let path = dir.join(format!("kintsugi_evidence_{tag:04}.bam"));
-        let writer = bam::Writer::from_path(&path, header, bam::Format::Bam)
-            .with_context(|| format!("failed to open evidence shard: {}", path.display()))?;
         self.spill = Some(EvidenceSpill {
-            writer,
+            writer: None,
+            header: header.clone(),
             path,
             n_written: 0,
         });
@@ -296,9 +331,12 @@ impl ScanAccumulator {
                 sp.path.display()
             );
             // A failed close would leave the shard short of its last block, and pass 2 would
-            // read the clean prefix as the whole evidence set.
-            crate::out_file::close_bam(sp.writer, &sp.path, "evidence shard")?;
-            self.shards.push(sp.path);
+            // read the clean prefix as the whole evidence set. A task that wrote nothing has no
+            // shard: it would hold no record.
+            if let Some(writer) = sp.writer {
+                crate::out_file::close_bam(writer, &sp.path, "evidence shard")?;
+                self.shards.push(sp.path);
+            }
         }
         Ok(())
     }
@@ -452,10 +490,15 @@ fn scan_record_into<HS: std::hash::BuildHasher + Sync>(
             // A failed shard write is not recoverable — the evidence set would be
             // silently incomplete and every downstream count wrong — so record it and
             // let the caller surface it rather than dropping the read on the floor.
-            if sp.writer.write(record).is_ok() {
-                sp.n_written += 1;
-            } else {
-                sp.n_written = u64::MAX; // poison: checked when the shard is closed
+            if sp.writer.is_none() && sp.n_written != u64::MAX {
+                match open_shard(&sp.path, &sp.header) {
+                    Ok(w) => sp.writer = Some(w),
+                    Err(_) => sp.n_written = u64::MAX, // poison: checked when the shard is closed
+                }
+            }
+            match sp.writer.as_mut().map(|w| w.write(record)) {
+                Some(Ok(())) => sp.n_written += 1,
+                _ => sp.n_written = u64::MAX, // poison: checked when the shard is closed
             }
         }
     }
@@ -588,6 +631,11 @@ pub(super) fn pass1_scan<HS: std::hash::BuildHasher + Sync>(
     for local in locals {
         merged.merge(local?)?;
     }
+    if let Some(dir) = spill_dir {
+        let reader = open_indexed_for_scan(args)?;
+        let hdr = bam::Header::from_template(reader.header());
+        ensure_a_shard(&mut merged, dir, &hdr)?;
+    }
     Ok(merged)
 }
 
@@ -673,6 +721,10 @@ fn pass1_scan_serial<HS: std::hash::BuildHasher + Sync>(
     }
 
     acc.finish_spill()?;
+    if let Some(dir) = spill_dir {
+        let hdr = bam::Header::from_template(reader.header());
+        ensure_a_shard(&mut acc, dir, &hdr)?;
+    }
     Ok(acc)
 }
 
@@ -963,10 +1015,12 @@ pub(super) fn collect_supporting_reads<HS: std::hash::BuildHasher + Sync>(
         );
         // BAM writer only when --reads-output was requested.
         let mut writer = match args.reads_output.as_ref() {
-            Some(path) => Some(
-                bam::Writer::from_path(path, &header, bam::Format::Bam)
-                    .with_context(|| format!("failed to create output BAM: {}", path.display()))?,
-            ),
+            Some(path) => Some({
+                let mut w = bam::Writer::from_path(path, &header, bam::Format::Bam)
+                    .with_context(|| format!("failed to create output BAM: {}", path.display()))?;
+                crate::reads_input::add_write_threads(&mut w, path)?;
+                w
+            }),
             None => None,
         };
         // One TSV line per primary read of each fusion-supporting fragment (--fusion-fragments-output).

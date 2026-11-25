@@ -944,6 +944,7 @@ pub(crate) fn merge_into_evidence_bam(
         let header = bam::Header::from_template(reader.header());
         let mut writer = bam::Writer::from_path(&tmp, &header, bam::Format::Bam)
             .context("failed to create merged evidence BAM")?;
+        crate::reads_input::add_write_threads(&mut writer, &tmp)?;
         let sortpos = |r: &bam::Record| -> (u32, i64) {
             let tid = r.tid();
             if tid < 0 {
