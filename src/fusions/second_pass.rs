@@ -258,8 +258,10 @@ pub(super) fn c_table(
     k: usize,
     ref_kmers: &ReferenceKmers,
     geometry: &super::contig_geometry::Geometry,
-) -> HashMap<u64, Vec<CEntry>> {
-    let mut ctable: HashMap<u64, Vec<CEntry>> = HashMap::new();
+) -> HashMap<u64, Vec<CEntry>, crate::fusion_index::KmerBuild> {
+    // Keyed by canonical k-mer and only ever looked up (`get`), never iterated, so the hasher
+    // cannot change an output; the k-mer hasher is far cheaper than SipHash per lookup.
+    let mut ctable: HashMap<u64, Vec<CEntry>, crate::fusion_index::KmerBuild> = HashMap::default();
     for (&pk, contigs) in assembled {
         for (ci, contig) in contigs.iter().enumerate() {
             let Some(jx) = contig.junction_pos else {
