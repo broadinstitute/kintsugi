@@ -2137,11 +2137,24 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
     let t_pos = t0.elapsed().as_secs_f64();
 
     // ---- B1 with sequence-defined walls ----
-    let all: Vec<Cand> = recs
-        .iter()
-        .enumerate()
-        .filter_map(|(i, r)| candidate(i, r, k, index, &refs, ref_kmers, params.min_block))
-        .collect();
+    // `candidate` reads only its record and shared, unchanging inputs, so the records are judged
+    // on a pool of `params.threads` workers; an indexed collect keeps `recs` order, which is the
+    // order the candidates had when judged one after another.
+    let all: Vec<Cand> = {
+        use rayon::prelude::*;
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(params.threads.max(1))
+            .build()
+            .context("named breakends: failed to build the candidate thread pool")?
+            .install(|| {
+                recs.par_iter()
+                    .enumerate()
+                    .filter_map(|(i, r)| {
+                        candidate(i, r, k, index, &refs, ref_kmers, params.min_block)
+                    })
+                    .collect()
+            })
+    };
     // Pre-strike candidates by fragment, for the junction-consistency test.
     let mut by_frag: HashMap<&[u8], Vec<usize>> = HashMap::new();
     for (ci, c) in all.iter().enumerate() {
