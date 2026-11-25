@@ -1362,7 +1362,7 @@ dependencies = [
 
 [[package]]
 name = "kintsugi"
-version = "0.1.34"
+version = "0.1.35"
 dependencies = [
  "anyhow",
  "arrow 53.4.1",
