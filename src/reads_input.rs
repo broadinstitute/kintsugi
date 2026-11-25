@@ -153,6 +153,13 @@ pub(crate) fn set_serial_decode_threads(threads: usize) {
 /// the pool sized by [`set_serial_decode_threads`]. Records come back in file order.
 pub(crate) fn open_serial(path: &Path, reference: Option<&Path>) -> Result<bam::Reader> {
     let mut r = open(path, reference)?;
+    add_serial_decode_threads(&mut r, path)?;
+    Ok(r)
+}
+
+/// Give an already-open streaming reader the BGZF pool of [`open_serial`]. Only how blocks are
+/// inflated changes; records come back in file order, as before.
+pub(crate) fn add_serial_decode_threads(r: &mut bam::Reader, path: &Path) -> Result<()> {
     let n = SERIAL_DECODE_THREADS.load(Ordering::Relaxed);
     if n > 0 {
         r.set_threads(n).with_context(|| {
@@ -162,7 +169,7 @@ pub(crate) fn open_serial(path: &Path, reference: Option<&Path>) -> Result<bam::
             )
         })?;
     }
-    Ok(r)
+    Ok(())
 }
 
 /// [`open`] for an indexed (region-fetching) reader.

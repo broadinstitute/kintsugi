@@ -3504,7 +3504,7 @@ pub(crate) fn write_evidence<HS: std::hash::BuildHasher + Sync>(
     }
 
     // Targeted pass: collect both mates of each member qname.
-    let mut reader = crate::reads_input::open(bam_path, reference)
+    let mut reader = crate::reads_input::open_serial(bam_path, reference)
         .with_context(|| format!("breakend evidence: failed to open {}", bam_path.display()))?;
     let mut new_records: Vec<bam::Record> = Vec::new();
     let mut record = bam::Record::new();
@@ -3916,7 +3916,7 @@ pub(crate) fn evidence_pileups<HS: std::hash::BuildHasher + Sync>(
     }
 
     // One targeted pass: collect both mates of each spec's member fragments.
-    let mut reader = crate::reads_input::open(bam_path, reference)
+    let mut reader = crate::reads_input::open_serial(bam_path, reference)
         .with_context(|| format!("evidence pileups: failed to open {}", bam_path.display()))?;
     let tnames: Vec<String> = {
         let hdr = reader.header();

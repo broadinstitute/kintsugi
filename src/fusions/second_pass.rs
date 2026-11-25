@@ -450,6 +450,7 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
             .set_reference(fa)
             .context("second pass: set_reference failed")?;
     }
+    crate::reads_input::add_serial_decode_threads(&mut reader, bam_path)?;
     let mut record = bam::Record::new();
     while let Some(r) = reader.read(&mut record) {
         r.context("second pass: error reading BAM record")?;

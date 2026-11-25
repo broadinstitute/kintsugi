@@ -988,7 +988,7 @@ pub(super) fn collect_supporting_reads<HS: std::hash::BuildHasher + Sync>(
         let mut own_track: HashMap<(Vec<u8>, bool), String> = HashMap::new();
 
         for src in &sources {
-            let mut reader2 = crate::reads_input::open(src, args.reference.as_deref())
+            let mut reader2 = crate::reads_input::open_serial(src, args.reference.as_deref())
                 .with_context(|| format!("failed to open evidence source: {}", src.display()))?;
             for result in reader2.records() {
                 let mut record = result.context("error reading BAM record in second pass")?;
@@ -1593,7 +1593,7 @@ pub(super) fn run_breakpoint_pass<HS: std::hash::BuildHasher + Sync>(
             let mut rows_written: u64 = 0;
             let mut detail_reads_processed: u64 = 0;
             for src in &sources {
-                let mut reader2 = crate::reads_input::open(src, args.reference.as_deref())
+                let mut reader2 = crate::reads_input::open_serial(src, args.reference.as_deref())
                     .with_context(|| {
                         format!("failed to open evidence source: {}", src.display())
                     })?;
