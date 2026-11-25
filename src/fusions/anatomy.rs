@@ -1828,6 +1828,82 @@ pub(crate) fn count_linking_fragments(
 
 #[cfg(test)]
 mod tests {
+    /// `WindowCounts` must give every contig k-mer (both strands) the count a table of EVERY
+    /// window k-mer gives it — the table `arm_ref_runs` used to build — whatever the bases:
+    /// unambiguous, N, IUPAC, lower case, a window shorter than k, k up to 31.
+    #[test]
+    fn window_counts_equal_a_count_of_every_window_kmer() {
+        use std::collections::HashMap;
+        let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut rnd = |n: u64| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x % n
+        };
+        let pick = |alphabet: &[u8], r: u64| alphabet[(r as usize) % alphabet.len()];
+        for case in 0..400 {
+            let k = [1usize, 3, 5, 7, 15, 21, 31][case % 7];
+            // Mostly ACGT; some cases sprinkle N, other IUPAC codes and lower case. A small
+            // alphabet window (case % 3 == 0) makes repeats, so counts above 1 occur.
+            let wlen = (rnd(600) as usize) + if case % 11 == 0 { 0 } else { k };
+            let rich: &[u8] = if case % 5 == 0 {
+                b"ACGTNacgtRY"
+            } else {
+                b"ACGT"
+            };
+            let small: &[u8] = b"AC";
+            let window: Vec<u8> = (0..wlen)
+                .map(|_| {
+                    let r = rnd(1000);
+                    if case % 3 == 0 {
+                        pick(small, r)
+                    } else {
+                        pick(rich, r)
+                    }
+                })
+                .collect();
+            // Contigs: a stretch of the window (so k-mers hit), its reverse complement, or
+            // random bases; occasionally shorter than k.
+            let contig: Vec<u8> = match case % 4 {
+                0 if window.len() > k + 2 => {
+                    let a = rnd((window.len() - k) as u64) as usize;
+                    let b = (a + k + rnd(80) as usize).min(window.len());
+                    window[a..b].to_vec()
+                }
+                1 if window.len() > k + 2 => {
+                    let a = rnd((window.len() - k) as u64) as usize;
+                    let b = (a + k + rnd(80) as usize).min(window.len());
+                    revcomp(&window[a..b])
+                }
+                _ => (0..(rnd(120) as usize))
+                    .map(|_| pick(rich, rnd(1000)))
+                    .collect(),
+            };
+            let mut all: HashMap<&[u8], u32> = HashMap::new();
+            if window.len() >= k {
+                for off in 0..=window.len() - k {
+                    *all.entry(&window[off..off + k]).or_insert(0) += 1;
+                }
+            }
+            let wc = WindowCounts::count(&contig, &window, k);
+            if contig.len() >= k {
+                for q in 0..=contig.len() - k {
+                    let fwd = &contig[q..q + k];
+                    let rev = revcomp(fwd);
+                    for km in [fwd, rev.as_slice()] {
+                        assert_eq!(
+                            wc.get(km),
+                            all.get(km).copied().unwrap_or(0),
+                            "case {case}, k {k}, k-mer {}",
+                            String::from_utf8_lossy(km)
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     /// Audit 7 C7-062: `anatomy_detail` in the contig as WRITTEN. Written from the stored frame
     /// it is `detail()`; written reverse-complemented, each segment's contig span is mirrored,
     /// its strand negated, its indel positions mirrored, and the segments come in the written
