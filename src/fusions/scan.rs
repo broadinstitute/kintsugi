@@ -324,10 +324,9 @@ impl ScanAccumulator {
             return Ok(());
         }
         for (qname, mut hits) in other.qname_to_reads {
-            self.qname_to_reads
-                .entry(qname)
-                .or_default()
-                .append(&mut hits);
+            let mine = self.qname_to_reads.entry(qname).or_default();
+            mine.reserve_exact(hits.len());
+            mine.append(&mut hits);
         }
         Ok(())
     }
@@ -436,10 +435,11 @@ fn scan_record_into<HS: std::hash::BuildHasher + Sync>(
         rh.mate = crate::read_policy::mate_of(record.flags());
         rh.family = capped_family(family_size(record));
         acc.census.note_on_target(rh.gene_idx);
-        acc.qname_to_reads
-            .entry(record.qname().to_vec())
-            .or_default()
-            .push(rh);
+        // Exact capacity: a Vec's first push reserves room for four 72-byte hits, and a fragment
+        // averages about two, so most of this table (one entry per fragment) was spare capacity.
+        let hits = acc.qname_to_reads.entry(record.qname().to_vec()).or_default();
+        hits.reserve_exact(1);
+        hits.push(rh);
         acc.reads_assigned += 1;
 
         // Stream the record itself out to this task's shard. Only gene-hit records are
