@@ -2075,48 +2075,54 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
     let mut recs: Vec<Rec> = Vec::new();
     let mut needed: HashSet<u64> = HashSet::new();
     let mut n_records = 0usize;
-    for_each_record(bam_path, reference, params.policy, |_| true, |qname, seq, record| {
-        n_records += 1;
-        if fusion_qnames.contains_key(qname) || seq.len() < k + params.min_block {
-            return;
-        }
-        let hits = index_hits(&seq, k, index);
-        let Some((g1, n1, n2)) = top_genes(&hits) else {
-            return;
-        };
-        if n1 < params.min_anchor || n2 >= params.min_anchor {
-            return;
-        }
-        let offs = hits.iter().filter(|h| h.3 == g1).map(|h| h.0);
-        let (gmin, gmax) = offs.fold((usize::MAX, 0), |(a, b), o| (a.min(o), b.max(o)));
-        // Only runs wholly outside the gene block can qualify: skip the filter inside it.
-        let kmers: Vec<(u64, usize)> = kmer_iter(&seq, k)
-            .filter(|&(_, off)| off <= gmin || off >= gmax)
-            .collect();
-        if best_straddle(
-            &kmers,
-            &|h| !ref_kmers.contains(h),
-            gmin,
-            gmax,
-            true,
-            true,
-            k,
-            params.min_block,
-        )
-        .is_none()
-        {
-            return;
-        }
-        needed.extend(hits.iter().filter(|h| h.3 == g1).map(|h| h.1));
-        let (umi, umi_from_name) = record_umi_and_source(record);
-        recs.push(Rec {
-            qname: qname.to_vec(),
-            umi,
-            umi_from_name,
-            seq,
-            gene: g1,
-        });
-    })?;
+    for_each_record(
+        bam_path,
+        reference,
+        params.policy,
+        |_| true,
+        |qname, seq, record| {
+            n_records += 1;
+            if fusion_qnames.contains_key(qname) || seq.len() < k + params.min_block {
+                return;
+            }
+            let hits = index_hits(&seq, k, index);
+            let Some((g1, n1, n2)) = top_genes(&hits) else {
+                return;
+            };
+            if n1 < params.min_anchor || n2 >= params.min_anchor {
+                return;
+            }
+            let offs = hits.iter().filter(|h| h.3 == g1).map(|h| h.0);
+            let (gmin, gmax) = offs.fold((usize::MAX, 0), |(a, b), o| (a.min(o), b.max(o)));
+            // Only runs wholly outside the gene block can qualify: skip the filter inside it.
+            let kmers: Vec<(u64, usize)> = kmer_iter(&seq, k)
+                .filter(|&(_, off)| off <= gmin || off >= gmax)
+                .collect();
+            if best_straddle(
+                &kmers,
+                &|h| !ref_kmers.contains(h),
+                gmin,
+                gmax,
+                true,
+                true,
+                k,
+                params.min_block,
+            )
+            .is_none()
+            {
+                return;
+            }
+            needed.extend(hits.iter().filter(|h| h.3 == g1).map(|h| h.1));
+            let (umi, umi_from_name) = record_umi_and_source(record);
+            recs.push(Rec {
+                qname: qname.to_vec(),
+                umi,
+                umi_from_name,
+                seq,
+                gene: g1,
+            });
+        },
+    )?;
     // A read-name "UMI" pass 1 decided is the sample barcode (raw values, sample-wide:
     // `molecules::UmiCensus`) is no tag: those records are untagged here, and in the fragment
     // scan below. Never decided here, on this subset: a cluster of 20+ copies of ONE molecule
@@ -2213,17 +2219,23 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
         .collect();
     let mut frag_reads: HashMap<Vec<u8>, Vec<(String, Vec<u8>)>> = HashMap::new();
     if !need.is_empty() {
-        for_each_record(bam_path, reference, params.policy, |q| need.contains(q), |qname, seq, record| {
-            if need.contains(qname) {
-                frag_reads.entry(qname.to_vec()).or_default().push({
-                    let (mut u, from_name) = record_umi_and_source(record);
-                    if params.umi.ignores(&u, from_name) {
-                        u.clear();
-                    }
-                    (u, seq)
-                });
-            }
-        })?;
+        for_each_record(
+            bam_path,
+            reference,
+            params.policy,
+            |q| need.contains(q),
+            |qname, seq, record| {
+                if need.contains(qname) {
+                    frag_reads.entry(qname.to_vec()).or_default().push({
+                        let (mut u, from_name) = record_umi_and_source(record);
+                        if params.umi.ignores(&u, from_name) {
+                            u.clear();
+                        }
+                        (u, seq)
+                    });
+                }
+            },
+        )?;
     }
     // Molecule ids for the walk: the fragment's tag, or the fragment itself when untagged.
     let mut mol_ids: HashMap<String, usize> = HashMap::new();

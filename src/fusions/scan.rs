@@ -437,7 +437,10 @@ fn scan_record_into<HS: std::hash::BuildHasher + Sync>(
         acc.census.note_on_target(rh.gene_idx);
         // Exact capacity: a Vec's first push reserves room for four 72-byte hits, and a fragment
         // averages about two, so most of this table (one entry per fragment) was spare capacity.
-        let hits = acc.qname_to_reads.entry(record.qname().to_vec()).or_default();
+        let hits = acc
+            .qname_to_reads
+            .entry(record.qname().to_vec())
+            .or_default();
         hits.reserve_exact(1);
         hits.push(rh);
         acc.reads_assigned += 1;
@@ -1595,8 +1598,8 @@ pub(super) fn run_breakpoint_pass<HS: std::hash::BuildHasher + Sync>(
             for src in &sources {
                 let mut reader2 = crate::reads_input::open_serial(src, args.reference.as_deref())
                     .with_context(|| {
-                        format!("failed to open evidence source: {}", src.display())
-                    })?;
+                    format!("failed to open evidence source: {}", src.display())
+                })?;
                 for result in reader2.records() {
                     let record = result.context("error reading BAM record in detail pass")?;
                     detail_reads_processed += 1;

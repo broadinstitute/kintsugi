@@ -135,16 +135,14 @@ pub(super) fn fragment_support<HS: std::hash::BuildHasher + Sync>(
 /// are drawn from exactly one set of molecules.
 pub(super) fn orphan_fragments_from(
     claims: &crate::fusion_breakpoints::ClaimMap,
-    qname_to_reads: &HashMap<Vec<u8>, Vec<ReadHit>>,
-    // qname -> pair key, already restricted to the pairs that survived filtering.
+    // qname -> pair key, already restricted to the pairs that survived filtering. Its keys are
+    // a subset of pass 1's fragments, so walking them visits exactly the fragments the old walk
+    // over every pass-1 fragment counted; the per-label sums do not depend on visiting order.
     qname_to_pair: &HashMap<Vec<u8>, (u32, u32)>,
     fusion_label: &HashMap<(u32, u32), String>,
 ) -> HashMap<String, i32> {
     let mut orphans: HashMap<String, i32> = HashMap::new();
-    for qname in qname_to_reads.keys() {
-        let Some(&(ga, gb)) = qname_to_pair.get(qname) else {
-            continue;
-        };
+    for (qname, &(ga, gb)) in qname_to_pair {
         let Some(label) = fusion_label.get(&(ga, gb)) else {
             continue;
         };

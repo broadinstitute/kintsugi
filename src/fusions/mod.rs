@@ -850,6 +850,12 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
             fusion_qnames.insert(qname, label.clone());
         }
     }
+    // Pass 1's per-fragment table has no reader after aggregation (the orphan count walks
+    // `fusion_pairs`, whose keys come from it). It is the run's largest structure, so it is
+    // freed here, before the concurrent middle stages, on a thread of its own: the drop walks
+    // every fragment and frees two blocks each, which is work no output waits on.
+    let n_fragments_total = qname_to_reads.len();
+    std::thread::spawn(move || drop(qname_to_reads));
 
     // Second BAM pass (every run): collect the supporting reads of every candidate fragment.
     // Its inspection outputs, the evidence BAM (--reads-output) and the per-fragment TSV
@@ -1552,8 +1558,7 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
     // Every metric a junction decision consults, counted over that junction's OWN claimed
     // fragments. Built from the same claim map the breakpoint accumulators route on, so a
     // contig's support counts and its breakpoint estimates describe one set of molecules.
-    let orphan_fragments =
-        orphan_fragments_from(&claims, &qname_to_reads, &fusion_pairs, &fusion_label);
+    let orphan_fragments = orphan_fragments_from(&claims, &fusion_pairs, &fusion_label);
     // Surface the orphans on the record. Counted over the same fragment set and claim map
     // the contig metrics were built from, so `n_unassembled_fragments` and the per-contig
     // counts always agree about which fragments were accounted for.
@@ -2593,12 +2598,11 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
     // temporary uBAM guard still remove their files when this function returns.
     info!(
         n_kmers = index.kmer_to_gene.len(),
-        n_fragments = qname_to_reads.len(),
+        n_fragments = n_fragments_total,
         "all outputs written; leaving in-memory state for the OS to reclaim at exit"
     );
     std::mem::forget((
         index,
-        qname_to_reads,
         fusion_qnames,
         fusion_pairs,
         coherent_qnames,
@@ -3110,8 +3114,7 @@ mod tests {
             vec![["claimed".to_string()].into_iter().collect()],
         );
 
-        let orphans =
-            orphan_fragments_from(&claims, &qname_to_reads, &qname_to_pair, &fusion_label);
+        let orphans = orphan_fragments_from(&claims, &qname_to_pair, &fusion_label);
 
         let orphan_total = orphans.get(&label).copied().unwrap_or(0);
         assert_eq!(orphan_total, 2, "two fragments placed nowhere");
@@ -3144,8 +3147,7 @@ mod tests {
 
         // No claims entry for this label at all — nothing assembled.
         let claims = crate::fusion_breakpoints::ClaimMap::new();
-        let orphans =
-            orphan_fragments_from(&claims, &qname_to_reads, &qname_to_pair, &mk_fusion_label());
+        let orphans = orphan_fragments_from(&claims, &qname_to_pair, &mk_fusion_label());
         assert_eq!(
             orphans.get(&label).copied().unwrap_or(0),
             2,
