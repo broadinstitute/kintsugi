@@ -29,6 +29,31 @@ pub(crate) fn reverse_complement(kmer: u64, klen: usize) -> u64 {
     rc & ((1u64 << (2 * klen)) - 1)
 }
 
+/// Call `f` with the canonical form of every k-mer exactly one substitution away from `kmer`.
+///
+/// Gives the same set of canonical neighbours as substituting on both `kmer` and its reverse
+/// complement: a substitution on the reverse strand is the reverse complement of the matching
+/// substitution on the forward strand, and both have one canonical form. So one strand is
+/// enumerated, and each neighbour's reverse complement is made by editing `rc(kmer)` at the
+/// mirrored position instead of reversing the whole neighbour.
+#[inline]
+pub(crate) fn for_each_ed1_neighbor_canonical(kmer: u64, k: usize, mut f: impl FnMut(u64)) {
+    let rc = reverse_complement(kmer, k);
+    for pos_k in 0..k {
+        let shift = 2 * (k - 1 - pos_k);
+        let rc_shift = 2 * pos_k;
+        let orig = (kmer >> shift) & 3;
+        let fwd_clear = kmer & !(3u64 << shift);
+        let rc_clear = rc & !(3u64 << rc_shift);
+        for delta in [1u64, 2, 3] {
+            let base = orig ^ delta;
+            let nbr_fwd = fwd_clear | (base << shift);
+            let nbr_rc = rc_clear | ((3 ^ base) << rc_shift);
+            f(nbr_fwd.min(nbr_rc));
+        }
+    }
+}
+
 /// Return all canonical k-mers reachable from `kmer` by exactly 1..=`max_dist`
 /// single-base substitutions (in DNA space), excluding `kmer` itself.
 ///
@@ -1968,6 +1993,11 @@ pub fn build_fusion_index(args: &BuildFusionIndexArgs) -> Result<()> {
 
         let fasta_path = args.fasta.clone();
         let ed = args.edit_distance_filter;
+        // The scan only asks "is this a candidate?", hundreds of times per genome k-mer, so it
+        // uses its own copy of the candidate keys with the k-mer hasher instead of SipHash.
+        let candidates: HashSet<u64, crate::fusion_index::KmerBuild> =
+            kmer_to_gene.keys().copied().collect();
+        let candidates = &candidates;
         let need_counts = args.check_genome_uniqueness;
 
         // Each parallel task opens its own IndexedFasta (its file cursor is per-reader, so created
@@ -2010,7 +2040,7 @@ pub fn build_fusion_index(args: &BuildFusionIndexArgs) -> Result<()> {
 
                 for (kmer, pos) in kmer_iter(&seq, k) {
                     // Genome-uniqueness copy counting and per-copy BED annotation.
-                    if need_counts && kmer_to_gene.contains_key(&kmer) {
+                    if need_counts && candidates.contains(&kmer) {
                         let cnt = local_counts.entry(kmer).or_insert(0);
                         *cnt = cnt.saturating_add(1);
 
@@ -2026,29 +2056,19 @@ pub fn build_fusion_index(args: &BuildFusionIndexArgs) -> Result<()> {
                     }
 
                     // Edit-distance filter: enumerate neighbors of this genome k-mer
-                    // and reject any that are candidates. The d=1 path is inlined to
-                    // avoid allocating a Vec for every genome k-mer (3B × 138 calls).
+                    // and reject any that are candidates. The d=1 path avoids allocating a
+                    // Vec for every genome k-mer and visits each canonical neighbour once.
                     if ed == 1 {
-                        let rc = reverse_complement(kmer, k);
-                        for &strand in &[kmer, rc] {
-                            for pos_k in 0..k {
-                                let shift = 2 * (k - 1 - pos_k);
-                                let orig = (strand >> shift) & 3;
-                                for delta in [1u64, 2, 3] {
-                                    let nbr_fwd =
-                                        (strand & !(3u64 << shift)) | ((orig ^ delta) << shift);
-                                    let canonical = nbr_fwd.min(reverse_complement(nbr_fwd, k));
-                                    if kmer_to_gene.contains_key(&canonical) {
-                                        local_rejects.insert(canonical);
-                                    }
-                                }
+                        for_each_ed1_neighbor_canonical(kmer, k, |canonical| {
+                            if candidates.contains(&canonical) {
+                                local_rejects.insert(canonical);
                             }
-                        }
+                        });
                     } else if ed > 1 {
                         // General d>1: accepts a Vec allocation per genome k-mer,
                         // which is tolerable since d>1 is rarely used in practice.
                         for neighbor in hamming_neighbors_canonical(kmer, k, ed) {
-                            if kmer_to_gene.contains_key(&neighbor) {
+                            if candidates.contains(&neighbor) {
                                 local_rejects.insert(neighbor);
                             }
                         }
@@ -2346,6 +2366,61 @@ pub fn build_fusion_index(args: &BuildFusionIndexArgs) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+
+    /// The single-strand ed=1 enumeration yields exactly the canonical neighbour set of the
+    /// previous two-strand loop, for random k-mers at several k (including palindromes).
+    #[test]
+    fn ed1_neighbors_match_the_two_strand_enumeration() {
+        fn two_strand(kmer: u64, k: usize) -> std::collections::BTreeSet<u64> {
+            let mut out = std::collections::BTreeSet::new();
+            let rc = reverse_complement(kmer, k);
+            for &strand in &[kmer, rc] {
+                for pos_k in 0..k {
+                    let shift = 2 * (k - 1 - pos_k);
+                    let orig = (strand >> shift) & 3;
+                    for delta in [1u64, 2, 3] {
+                        let nbr = (strand & !(3u64 << shift)) | ((orig ^ delta) << shift);
+                        out.insert(nbr.min(reverse_complement(nbr, k)));
+                    }
+                }
+            }
+            out
+        }
+        let mut x: u64 = 0x2545_F491_4F6C_DD1D;
+        let mut next = || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        };
+        let mut n = 0;
+        for &k in &[1usize, 2, 4, 5, 12, 22, 23, 31] {
+            let mask = (1u64 << (2 * k)) - 1;
+            let mut kmers: Vec<u64> = (0..2000).map(|_| next() & mask).collect();
+            // even-k palindromes: a half followed by its reverse complement
+            if k % 2 == 0 {
+                for _ in 0..200 {
+                    let h = k / 2;
+                    let half = next() & ((1u64 << (2 * h)) - 1);
+                    kmers.push((half << (2 * h)) | reverse_complement(half, h));
+                }
+            }
+            for kmer in kmers {
+                for km in [kmer, reverse_complement(kmer, k), kmer.min(reverse_complement(kmer, k))] {
+                    let mut got = std::collections::BTreeSet::new();
+                    let mut calls = 0;
+                    for_each_ed1_neighbor_canonical(km, k, |c| {
+                        got.insert(c);
+                        calls += 1;
+                    });
+                    assert_eq!(calls, 3 * k);
+                    assert_eq!(got, two_strand(km, k), "k={k} kmer={km:#x}");
+                    n += 1;
+                }
+            }
+        }
+        assert!(n > 40_000);
+    }
     use super::*;
 
     /// The fixed chromosome order (audit 7 C7-062): by number, then X, Y, M, then any other
