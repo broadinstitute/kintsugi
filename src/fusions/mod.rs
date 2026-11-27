@@ -1439,8 +1439,9 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
     // joins neither: C6-004). Applied after measurement so the organic metrics stay organic.
     let mut recruited_names: HashMap<(u32, u32), std::collections::HashSet<String>> =
         HashMap::new();
-    // The junction-VAF recruit tier's names: every spanning recruit of a contig under the flood
-    // cap, credited or not (`SecondPass::vaf_confirmed`).
+    // The junction-VAF recruit tier's names: every candidate of a contig under the flood cap that
+    // passes the credit's sequence test (it spans the junction and a read holds the crossing
+    // block), recounts and sub-floor recruits included (`SecondPass::vaf_confirmed`).
     let mut vaf_recruit_names: HashMap<(u32, u32), std::collections::HashSet<String>> =
         HashMap::new();
     // qname -> XC composition, for the report's recruited-row disclosure.
