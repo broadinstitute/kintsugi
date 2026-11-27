@@ -935,7 +935,8 @@ pub(super) fn collect_supporting_reads<HS: std::hash::BuildHasher + Sync>(
     HashMap<(u32, u32), Vec<AsmRead>>,
     HashMap<(u32, u32), Vec<crate::fusion_report::ReadMeta>>,
 )> {
-    // Per-fusion supporting-read sequences, accumulated for de-novo assembly (--fusion-contigs-output).
+    // Per-fusion supporting-read sequences, accumulated for de-novo assembly on every run (calling
+    // is keyed on the assembled junctions; not only for --fusion-contigs-output).
     let mut contig_reads: HashMap<(u32, u32), Vec<AsmRead>> = HashMap::new();
     // Per-fusion supporting reads with the metadata the HTML report / junction caller need (name, XV
     // family size, mate side, alignment locus). Populated for --fusion-html-report / --fusion-junction-calls.

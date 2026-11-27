@@ -41,7 +41,8 @@ const MIN_OVERLAP: usize = 25;
 /// Agreement required across that overlap. Not 1.0: the two mates are independent observations
 /// of the same molecule and disagree at sequencing errors.
 const MIN_IDENTITY: f64 = 0.90;
-/// A candidate must beat every other candidate by this many matching bases. A tandem repeat
+/// The best candidate's score (matches minus mismatches) must beat every other candidate's by
+/// at least this much. A tandem repeat
 /// inside the insert offers several plausible offsets, and picking one on a hair's difference
 /// would clip real sequence; an ambiguous pair is left untrimmed instead.
 const MIN_MARGIN: usize = 5;

@@ -420,7 +420,8 @@ fn count_extents<'a>(
 /// one base (a UMI sequencing error, a split family), or that carries no `RX` where the original
 /// does, is its own molecule here, and its reads are another observation for assembly coverage,
 /// while the counts, seeing its footprint repeated, can add nothing for it. Exact-tag grouping
-/// is kept for v0.1.26; grouping by tag or footprint is a later change. The rules:
+/// is the current rule (it was kept, not revisited, in later releases); grouping by tag or
+/// footprint would be a separate, call-changing change. The rules:
 ///
 /// - a fragment's reads (one read name) are one molecule (its two mates are two observations
 ///   of it, [`assembly_observations`]);
