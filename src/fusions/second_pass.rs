@@ -153,7 +153,7 @@ pub(crate) struct SecondPass {
     pub(crate) recruits: HashMap<((u32, u32), usize), Vec<Recruit>>,
     /// (pair_key, contig ordinal) -> credited recruits counted as molecules by place and tag
     /// (`fusion_junctions::recruit_molecules`, C7-003, F1-1): what the floor sees.
-    /// 0 for a flood-capped contig.
+    /// 0 for a flood-capped contig, and 0 for one below the reproducibility floor.
     pub(crate) n_recruited: HashMap<((u32, u32), usize), usize>,
     /// (pair_key, contig ordinal) -> UMI-deduplicated count, BEFORE the flood cap, of the fragments
     /// with a qualifying block of the contig's C k-mers that are not pass-1 molecules and carry
@@ -165,7 +165,8 @@ pub(crate) struct SecondPass {
     pub(crate) n_recruit_raw: HashMap<((u32, u32), usize), usize>,
     /// (pair_key, contig ordinal) -> distinct genomic start positions among the recruited
     /// fragments (min mapped position per fragment; unmapped fragments contribute none).
-    /// 0 for a flood-capped contig. Disclosure only — never consumed by a verdict gate.
+    /// 0 for a flood-capped contig, and 0 for one below the reproducibility floor. Disclosure
+    /// only — never consumed by a verdict gate.
     pub(crate) n_recruit_starts: HashMap<((u32, u32), usize), usize>,
     /// Recruits not credited because they are a molecule pass 1 already counted on the same
     /// contig ([`recounts`]: X-1 with the organic identity, C7-003), over every contig.
@@ -572,9 +573,10 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
     }
 
     // UMI dedup per contig (distinct tags count once, untagged fragments as themselves),
-    // then THE FLOOD CAP: a contig with more deduplicated fragments carrying a qualifying block
-    // (spanning or not) than the ceiling is matching repeats, not a junction, and loses its
-    // recruits entirely.
+    // then THE FLOOD CAP: a contig with more deduplicated fragments that carry the junction (a
+    // read holding the crossing block, `carries_junction`; spanning or not; pass-1 molecules
+    // excluded) than the ceiling is matching repeats, not a junction, and loses its recruits
+    // entirely.
     // Everything downstream of this point — evidence tags, report rows, extension, the
     // BAM merge — is built from the survivors only, so a flood contributes nothing but
     // its n_recruit_raw disclosure.
