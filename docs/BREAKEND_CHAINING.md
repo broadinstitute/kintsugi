@@ -301,7 +301,7 @@ merges only the tolerance made (`n_breakend_error_merges`).
 ### B3 — the cluster's foreign consensus (`breakends.rs`)
 
 No breakend contig is assembled: at real-junction depth the greedy walk ends at the
-junction (docs/ALIGNMENT_FREE_BREAKENDS.md, implementation notes). Each surviving cluster's
+junction (docs/ALIGNMENT_FREE_BREAKENDS.md, "Why a pileup, not an assembly"). Each surviving cluster's
 members are oriented gene-left, placed at the offset their shared straddle k-mers dictate, and
 piled up from the junction outward while at least two molecules cover a position, one vote per
 molecule, the base a strict majority of them carry with at least two votes, else `N`

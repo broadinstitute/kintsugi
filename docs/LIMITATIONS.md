@@ -84,7 +84,7 @@ placement depends on which of its k-mers the positions sidecar's sampling stride
 can withhold a placement but never moves one, so it can cost a bridged call and never misplace
 one. How short is too short is set by the positions sidecar's sampling stride and the named path's
 placement floor; each run record gives the values in force, and ALIGNMENT_FREE_BREAKENDS.md
-explains the arithmetic ("Known limitation (audit 7 C7-005)"). See also BREAKEND_CHAINING.md,
+explains the arithmetic ("Known limitation: short arms"). See also BREAKEND_CHAINING.md,
 Scope limits.
 
 ### L6. Genes in tandem repeats are named, not placed

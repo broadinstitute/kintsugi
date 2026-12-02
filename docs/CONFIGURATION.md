@@ -220,7 +220,7 @@ and lengths only. At load,
   place depends on the stride. A run with the gate off warns once. Provenance records the stride
   (`reference_positions_sample_mod`). Even at stride 4 a short foreign arm (about 40 bases or
   fewer past the wall) can go unplaced and so cost a bridged call; the stride never misplaces
-  an arm (known limitation: docs/ALIGNMENT_FREE_BREAKENDS.md, C7-005);
+  an arm (known limitation: docs/ALIGNMENT_FREE_BREAKENDS.md, "Known limitation: short arms");
 - refuses breakend naming and breakend chaining on a fusion index without gene strands (a legacy
   index, reachable only with `--skip-version-check` or an edited file): chaining's panel-overlap
   demotion needs the gene spans only a stranded index loads;

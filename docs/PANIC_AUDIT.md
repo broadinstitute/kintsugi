@@ -9,20 +9,13 @@ and classified. A line is a site when it is not a `//` comment, contains `.unwra
 followed by a `mod` item, which is the rule `tests/panic_audit.rs` applies. Indexing, slicing and
 arithmetic overflow can panic too; they are not scanned.
 
-Regenerated for v0.1.29, after the documentation audit found the table stale again: the header said
-60 sites while the table listed 57 (the count fell to 59, 58 and 57 over three commits and the
-header did not follow), most line numbers had drifted, and two rows quoted code that had since
-changed (`src/fusion_junctions.rs`, now `SpanTarget::of`; `src/genotype/mod.rs`, now `.boundary`).
-An earlier regeneration followed an audit that found unlisted sites and drifted line numbers. The
-header count below is the number of table rows.
+The header count below is the number of table rows.
 
 What the guard checks: `tests/panic_audit.rs` matches every site to a row by its file and the
 call text the row quotes (the site's line, trimmed; `\|` for `|`, and a quote ending `...` is a
 prefix of a long line), so a new site, a removed one, or a site that replaces another in the same
 file fails it, while an edit that only moves a site does not. Both tables below are read, the
-`assert!` one included. Line numbers are as of the last refresh and are not checked. *Change after
-v0.1.29 (documentation audit A1-16, A1-17):* it compared per-file counts only and did not count
-`assert!`. Two limits of its scan rule: it does not count `todo!` or `unimplemented!` (none is
+`assert!` one included. Line numbers are not checked. Two limits of its scan rule: it does not count `todo!` or `unimplemented!` (none is
 outside tests), and it stops reading a file at the first `#[cfg(test)]` + `mod` pair wherever that
 sits. `src/main.rs` declares
 the test-only `wdl_drift` module at line 44, so a site added to `main.rs` below that line would not
@@ -31,9 +24,7 @@ be counted (none is there now).
 **Result: 64 sites, 64 INVARIANT, 0 INPUT-REACHABLE.** Input-facing paths
 return `anyhow::Result` with context throughout, and none of the 64 sites can fire on malformed
 input. The `assert!` in `kmer::kmer_iter` (`src/kmer.rs:92`) is unreachable from input: every
-command that takes `--kmer-size` checks it on entry, `genotype` through clap's range 1..=31
-(*change after v0.1.29:* `genotype` read it unchecked, and a value outside 1..=31 stopped the
-run with `k must be 1..=31` instead of an error message). Any NEW panic site added to a
+command that takes `--kmer-size` checks it on entry, `genotype` through clap's range 1..=31. Any NEW panic site added to a
 non-test path should be justified against this table in review.
 
 | site | call | justification |
