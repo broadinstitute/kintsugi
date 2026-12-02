@@ -14,8 +14,9 @@ crosses it rather than inferring it; a bridged call is two such observed breaken
 inference, from the reference, of the segment between them (the two one-gene call classes are
 step 6 below; every term is defined in [docs/GLOSSARY.md](docs/GLOSSARY.md)).
 
-Named for the Japanese art of repairing broken pottery with gold — the break is not
-hidden; it is the visible part.
+Named for the Japanese art of repairing broken pottery with lacquer and powdered metal, which
+traces exactly where the piece broke. Kintsugi does the same for a genome: it finds where DNA
+broke and rejoined, and shows the join.
 
 ## How it works
 
