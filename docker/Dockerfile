@@ -71,4 +71,9 @@ RUN ldconfig
 # Copy the kintsugi binary
 COPY --from=builder /build/target/release/kintsugi /usr/local/bin/kintsugi
 
+# The license travels with the image: at its root, and as the OCI license label (the full text
+# is /LICENSE; it is not a standard SPDX license, hence the LicenseRef).
+COPY LICENSE /LICENSE
+LABEL org.opencontainers.image.licenses="LicenseRef-Kintsugi-NonCommercial"
+
 ENTRYPOINT ["kintsugi"]

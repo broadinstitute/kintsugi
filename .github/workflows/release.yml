@@ -177,6 +177,10 @@ jobs:
             type=semver,pattern={{version}},value=${{ needs.resolve.outputs.tag }}
             type=semver,pattern={{major}}.{{minor}},value=${{ needs.resolve.outputs.tag }},enable=${{ needs.resolve.outputs.latest_minor == 'true' }}
             type=raw,value=latest,enable=${{ needs.resolve.outputs.latest == 'true' }}
+          # The license is not one GitHub recognises, so the action would write an empty license
+          # label over the Dockerfile's; set it here too (the full text is /LICENSE in the image).
+          labels: |
+            org.opencontainers.image.licenses=LicenseRef-Kintsugi-NonCommercial
 
       # The Docker build context has no .git; the commit reaches build.rs as a build arg, so the
       # image's reports and provenance name the exact commit, not only the version.
