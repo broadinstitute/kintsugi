@@ -1,12 +1,10 @@
 # Glossary
 
 This page defines every term of art in Kintsugi's documents, `--help` text and outputs, once.
-Each entry gives the meaning the code implements (v0.1.29), the unit where the term is a count,
+Each entry gives the meaning the code implements, the unit where the term is a count,
 the default where it is a threshold, and the document section that holds the fuller account
 ("defined here" when none does). An HTML comment after an entry names the code (a path under `src/`, with the function or
-constant where one is named) that a maintainer can re-read to verify it; a comment beginning `audit:` records
-a place where a source document says something the code does not do, so the documentation fix
-can reconcile it. The entry always states the code's meaning.
+constant where one is named) that a maintainer can re-read to verify it.
 
 Read the documentation in this order: this glossary; [ARCHITECTURE.md](ARCHITECTURE.md) (how
 a BAM becomes calls); [FUSION_FILTER.md](FUSION_FILTER.md) (the verdict, check by check);
@@ -67,10 +65,7 @@ the same minimum over whole-fragment extents and exact tags, with no recruits.
 fragments with copies collapsed, by each counter's own copy rule (the pair path's minimum above
 plus credited recruits; the breakend and named routes' minimum; the named keep rule's exact
 tags plus untagged read names). A molecule is an independent fragment; the help text and the
-documents say "molecules" for it. (Rule decided after v0.1.29, documentation audit question 7d,
-revised: the count flags that named another unit were renamed, for example
-`--min-supporting-reads` was renamed `--min-supporting-fragments` and `--min-contig-fragments`
-was renamed `--min-contig-molecules`, with no aliases; output columns likewise.)
+documents say "molecules" for it. Every count flag and output column is named for its unit.
 
 **Spanning and straddling.** A fragment spans a junction when its matched k-mer footprint covers
 both ends of `junction_interval` (crosses `junction_offset` when the interval is NA). A
@@ -120,7 +115,7 @@ reported, and nothing drops rows.
 never a call. `lowfrag` is a contig floor failure, the pair rollup for any contig-level
 rejection, and the breakend floor failure. A gate is one check; "the junction gate" is
 `junction_pass`, which reads `n_independent`, not the spanning fragment names `n_spanning`
-(`KS_NSPAN_RAW`), since audit 7 C7-004. Floors (`--min-contig-molecules`, `--min-coherent-fragments`,
+(`KS_NSPAN_RAW`). Floors (`--min-contig-molecules`, `--min-coherent-fragments`,
 `--min-arm-kmer-run`, `--min-distinct-starts`) are off at `0`; ceilings (`--max-contig-mm-rate`,
 `--max-contig-dup-ratio`) are strictest at `0` and off at the literal `off`. Defined in:
 FUSION_FILTER.md, The decision; The pair verdict is a rollup; Floors and ceilings use opposite
@@ -144,7 +139,7 @@ gene) first; every measurement and verdict reads that frame. It is **written** 5
 junction reads a 5' partner (the contigs FASTA's `orientation` = `5to3`, `five_prime_gene` on the
 left), else as stored (`index`), and every contig position in the outputs (the junction TSV's
 contig-frame columns, the contigs FASTA, the novel k-mers, molecules and seams TSVs, `KS_CONTIG`,
-the report) indexes the written sequence (*change after v0.1.28, audit 7 C7-062*: as stored).
+the report) indexes the written sequence.
 Defined in: OUTPUTS.md, Junction calls TSV; FUSION_FILTER.md, introduction.
 
 **Microhomology** is bases at the join that both references spell exactly; both walls include
@@ -217,7 +212,7 @@ least 2 agreeing k-mers. Defined here.
 **arm**\
 Three senses: a contig arm (one gene's stretch on a junction contig: `run_a`, `shortarm`); a
 breakend arm (gene-to-foreign junction of a bridge, counted in molecules: `--bridge-min-arm-molecules`,
-`arm_seq`; audit 8 ACC-5); a
+`arm_seq`); a
 genotype reference arm (`--arm-window`, `arm_a`). Defined here.
 
 **arm_seq** (`arm_wall`, `arm_junction`, `arm_voting_umis`)\
@@ -247,17 +242,14 @@ overlap 15 or more bases with at most one mismatch. Defined in: BREAKEND_CHAININ
 Emit-only diagnostic, one row per pair candidate: the chimera-background fit's typical
 (geometric-mean) counts for the pair's gene sizes in reads and in molecules, the ratio
 `supporting_fragments / typical_background_fragments`, and the Poisson support score of the call contig's
-`n_footprints` against the molecule line. No verdict reads them. *New after v0.1.28 (audit 7
-C7-015):* they were the calls TSV's `expected_background` and `enrichment` and the contigs FASTA's
-`score`. Defined in: OUTPUTS.md, Background TSV.
+`n_footprints` against the molecule line. No verdict reads them. Defined in: OUTPUTS.md, Background TSV.
 <!-- fusion_noise.rs NOISE_MODEL_MIN_POINTS support_score -->
 
 **benchmark-guided threshold**\
 A call-changing threshold set where development cases fell, not derived from the mechanism it
 guards: the wall share (50%), `--second-pass-min-recruit-molecules` (2), `--second-pass-min-block` (8),
-`--bridge-min-arm-molecules` (4) and `BRACKET_TOLERANCE` (50 bp), each labelled with the derived
-rule planned to replace it. Defined in: FUSION_FILTER.md, Benchmark-guided thresholds (audit 7
-C7-017).
+`--bridge-min-arm-molecules` (4) and `BRACKET_TOLERANCE` (50 bp), each stated with the derived
+rule that could replace it (none is built). Defined in: FUSION_FILTER.md, Benchmark-guided thresholds.
 
 **best-fit competition** (claimant)\
 Before measurement the contigs of a pair compete for each fragment (mates together): it goes to
@@ -358,7 +350,7 @@ non-default configurations.
 bases; toward the bases neither reference spells where walls cross; on a named breakend, the
 contiguous run of equally likely walls next to `POS`; on a bridge arm's or lone breakend's
 foreign end, `0,u` or `-u,0` for the `u` bases next to the segment where the molecules agreed on
-no base, audit 8 G1-1). `HOMLEN`/`HOMSEQ`: the shared bases at that boundary, on the forward
+no base). `HOMLEN`/`HOMSEQ`: the shared bases at that boundary, on the forward
 strand. Defined in: VCF_OUTPUT.md, Microhomology; INFO keys (`CIPOS`).
 
 **default configuration**\
@@ -384,8 +376,7 @@ CONFIGURATION.md, Inputs the method assumes.
 
 **consensus wall** (wall-share guard; `unwalled`)\
 A breakend's modal wall when at least half the straddle cluster's molecules have their own wall
-there (`n_wall_molecules` / `n_cluster_molecules`; 10% of its reads until v0.1.28, audit 8 G1-3
-and audit 7 C7-017); else the breakend is `unwalled` and never chained. Defined in: OUTPUTS.md,
+there (`n_wall_molecules` / `n_cluster_molecules`); else the breakend is `unwalled` and never chained. Defined in: OUTPUTS.md,
 Breakends TSV; FUSION_FILTER.md, Benchmark-guided thresholds.
 <!-- fusions/breakends.rs WALL_MIN_SUPPORT_PER -->
 
@@ -404,8 +395,7 @@ header (`len`).
 
 **contig_strand**\
 `+`: the contig as written reads `gene_a` first, both genes in sense (every row with a 5'
-partner, since the contig is written 5'->3'); `.`: no 5' partner, the contig as stored. `-` (the
-reverse complement) until v0.1.28, audit 7 C7-062. Defined in: OUTPUTS.md, Junction calls TSV.
+partner, since the contig is written 5'->3'); `.`: no 5' partner, the contig as stored. Defined in: OUTPUTS.md, Junction calls TSV.
 
 **control subtraction** (`--control`)\
 Every k-mer of an unrelated library's novel-runs TSV is removed from genotype signatures.
@@ -435,12 +425,11 @@ OUTPUTS.md, HTML report.
 **determinism**\
 At `--threads 1`, identical inputs and parameters give byte-identical outputs, apart from
 `run_resources` (the QC JSON's and the HTML report's copy) and the HTML report's timestamp unless
-`SOURCE_DATE_EPOCH` is set. At v0.1.28 the second pass's recruit count could depend on hash-map
-order (audit 8 G3-1, fixed). Defined in: CONFIGURATION.md, Determinism.
+`SOURCE_DATE_EPOCH` is set. Defined in: CONFIGURATION.md, Determinism.
 
 **dominant junction** (isoform 0)\
 The pair's junction with the most spanning fragments. It can differ from the representative
-junction, which `filter_reason` reads (*change after v0.1.29:* it read this one). Defined in: OUTPUTS.md, Calls parquet.
+junction, which `filter_reason` reads. Defined in: OUTPUTS.md, Calls parquet.
 <!-- fusion_junctions.rs -->
 
 **duplicate** (duplicate-flagged)\
@@ -470,13 +459,9 @@ OUTPUTS.md, HTML report.
 Every read of every supporting fragment, credited recruits and breakend members. Tags: pair,
 label track, mate's track, recruit, breakend membership. Defined in: OUTPUTS.md, Evidence BAM.
 
-**expected_background**, **enrichment** (until v0.1.28)\
-Moved to the Background TSV as `typical_background_fragments` and `fragment_ratio` (audit 7 C7-015).
-See Background TSV.
-
 **experimental sv**\
-Intragenic SV caller outside the fusion caller. Research use only. Not validated (the status wording decided after v0.1.28, documentation audit question 7e;
-the events TSV's first line and the run's log carry that sentence). Defined in: OUTPUTS.md, Experimental SV
+Intragenic SV caller outside the fusion caller. Research use only. Not validated (the events TSV's first line and the run's log carry that
+sentence). Defined in: OUTPUTS.md, Experimental SV
 events TSV.
 
 **filter** (pair rollup; `filter`, `pair_filter`)\
@@ -498,8 +483,8 @@ A read base whose k-mers name the other gene than the contig's label there; `--f
 
 **flood cap** (`--second-pass-max-recruit-molecules`, `n_recruit_raw`)\
 Default 50 (`0` disables): junction-carrying candidate records, counted by exact tag, spanning
-or not; above it every recruit is discarded. A fixed count, kept in v0.1.29 (audit 7 C7-011): a
-statistical rule is noted there, unmeasured. Defined in: FUSION_FILTER.md, The decision; Known
+or not; above it every recruit is discarded. A fixed count: a statistical rule is noted there, not
+built or measured. Defined in: FUSION_FILTER.md, The decision; Known
 limitation: the flood cap is a fixed count.
 <!-- fusions/second_pass.rs -->
 
@@ -595,8 +580,7 @@ Calling records whose CIGAR hard-clips bases, which were never scanned. Defined 
 QC JSON.
 
 **highdup**\
-Contig verdict: `dup_ratio` above `--max-contig-dup-ratio` (default `off`; 1.0 until v0.1.28,
-which could never fire: audit 7 C7-104). Defined in:
+Contig verdict: `dup_ratio` above `--max-contig-dup-ratio` (default `off`). Defined in:
 FUSION_FILTER.md, The decision.
 
 **hit** (k-mer hit)\
@@ -639,8 +623,8 @@ A member fragment carries a named junction when a record, re-cut at the named wa
 the tail. Defined in: BREAKEND_CHAINING.md, Named breakends.
 
 **junction gate** (`junction_pass`, spanning gate)\
-Own verdict `PASS` and `n_independent` at least `--min-junction-spanning-molecules` (3); since audit 7
-C7-004 it does not read the spanning fragment names `n_spanning`. Sets
+Own verdict `PASS` and `n_independent` at least `--min-junction-spanning-molecules` (3); it does not read the spanning
+fragment names `n_spanning`. Sets
 `n_pass_junctions`, the representative, the anatomy and VCF `FILTER`; never the pair `filter`.
 Defined in: OUTPUTS.md, Junction calls TSV.
 <!-- fusion_junctions.rs junction_passes -->
@@ -649,7 +633,7 @@ Defined in: OUTPUTS.md, Junction calls TSV.
 See Coordinate words. Defined in: OUTPUTS.md, Junction calls TSV.
 
 **junction_offset** (`junction`)\
-See Coordinate words; in the contig as written (audit 7 C7-062). Defined in: OUTPUTS.md,
+See Coordinate words; in the contig as written. Defined in: OUTPUTS.md,
 Junction calls TSV.
 <!-- fusion_assembly.rs -->
 
@@ -744,7 +728,7 @@ is 5. Defined in: `fusions --help`.
 
 **mismatch**\
 Contig verdict: `mm_rate` above `--max-contig-mm-rate` (0.005), a pooled rate with no error
-model (at the support floor about five mismatches; known limitation, audit 7 C7-021). Defined
+model (at the support floor about five mismatches; known limitation). Defined
 in: FUSION_FILTER.md, The decision; Known limitation: the mismatch ceiling is a pooled rate.
 
 **modal diagonal** (`PLACE_MIN_KMER_HITS`)\
@@ -790,8 +774,7 @@ Pair rollup: no junction contig assembled. Defined in: FUSION_FILTER.md, The pai
 rollup.
 
 **noise model** (`model`)\
-The background fit behind the Background TSV's `typical_background_*` columns (until v0.1.28,
-`expected_background`); not fitted below 20 points. Defined in:
+The background fit behind the Background TSV's `typical_background_*` columns; not fitted below 20 points. Defined in:
 OUTPUTS.md, QC JSON.
 <!-- fusion_noise.rs -->
 
@@ -817,8 +800,7 @@ the count table. Defined in: OUTPUTS.md, Junction calls TSV; Contigs FASTA heade
 
 **n_wall_molecules** (`n_cluster_molecules`)\
 Breakends TSV: the independent molecules walled at the breakend's wall, over those of its whole
-straddle cluster: the wall-share guard's ratio, `unwalled` below 50%. *Added after v0.1.28 (audit
-8 G1-3, G1-4).* Defined in: OUTPUTS.md, Breakends TSV.
+straddle cluster: the wall-share guard's ratio, `unwalled` below 50%. Defined in: OUTPUTS.md, Breakends TSV.
 
 **nuclear primary contigs** (primary contigs)\
 Primary: 1-22, X, Y, M. Nuclear primary: 1-22, X, Y, for the sidecar and certificate. Defined
@@ -834,7 +816,7 @@ asserts.
 
 **one_locus** (`KS_ONE_LOCUS`)\
 Yes when a gene's reference spells the contig to its end, or explains it across the junction as
-well as the junction does; NA when unreadable. Both rules stay in v0.1.29 (audit 7 C7-018).
+well as the junction does; NA when unreadable.
 Defined in: FUSION_FILTER.md, The decision.
 <!-- fusions/contig_geometry.rs -->
 
@@ -847,8 +829,7 @@ and `KS_STARTS`; `independent()` adds credited recruits after. Defined here.
 Contigs FASTA token and junction TSV column: `5to3`, the contig is written 5'->3' (its 5' gene,
 `five_prime_gene`, on the left in sense; reverse-complemented from its assembled sequence where
 that read both genes antisense); `index`, no 5' partner, written as assembled. Every contig
-position in the outputs indexes the written sequence (Coordinate words, Contig frames). *Added
-after v0.1.28 (audit 7 C7-062).* Defined in: OUTPUTS.md, Contigs FASTA header; Junction calls
+position in the outputs indexes the written sequence (Coordinate words, Contig frames). Defined in: OUTPUTS.md, Contigs FASTA header; Junction calls
 TSV.
 
 **orientation_conflict** (`KS_NAME_CONFLICT`)\
@@ -879,7 +860,7 @@ Breakends TSV.
 
 **panel-unique** (set-unique; `panel_unique_arm`, `KS_PANEL_UNIQUE`)\
 In one panel gene only, possibly many genome copies. A `--panel-unique-genes` name not in the
-index gene set is an error (audit 8 G4-3). Defined in: CONFIGURATION.md, The fusion index recipe.
+index gene set is an error. Defined in: CONFIGURATION.md, The fusion index recipe.
 
 **partner** (`n_tie`)\
 The panel gene whose body holds the tail's first base; a tie is `GENE1/GENE2`. Defined in:
@@ -936,8 +917,7 @@ VCF_OUTPUT.md, Coordinates and orientation.
 A DuckDB of where each genome-unique k-mer of the nuclear primary contigs sits, sampled by hash
 (stored when the hash modulo `sample_mod` is 0; default stride 4, which
 `--require-artifact-fingerprints` enforces). Breakend placement and the certificate read it. The
-stride withholds a short foreign arm's placement and never moves one (known limitation, audit 7
-C7-005). "Sidecar" alone also names the provenance file and the k-mer filter.
+stride withholds a short foreign arm's placement and never moves one (ALIGNMENT_FREE_BREAKENDS.md, "Known limitation: short arms"). "Sidecar" alone also names the provenance file and the k-mer filter.
 Defined in: ALIGNMENT_FREE_BREAKENDS.md, The sidecar.
 
 **primary record**\
@@ -979,8 +959,7 @@ k-mers and it is no pass-1 fragment or recount. Credited when it also spans, pas
 guard, and its contig is under the flood cap and at the reproducibility floor. Credited recruits
 are counted by place and tag, in an order-free way: records with the same exact tag anywhere, or
 with both ends within 2 bases and tags within one base, are one molecule (chains included); an
-untagged record at a tagged one's place is its copy; never more than the flood cap's count
-(audit 8 G3-1, G3-6). Defined in: FUSION_FILTER.md, The decision.
+untagged record at a tagged one's place is its copy; never more than the flood cap's count. Defined in: FUSION_FILTER.md, The decision.
 <!-- fusion_junctions.rs recruit_molecules; fusions/second_pass.rs -->
 
 **reference window** (`--anatomy-pad`)\
@@ -1030,7 +1009,7 @@ OUTPUTS.md, Contigs FASTA header.
 **run_resources**\
 QC JSON block, written last: `peak_rss_mb`, `threads` (as resolved) and `wall_s`, what the run
 cost; the one field that varies between reruns of one input, set aside by the byte-identity
-tests. *Added after v0.1.28.* Defined in: OUTPUTS.md, QC JSON; CONFIGURATION.md, Determinism.
+tests. Defined in: OUTPUTS.md, QC JSON; CONFIGURATION.md, Determinism.
 
 **same-junction rule**\
 A named call IS a pair junction when its gene's wall is within 2 bases of that gene's contig wall
@@ -1046,10 +1025,6 @@ Defined in: FUSION_FILTER.md, The decision.
 `--sample-id`, else the BAM header's one `@RG SM`. Defined in: CONFIGURATION.md, Inputs the method
 assumes.
 
-**score** (until v0.1.28)\
-The contigs FASTA's Poisson support score; now the Background TSV's `support_score` (audit 7
-C7-015). See Background TSV.
-
 **seam**\
 Two emitted contigs `k - 1` apart in the assembly graph. Emit-only; `seam_status` says whether
 the row's contigs are as assembled, end-extended or rebuilt, and `left_rc`/`right_rc` which
@@ -1059,8 +1034,7 @@ written contig is reverse-complemented at the seam. Defined in: OUTPUTS.md, Seam
 Seams TSV: `as_assembled`, `end_extended` (the second pass grew a contig past the join) or
 `contig_rebuilt` (repooling split a contig of the seam; that side is `.`), the seam's contigs
 resolved to the contigs FASTA's ordinals through their permanent assembly IDs; `left_rc` and
-`right_rc` say which written contig is reverse-complemented at the seam. *Added after v0.1.28
-(audit 8 G3-5, audit 7 C7-062).* Defined in: OUTPUTS.md, Seams TSV.
+`right_rc` say which written contig is reverse-complemented at the seam. Defined in: OUTPUTS.md, Seams TSV.
 
 **second pass** (recruitment; `--second-pass`)\
 After assembly, a re-scan for fragments crossing a junction with under k bases in the partner,
@@ -1073,8 +1047,7 @@ Several senses: an assembly seed is where a de Bruijn walk starts (`--seed-novel
 true, starts at genome-novel k-mers), a repool seed is the flips or mismatches that start a
 split, and certificate and anatomy seeds are exact matches. In naming, the seed is the pileup of
 a cluster's members at one exact wall (piled up while 2 or more molecules vote and one base has the most votes, each
-molecule voting its reads' strict-majority base, a tie for the most stopping it; reads voted until
-v0.1.29, audit 8 G5-1), from which the tail is walked; when the modal wall's members give none, the
+molecule voting its reads' strict-majority base, a tie for the most stopping it), from which the tail is walked; when the modal wall's members give none, the
 members on the side most of them leave the gene by are re-cut at the wall that keeps the most of
 them. `no_seed`: no wall has two molecules voting a base past it with a base past it. Defined here.
 <!-- fusions/named.rs -->
@@ -1106,8 +1079,7 @@ merging); the decisive side. Defined here.
 
 **signature**\
 In genotype, a junction's genome-novel k-mers from the novel-runs and junction TSVs, or a bridge
-arm's `arm_seq` over `arm_junction` (its `straddle_seq`, when `confirmed`, as the fallback; audit
-7 C7-029). Not a fingerprint. Defined in: ARCHITECTURE.md, kintsugi genotype.
+arm's `arm_seq` over `arm_junction` (its `straddle_seq`, when `confirmed`, as the fallback). Not a fingerprint. Defined in: ARCHITECTURE.md, kintsugi genotype.
 
 **single breakend**\
 A VCF record with `ALT` `t.` or `.t` and no mate, for a rejected junction with one wall. Defined
@@ -1149,7 +1121,7 @@ over the records. Not the second pass (recruitment). Defined in: ARCHITECTURE.md
 
 **tail**\
 A named breakend's sequence past its wall, piled from the seed (at least 2 molecules voting and
-one base with the most votes; reads voted until v0.1.29, audit 8 G5-1) and walked outward.
+one base with the most votes) and walked outward.
 Defined in: BREAKEND_CHAINING.md, Named breakends.
 
 **templated insertion**\
@@ -1159,8 +1131,7 @@ from both ends. Defined here.
 **twin** (`twin_of`)\
 The second, reverse-complemented copy of a contig through both joins of a reciprocal
 translocation, judged as a junction of its own. It names a 5' partner only through a
-`reciprocal` anatomy, and its join is written in the VCF once, with its own verdict (audit 8
-ACC-1, ACC-2). Defined in: OUTPUTS.md, Contigs FASTA header.
+`reciprocal` anatomy, and its join is written in the VCF once, with its own verdict. Defined in: OUTPUTS.md, Contigs FASTA header.
 <!-- fusion_assembly.rs -->
 
 **typical_background_fragments** (`fragment_ratio`, `typical_background_molecules`)\
@@ -1229,12 +1200,6 @@ VCF_OUTPUT.md, Filtered records.
 **verdict**\
 The value a judging function returns for one object. See Verdict words. Defined in:
 FUSION_FILTER.md, The decision.
-
-**walkthrough**\
-Two animated HTML explainers stamped v0.1.8 (the caller and the index builder at read level)
-were removed from this repository after the 2026-10 documentation audit: their text had gone
-stale, and the current behaviour is in ARCHITECTURE.md and FUSION_FILTER.md. They are archived
-in the private companion repository, with a list of their known errors.
 
 **wall**\
 See Coordinate words. A contig's walls are read on the contig as assembled, before extension,
