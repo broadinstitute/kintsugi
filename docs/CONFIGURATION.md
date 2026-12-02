@@ -77,7 +77,7 @@ Notes on specific inputs:
   checked unique only inside its partner's window, not genome-wide. Such arms do not occur in
   the default configuration: the sequence route runs only when the experimental
   `--bridge-min-verified-arm-molecules` is set above its default, `0`, which its `--help` calls
-  unsafe as a general search and the WDL does not expose. Sign-out language for a
+  unsafe as a general search and the WDL does not expose. Report language for a
   bridged call should say so — e.g. "two junctions observed (GENE_A, GENE_B), consistent with
   an insertion-bridged GENE_A/GENE_B fusion; the inserted segment is inferred from the
   reference and was not sequenced across" — rather than describe the bracketed segment as
@@ -94,20 +94,20 @@ Notes on specific inputs:
   path's value; the source comments call a placement that close a local event, in
   `breakends.rs` an insertion allele or a messy locus, and record no reason for the value 2,000,
   nor for the body's 1 kb pad, `BODY_PAD`); those are counted in qc.json
-  (`breakend_name_placed_local_or_own`, `breakend_name_placed_not_panel`; audit 7 C7-050, they were logged only). **Select `FILTER=PASS` (`bcftools view -f PASS`), as for other callers'
+  (`breakend_name_placed_local_or_own`, `breakend_name_placed_not_panel`). **Select `FILTER=PASS` (`bcftools view -f PASS`), as for other callers'
   VCFs**: every downstream consumer — annotation, LIMS import, reporting — must, and one that
   treats every record as a call will report rejected candidates. The PASS records are the same
   bytes as the VCF carried before it carried rejected ones (docs/VCF_OUTPUT.md, "Filtered
   records"). `--vcf-pass-only` (WDL `vcf_pass_only`, default false) writes the calls' records
   alone. **A PASS call none of whose junctions passes the per-junction spanning gate
   (`--min-junction-spanning-molecules`) is written with `FILTER=junction_span`, not `PASS`**, through its
-  representative junction, in both modes (as in v0.1.25). The gate counts the junction's
+  representative junction, in both modes. The gate counts the junction's
   independent molecules, second-pass recruits included (the junction TSV's `n_independent`),
   which is the count the contig verdict's support floor, `--min-contig-molecules`, reads
   ([GLOSSARY.md](GLOSSARY.md), junction gate). At the defaults, both 3, every junction
   whose own verdict is PASS clears the gate, so `junction_span` arises only when
   `--min-junction-spanning-molecules` is set above `--min-contig-molecules`. A PASS-only filter therefore
-  drops such a call from the VCF: the calls TSV/parquet (and, later, the sign-out record) is the
+  drops such a call from the VCF: the calls TSV/parquet is the
   deliverable that lists it, and must be the one a report is built from. The parquet, the deliverable of record,
   is unchanged.
 - `--reference` **CHANGES CALLS** and is part of the default invocation above. Breakend
@@ -136,10 +136,9 @@ Notes on specific inputs:
   experimental and off by default, which the pipeline therefore always runs off, and
   `--require-breakpoint`, on by default (`false` turns the `nobreakpoint` rejection off), which
   the pipeline always runs at its default; its default is pinned by
-  `the_call_changing_defaults_are_pinned` (*change after v0.1.29:* it was under "Options"
-  without the CHANGES CALLS label, and no test held its default).
+  `the_call_changing_defaults_are_pinned`.
 - `--skip-version-check` is not part of the default configuration. The flag exists for
-  research use against historical indexes; the version gate exists precisely so a
+  research use against indexes built by another version; the version gate exists precisely so a
   run cannot silently pair a binary with an index built by a different
   version's rules.
 - `--threads` stays at its default of 1 (see Determinism).
@@ -149,8 +148,8 @@ Notes on specific inputs:
   artifacts; a run with it off, on the command line or in the pipeline, is outside the default configuration. It
   changes no call; it refuses a run whose artifacts cannot be identified, including one whose
   bases cannot be checked against `--reference` (see Artifact identity). Runs in the default configuration therefore
-  need the index, the reference k-mer filter and the positions sidecar built by v0.1.24 or later
-  (fingerprint schema 2).
+  need the index, the reference k-mer filter and the positions sidecar to carry fingerprint
+  schema 2.
 
 ## Artifact identity
 
@@ -166,15 +165,14 @@ digest**, kept in an `assembly_contigs` table: the SAM `M5` of the contig (MD5 o
 uppercased, with whitespace and line breaks removed and N and the other IUPAC codes kept), the
 digest Picard `.dict` files and CRAM headers record. Soft-masking is annotation and does not
 change it; hard-masking (N) does; re-wrapping or re-heading a FASTA does not. This is fingerprint
-schema 2; schema 1 (v0.1.18 to v0.1.23; v0.1.17 and earlier stamp no fingerprint) bound names
-and lengths only. At load,
+schema 2; the older schema 1 bound names and lengths only. At load,
 `kintsugi fusions`:
 
 - recomputes each fingerprint from the stored contigs and parameters and refuses one that does
   not match: an edited or damaged parameter, meta row or contig list (and, for the filter and
-  the positions sidecar, a free meta row that differs from the fingerprinted parameter, C7-080).
+  the positions sidecar, a free meta row that differs from the fingerprinted parameter).
   It does not re-hash the gene or k-mer tables themselves, so an edit confined to a table row is
-  not caught by this check (audit 7 C7-092);
+  not caught by this check;
 - refuses a definite assembly mismatch between any two of the index, the filter, the positions
   sidecar, `--reference` (its `.fai`) and the BAM header's `@SQ` lines: a contig both name with
   different lengths, or, where the naming differs (`1` against `chr1`), a nuclear contig whose
@@ -196,10 +194,7 @@ and lengths only. At load,
   BAM header sharing no name with the positions sidecar. A BAM header sharing no name with the
   fusion index or the k-mer filter, and the index against the filter, are only warned about
   (`--reference`, when given, is compared with each of them), although the index's gene
-  chromosomes must be in the BAM header, which a header of another naming fails. Earlier text here
-  said a BAM header sharing no name with any artifact was only warned about (audit 7 fix review
-  F3-3). *Change after v0.1.26 (audit 7
-  D4-2):* every such pair was a warning. Separately, with breakend naming on, a `--reference`
+  chromosomes must be in the BAM header, which a header of another naming fails. Separately, with breakend naming on, a `--reference`
   with no nuclear primary contig (chr1-22, X, Y or 1-22, X, Y) is refused at startup, and so is
   a positions sidecar whose contig table is empty: the certificate scans the primary contigs,
   and with none it would pass every tail on an empty search;
@@ -264,8 +259,6 @@ Pass `panel_unique_genes = ""` to exempt no gene from the genome filters.
 a read wholly in the flank still counts for the gene), stopping at any other annotated gene's
 body, panel gene or not, so a neighbour's breakpoint is never reported as the panel gene's.
 The build's gene-stats TSV reports each gene's pad per side and the genes that stopped it.
-*Change after v0.1.27 (audit 7 C7-022):* the pad ignored the annotation and annexed
-neighbouring gene bodies; indexes built before it carry no `gene_padding_clip` build parameter.
 
 A gene in the panel-unique list is kept on panel-uniqueness alone: its k-mers are in no other
 panel gene, but they may occur many times in the genome (a gene embedded in a tandem repeat).
@@ -275,7 +268,7 @@ could come from any copy of its sequence. Every output says so when a junction's
 genome-unique k-mer: the junction TSV's and calls TSV's `panel_unique_arm`, the VCF's
 `KS_PANEL_UNIQUE`, and a "locus ambiguous" flag on the report's call card. Reads from copies of
 that sequence outside the panel count as that gene, so a partner joined to another copy is
-reported as a fusion of that gene. *Change after v0.1.27:* these calls were not marked.
+reported as a fusion of that gene.
 
 | WDL input | `build-fusion-index` flag | value |
 |---|---|---|
@@ -302,8 +295,7 @@ and the certificate's "every other place in the genome" means those contigs, nev
 `allow_empty_genes` is empty in the recipe: no panel gene is waived.
 `edit_distance_filter` is a Hamming filter despite its name: `1` removes a candidate k-mer one
 base SUBSTITUTION from any reference k-mer, not one an insertion or deletion away, so a read
-from a locus one indel from the candidate, carrying the opposite indel error, can still spell it
-(audit 7 C7-081).
+from a locus one indel from the candidate, carrying the opposite indel error, can still spell it.
 
 Every `--genes` panel gene must reach the index with at least one k-mer: a gene without one is
 uncallable, and no output can tell it apart from a gene without supporting reads. A listed name
@@ -321,8 +313,8 @@ With `--threads 1` (the default), identical inputs and parameters produce
 FASTA, HTML report, and provenance sidecar — with one labelled exception: `run_resources`, the
 record of what the run cost (wall time, peak memory, threads), in the QC JSON and the copy the
 HTML report embeds, varies between reruns by design, and the byte-identity tests set it aside
-(*change after v0.1.28*; docs/OUTPUTS.md, QC JSON). The run record's manifest hashes those two
-files as written, so its entries for them inherit the same variation (*change after v0.1.30*). This is measured, not aspirational:
+(docs/OUTPUTS.md, QC JSON). The run record's manifest hashes those two
+files as written, so its entries for them inherit the same variation. This is tested, not aspirational:
 
 - Outputs deliberately contain no hostnames or other run-environment residue. The one
   timestamp is the HTML report's run time: the system clock's, unless `SOURCE_DATE_EPOCH` is
@@ -336,28 +328,20 @@ files as written, so its entries for them inherit the same variation (*change af
   output requested, on a fixture with pair, bridged and named calls, and asserts that every
   file it writes, the HTML report included, is byte-identical (`tests/call_rows.rs`,
   `every_output_is_byte_identical_across_processes_under_the_defaults`). A passing run
-  shows identity on that fixture only: it passed at v0.1.28 with the recruit-order dependence
-  below present. What it does not cover (audit 7 C7-092): it runs
+  shows identity on that fixture only. What it does not cover: it runs
   `--threads 4`, not the default `--threads 1`, and it requests `--kmer-hits-output`, which runs
   the breakpoint pass serially, so the parallel breakpoint scan is not compared there; it asserts
   only that the fixture makes at least one PASS call. `--threads 1` run-to-run identity is
   asserted by `outputs_are_byte_identical_run_to_run_and_across_threads` (two runs at
   `--threads 1`, every file it requests byte for byte), which does not request the HTML report;
   no test compares the HTML report at `--threads 1`.
-- Serialized map structures use ordered containers; the one historical leak
-  (report JSON map key order) was found by exactly this byte-diff and fixed.
-
-*Change after v0.1.28 (audit 8 G3-1):* at v0.1.28 identical runs were not guaranteed
-byte-identical, at `--threads 1` or at any other thread count. The second pass counted a
-contig's credited recruits (FUSION_FILTER.md, `n_recruited`) as molecules by a greedy walk in
-the iteration order of a standard hash map, whose seed changes with every process, over a copy
-test that is not transitive (an untagged recruit matched any tag, and two tags one base apart
-matched), so the count, and with it the min-recruits floor, the support count and, where
-credited recruits extend the contig, the contig sequence, could differ between runs: ten
-identical `--threads 1` runs of one synthetic fixture gave `PASS` five times and `lowfrag` five
-times (documentation audit A1-3). The count is now order-free (`recruit_molecules`: connected
-groups by exact tag anywhere and by place and tag), pinned by `tests/recruit_recount.rs`
-(`tied_recruits_give_one_answer_on_every_run_and_in_any_order`).
+- Serialized map structures use ordered containers, so map key order never depends on a
+  hash seed.
+- Counts that group items, such as the second pass's credited recruits counted as molecules
+  (FUSION_FILTER.md, `n_recruited`), are order-free: `recruit_molecules` forms connected groups
+  by exact tag anywhere and by place and tag, so the count, and every verdict that reads it, is
+  the same in any iteration order (`tests/recruit_recount.rs`,
+  `tied_recruits_give_one_answer_on_every_run_and_in_any_order`).
 
 `--threads` above 1 is not part of the default configuration. Assembly input is a serial stream at every thread
 count, so threads do not reorder it. The one thread-dependent order is in the breakpoint pass, which feeds the
@@ -373,9 +357,7 @@ deviations decide which edge of its single-gene reads (reads of its fragments th
 gene's k-mers) faces the junction, their alignment end when the spread of the ends is `<=` that
 of the starts and their alignment start otherwise. It reads only the reads whose records lie on
 one reference contig (the gene's chromosome), which lie in one shard and arrive in file order at
-every thread count, so it is thread-count independent too. (Audit 7 C7-093, and this section
-until the documentation audit, said this comparison could differ between `--threads 1` and a
-higher thread count.) Equivalence with `--threads 1` is tested
+every thread count, so it is thread-count independent too. Equivalence with `--threads 1` is tested
 on small synthetic fixtures only, not at scale: `tests/call_rows.rs`
 (`outputs_are_byte_identical_run_to_run_and_across_threads`) runs `--threads 1` and
 `--threads 4` with `--reference`, the reference k-mer filter and the positions sidecar on a
@@ -392,18 +374,13 @@ chromosome in a fixed order (1-22, X, Y, M, then any other name by name; with or
 then start, end and name, never by hash-map order, by the order of the annotation's rows, or by
 the order the FASTA lists its chromosomes in. The gene number matters because it is the caller's
 tie-breaker wherever two genes score equally, and a junction contig is stored with its
-lower-numbered gene first. *Change after v0.1.28 (audit 7 C7-062):* the outputs no longer show
-the stored order: a junction contig is written 5'->3' wherever its junction reads a 5' partner
+lower-numbered gene first. The outputs do not show the stored order: a junction contig is written 5'->3' wherever its junction reads a 5' partner
 (the contigs FASTA's `orientation`), so `contig_strand`, `junction_offset`, `KS_CONTIG` and the
 contigs FASTA do not depend on gene numbering there; a contig with no 5' partner is written as
-stored (`orientation=index`).
-*Change after v0.1.27 (audit 7 C7-062):* chromosomes were taken in FASTA order, so the same genome
-with its chromosomes reordered built an index that wrote the same junction on the other strand.
-For a FASTA already in 1-22, X, Y, M order (GRCh38 as distributed) the numbering is unchanged.
+stored (`orientation=index`). Because chromosomes are taken in a fixed order, not FASTA order,
+the same genome with its chromosomes reordered numbers its genes the same way.
 The VCF's `##contig` lines, and so its record order, still follow the reference, as the VCF
-specification requires. An index built before this rule numbered GenePred/refFlat genes in
-hash-map order; it is read as it is, so calls made on it do not change, but a rebuild of it
-numbers its genes in the canonical order and gets a new fingerprint.
+specification requires.
 
 ## Provenance
 
@@ -428,9 +405,7 @@ Flags other than input/output selection exist for research and development. They
 are not part of the default configuration; the ones that can move verdicts say
 "CHANGES CALLS" in `--help` and are listed under its heading "Call classes and call-changing
 inputs (CHANGES CALLS)", the verdict thresholds (`--min-contig-molecules` and the others) among
-them, `--require-breakpoint` included (*change after v0.1.29:* it was listed under "Options"
-without the label). *Change after v0.1.28:* the verdict thresholds carried no label and sat
-under "Options" (documentation audit A1-14). The rule is mechanical: if a flag changes a
+them, `--require-breakpoint` included. The rule is mechanical: if a flag changes a
 verdict-affecting value away from its default, the run is outside the default configuration.
 
 Two classes are safe to add to a default invocation:
@@ -439,15 +414,13 @@ Two classes are safe to add to a default invocation:
   each is documented as emit-only and never moves a verdict.
 - **`--sample-id`** — labeling only.
 
-Capabilities that were built, measured to be unsafe, and REMOVED (rather than left
-as flags) are documented where they lived; the codebase deliberately does not carry
-switches whose only documented property is that they weaken a safety gate. One experimental
+The codebase deliberately does not carry switches whose only documented property is that they
+weaken a safety gate. One experimental
 switch comes close: `--bridge-min-verified-arm-molecules` (off by default, `0`) turns on the
 `partner-seq` placement route, which its `--help` calls unsafe as a general search (it also
 places background arms whose straddles match a partner's window by chance) and keeps for a
-straddle whose foreign end is unique sequence. And `--bridge-min-partner-molecules`, whose route
-(partner corroboration from the aligner's `SA` tags) was removed, is still accepted so existing
-workflows parse; it has no effect beyond a warning.
+straddle whose foreign end is unique sequence. And `--bridge-min-partner-molecules` is accepted so existing workflows parse, and has no effect
+beyond a warning: its route, partner corroboration from the aligner's `SA` tags, does not exist.
 
 ## Inputs the method assumes
 
@@ -462,11 +435,8 @@ workflows parse; it has no effect beyond a warning.
   (on a case-insensitive one, the macOS and Windows defaults, one would replace the other).
   These argument checks, the artifact identity checks (see Artifact identity) and the loading
   of the fusion index, the reference k-mer filter and the positions sidecar run before a
-  `--fastq` input is imported, so a run they refuse copies no reads (*change after v0.1.28,
-  audit 8 G4-5:* the identity checks and the three loads ran after the import). `--second-pass
-  true` and `--fusion-novel-kmers-output` without `--reference-kmers` are refused among them
-  (*change after v0.1.29:* the first was refused only after pass 1 and assembly, and the second
-  wrote an empty file).
+  `--fastq` input is imported, so a run they refuse copies no reads. `--second-pass
+  true` and `--fusion-novel-kmers-output` without `--reference-kmers` are refused among them.
 - UMI-consensus BAM/CRAM (the duplicate/family semantics of the evidence counters
   are calibrated for consensus reads; raw-read input is outside the default configuration).
 - **Consensus input that is not duplicate-marked.** Calling is alignment-free: k-mers and
@@ -518,9 +488,8 @@ workflows parse; it has no effect beyond a warning.
   different reads under one name become one fragment (fragment and molecule support
   undercounted), while a record present twice still counts twice wherever reads are counted
   (the calls TSV's `n_spanning_reads` counts the extra record; fragment counts such as the VCF's
-  `KS_NSPAN_RAW` count its fragment once; fix review F3-4). A run with it on is
-  outside the default configuration. *Change after v0.1.26 (audit 6 C6-047):*
-  such records were merged silently.
+  `KS_NSPAN_RAW` count its fragment once). A run with it on is
+  outside the default configuration.
 - **Primary records that keep every base.** A calling record whose CIGAR hard-clips bases (`H`)
   lost those bases before Kintsugi read it, so junction bases among them are never scanned and
   a fusion they carried can be missed. The run counts such records (qc.json
@@ -557,11 +526,8 @@ workflows parse; it has no effect beyond a warning.
   novel-first seeding read single novel k-mers). A smaller filter
   hides junction evidence (a false positive breaks a run); a run whose filter's estimated rate
   misses that budget warns at load, naming the rate, and with `--require-artifact-fingerprints`
-  (the default configuration) is refused (*change after v0.1.28, audit 8 G4-1:* it was only
-  warned about). *Change after v0.1.27 (audit 7
-  C7-025):* the default was 4 bits per k-mer, justified by the chance that every k-mer of a
-  stretch is a false positive; at 4 bits a clean
-  junction lacks the run about a quarter of the time.
+  (the default configuration) is refused. At 4 bits per k-mer, by contrast, a clean junction
+  would lack the run about a quarter of the time.
 - **CRAM input decoded with `--reference` only.** A CRAM is decoded against a reference, and
   every command that reads one (`fusions`, `genotype`, `extract-gene`, `diagnose-fusion`,
   `experimental sv`) decodes it with the `--reference` it was given, at every place it reads
@@ -569,9 +535,7 @@ workflows parse; it has no effect beyond a warning.
   not hold, is refused at startup, before any work. Kintsugi never lets htslib find a reference
   by itself: its `REF_PATH` / `REF_CACHE` lookup is disabled for the whole process (it would
   otherwise reach the header's `UR:` file or, by default, a network service). Supply the FASTA
-  the CRAM was written against. *Change after v0.1.26 (audit 6 C6-029):* the main scan used
-  `--reference`, but the named-breakend pass, `genotype` and both passes of `experimental sv`
-  opened the CRAM with no reference, so htslib looked one up by itself or failed late.
+  the CRAM was written against.
 - A complete input file. A BAM that lost whole trailing BGZF blocks (a writer killed or out of
   disk, a copy that stopped at a block boundary) decodes cleanly as a shorter BAM, so every
   command that reads sequencing input (`fusions`, `genotype`, `extract-gene`,
