@@ -289,8 +289,8 @@ research runs; the default configuration is the command-line invocation above.
 
 - **Docker:** `ghcr.io/broadinstitute/kintsugi:<version>` (linux/amd64), also tagged
   `<major>.<minor>` and `latest`.
-- **Homebrew (macOS arm64):** `brew install broadinstitute/kintsugi/kintsugi`. While the
-  repository is private this needs `HOMEBREW_GITHUB_API_TOKEN`, a token with read access to it.
+- **Homebrew (macOS arm64):** `brew install broadinstitute/kintsugi/kintsugi`. Where the repository
+  is not public to you, set `HOMEBREW_GITHUB_API_TOKEN` to a GitHub token with read access to it.
 - **From source:** see Building.
 
 ## Building
