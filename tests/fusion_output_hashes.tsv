@@ -12,8 +12,8 @@ c.molecules.tsv	3beb1de62fbbc3c6
 c.fragments.tsv	332828de41e63cd1
 c.breakpoints.tsv	4d746d66ad5e4a68
 c.kmer_hits.tsv	f2044cb5c0fbc542
-c.vcf	9d02a4e4a7e9a5d6
-c.provenance.json	a7d7f2e5c123ea93
+c.vcf	a928051c0e169ab9
+c.provenance.json	a77f334cb9d3c1e9
 c.reads.bam.records	79d77b7b69a60994
 c.reads.bam.n_records	40
 c.reads.bam.n_xc_records	0
