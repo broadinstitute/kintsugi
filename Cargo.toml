@@ -1,6 +1,6 @@
 [package]
 name = "kintsugi"
-version = "0.1.35"
+version = "0.1.36"
 edition = "2021"
 # Minimum supported Rust version. Bumping this is a deliberate decision — CI
 # should verify the crate still builds on exactly this toolchain.
