@@ -3,8 +3,7 @@
 What `kintsugi fusions` cannot detect, detects only under stated conditions, or can report in
 error, on any input. Each limitation has a stable ID (`L1`, `L2`, ...), a one-line statement and
 an explanation of the mechanism, with a pointer to where the rest of the documentation treats it.
-An ID is never reused: a limitation that is removed keeps its number, marked as removed in this
-page's history.
+An ID is never reused: if a limitation is ever removed, its number is retired with it.
 
 These are properties of the method. Which genes a deployment covers, which reference it uses,
 which artifacts it accepts and which call classes it reports are decisions of whoever runs
@@ -175,7 +174,7 @@ pooled rate".
 
 **In one line:** Some call-deciding thresholds were set where development cases fell rather than
 derived from the mechanism they guard; FUSION_FILTER.md, "Benchmark-guided thresholds", lists each
-with the derived rule planned to replace it.
+with the derived rule that could replace it (none is built).
 
 How they behave on data unlike the development cases is not derived, and could err in either
 direction.
