@@ -1,31 +1,22 @@
 # Breakend chaining
 
-**Status: IMPLEMENTED.** Shipped in v0.1.10 (`401e9cd`, 2026-09-05) and refined
-since, as the *change after vX* notes below record; the code lives in
-`src/fusions/breakends.rs` (detection and chaining) and `src/fusions/named.rs` (naming). This
-page began as the design draft. It is now the description of current behaviour, with a
-*change after vX* note where a rule changed, and it keeps the design's reasoning beside the
-rules; a section that still carries design text says so in its first line (B3, Second-pass
-credit, Outputs, CLI, Phasing and validation, Decisions and open questions). `docs/ALIGNMENT_FREE_BREAKENDS.md` is the
-design history of the sequence-only wall and placement. The columns of the breakends TSV and
-the named-breakends TSV are specified in `docs/OUTPUTS.md`; flags and defaults are in
-`--help`; terms are defined in `docs/GLOSSARY.md`. The breakends TSV is written only when
-`--fusion-breakends-output` names a file, and chaining runs whether or not it does
-(`breakends::reduce_and_chain`; see "Decisions and open questions", where the design's
-`--emit-breakends` question is closed).
+This page describes how breakend chaining and naming work, with the reasoning beside each rule.
+The code lives in `src/fusions/breakends.rs` (detection and chaining) and `src/fusions/named.rs`
+(naming). The columns of the breakends TSV and the named-breakends TSV are specified in
+`docs/OUTPUTS.md`; flags and defaults are in `--help`; terms are defined in `docs/GLOSSARY.md`;
+`docs/ALIGNMENT_FREE_BREAKENDS.md` explains the reasoning behind the sequence-only wall and
+placement. The breakends TSV is written only when `--fusion-breakends-output` names a file, and
+chaining runs whether or not it does (`breakends::reduce_and_chain`).
 
 **Sequence only.** No breakend verdict, coordinate or count reads anything the aligner
 decided: the gene-side wall is a change point on the gene's own reference diagonal (B3a
-below), the foreign arm is placed by its consensus's genome-unique k-mers (B4), and the
-SA-based partner corroboration (B5b) and SA-split sub-breakends are gone. Two things still
+below), the foreign arm is placed by its consensus's genome-unique k-mers (B4). Two things still
 touch the BAM record: records flagged secondary, supplementary, QC-fail or (by default,
 unless `--keep-duplicate-flagged`) duplicate are skipped (one record per read;
 `ReadPolicy::is_calling_read`; a record stored
 reverse-complemented is turned back to its bases as sequenced, so the stored strand changes
 nothing), and the HTML report's read pileups display the aligner's fields as it wrote them,
 feeding nothing.
-`docs/ALIGNMENT_FREE_BREAKENDS.md` is the design of both; the sections below that
-described the aligner-based versions say so where they have been replaced.
 
 **Terms.** A *breakend* on this page is narrower than the VCF's: a single-gene junction found
 from its genome-novel k-mers (`BE<n>`), where the VCF means either end of any rearrangement
@@ -94,14 +85,14 @@ homology at k = 23: a run of k−1−h k-mers is at least 8 long while h is at m
 
 ## Pipeline
 
-The stages keep the design's labels (docs/GLOSSARY.md, "B1 to B5c"), and the sections below
+The stages are labelled B1 to B5c (docs/GLOSSARY.md, "B1 to B5c"), and the sections below
 take them in the order `breakends::run` runs them: B1 collects candidates and strikes
 cross-gene technical novelty; B3a finds every candidate's gene-side wall; B2 groups the
 candidates by shared straddle windows; B3b merges groups that are one junction seen from both
 sides; B2 then takes each cluster's wall family; B3 piles it into a foreign consensus; B4 places
 that consensus; B2's whole-fragment molecule count and floor follow, because a fragment's extent
 is read on the placed arm; and `reduce_and_chain` gives each breakend its verdict, applies the
-per-gene cap and chains (B5, with B5c when it is on). B5b was removed. The code's comments call
+per-gene cap and chains (B5, with B5c when it is on). The code's comments call
 the wall step "B3" (`breakends::run`, "B3: every candidate's gene-side wall"); on this page B3 is
 the foreign consensus and the wall is B3a. Requires `--reference-kmers` (novelty is the
 discriminating signal), same as the second pass, and with it `--reference` (B3a reads the gene's
@@ -236,9 +227,7 @@ was chosen there). Groups at one wall that are one junction seen from both sides
 2 bases of its modal k-mer wall, then of the modal wall of the rest, and so on, an unwalled member
 joining the family whose novel k-mers it shares most), and the cluster is one breakend: its family
 with the most molecules (ties: more fragments (distinct read names), then the smaller wall coordinate), whose consensus,
-counts and members it reports (*change after v0.1.27, audit 7 C7-007 and its fix review:* every
-member counted under the read-majority wall, so two junctions sharing a novel stretch pooled their
-molecules). A second junction in the cluster is not reported: one breakend per family put more
+counts and members it reports. A second junction in the cluster is not reported: one breakend per family put more
 arms into the per-gene cap than it was calibrated with and cost a real bridged call, so the split
 waits for a chance model of bridging to replace the cap. The wall-share guard (below) still reads
 the whole cluster, by molecules. Two edge cases (`wall_families`): a cluster with no walled member
@@ -256,9 +245,7 @@ fragment's: each junction read's extent taken from where its own gene block ends
 fragment's other reads (a mate, or a junction read of another wall family) where they place by
 k-mers on the breakend's arm (the gene's
 reference up to the wall, then the foreign consensus and the placed locus's reference), as the
-pair path places a read on its contig; one more pass over the BAM collects those reads (*change
-after v0.1.26, audit 6 RPT-5:* the junction reads' extents alone, so fixed-length reads of
-distinct molecules starting within 2 bp counted as one). Never the read name, which a consensus caller fills with the aligner's
+pair path places a read on its contig; one more pass over the BAM collects those reads. Never the read name, which a consensus caller fills with the aligner's
 coordinates. This count is taken after B4, since the arm needs the placed consensus
 (`whole_fragment_counts`); until then a cluster carries its junction reads' count. A cluster
 with fewer than two independent molecules is discarded ("a single molecule is a read-end error
@@ -276,8 +263,7 @@ bases turned gene-left, qname) before grouping, the discipline `fragment_top_pai
 follows. The bases come before the name because, in the code's words, "a cluster's consensus
 considers its first ASM_MAX_READS members, and which reads those are must not depend on what the
 reads are called"; they are turned gene-left so the key is "the same whichever strand an aligner
-stored it on" (*change after v0.1.19:* ties after the smallest novel k-mer went to the read
-name).
+stored it on".
 
 ### B3b — merging the two views of one junction
 
@@ -304,7 +290,7 @@ the 15-base overlap (`WALL_MERGE_MIN_OVERLAP` = 15) it states the case the merge
 that "overlap by up to 2k-4 bases" and, at low input, "by most of that", and gives no reason for 15
 itself.
 
-The one mismatch is one read's sequencing error (audit 7 C7-014). An error within a
+The one mismatch is one read's sequencing error. An error within a
 window's reach of the junction changes every straddle k-mer that covers it, so that read
 shares no window with its siblings and B2 leaves it a cluster of its own, below the floor;
 at a chaining floor the arm then loses a molecule and its bridge with it. At one wall,
@@ -314,16 +300,12 @@ merges only the tolerance made (`n_breakend_error_merges`).
 
 ### B3 — the cluster's foreign consensus (`breakends.rs`)
 
-*The design assembled a breakend contig with `assemble_fusion_seeding_novel_first`; that was not
-built.* No breakend contig is assembled: at real-junction depth the greedy walk ends at the
+No breakend contig is assembled: at real-junction depth the greedy walk ends at the
 junction (docs/ALIGNMENT_FREE_BREAKENDS.md, implementation notes). Each surviving cluster's
 members are oriented gene-left, placed at the offset their shared straddle k-mers dictate, and
 piled up from the junction outward while at least two molecules cover a position, one vote per
 molecule, the base a strict majority of them carry with at least two votes, else `N`
-(`foreign_consensus`, at most 400 members). *Change after v0.1.27 (audit 7 C7-019):* reads voted,
-a tie went to the alphabetically first base, and two reads were depth enough, so one molecule's PCR
-copies or an even split could write a wrong base next to the junction and move the foreign
-boundary.
+(`foreign_consensus`, at most 400 members).
 
 Which members pile up, and where. The pileup is built around a representative: the member whose
 straddle k-mers are carried by the most molecules in all (ties: the longer straddle, then the
@@ -333,10 +315,7 @@ give; a member that shares fewer joins at the offset its own k-mer wall gives wh
 representative have a wall on the junction side, and is left out otherwise. A representative whose
 pileup holds fewer than two molecules is replaced by the best-ranked member of a k-mer family not
 yet tried (one sharing fewer than 3 straddle k-mers with every representative tried), at most 3
-representatives in all (`CONSENSUS_MAX_REPRESENTATIVES`). *Change after v0.1.28 (audit 8 ACC-4,
-ACC-5):* the representative was scored by reads, no other was tried, and a member sharing too few
-straddle k-mers with it was left out, so PCR copies of one molecule carrying an error in the first
-foreign bases could leave the pileup one molecule deep and the arm unplaced. A cluster of more than
+representatives in all (`CONSENSUS_MAX_REPRESENTATIVES`). A cluster of more than
 400 members (`ASM_MAX_READS`; the code's reason: "a consensus does not get better past a few
 hundred reads and the deep clusters run to thousands") piles the 400 whose reads carry the most
 foreign bases past their own junction (ties: the bases turned gene-left, then the read name;
@@ -366,7 +345,7 @@ VCF's foreign-end `POS` and the breakends TSV's `foreign_boundary` report — is
 extrapolated. The placement's k-mers vouch for the bases from the first placed k-mer on; the
 bases before it, between the gene wall and that k-mer, may be untemplated or may straddle an
 indel, and the diagonal's image of the consensus's first base moves by their length when they
-are (it did until audit 6, C6-007). So the consensus is compared with the placed locus's
+are. So the consensus is compared with the placed locus's
 reference from the first placed k-mer back to the wall, by the gene wall's own change point (a
 base the reference explains matches with probability 0.99, an untemplated one is any base; an
 indel shifts the diagonal and costs one mismatch, so it is crossed when at least four matching
@@ -407,12 +386,9 @@ Two placed breakends chain into one **bridged fusion** when:
    facing outward from one stretch of genome is what a ligation chimera looks like, and
    there is nothing between them to be the segment. `BRACKET_TOLERANCE` is where that
    line sits: 50 bases (the signed span `bridge_span` may be as low as -50; `bracket`). It is a
-   benchmark-guided value: in the code's words it "was set from internal measurement (private
-   validation record)", and the derived rule planned to replace it is "the largest junction
-   microhomology plus twice the boundary placement's uncertainty" (FUSION_FILTER.md,
-   "Benchmark-guided thresholds"). *Change after v0.1.16:* it was 1,000, "which is not
-   microhomology by any reading and let outward-facing chimera pairs through as if they bracketed
-   something".
+   benchmark-guided value, set from internal measurement, and the derived rule planned to replace
+   it is "the largest junction microhomology plus twice the boundary placement's uncertainty"
+   (FUSION_FILTER.md, "Benchmark-guided thresholds").
 
 Each breakend chains at most once. Candidate bridges are taken greedily in this order:
 self-placed before sequence-placed (B5c, next), then the weaker arm's independent molecules
@@ -457,8 +433,7 @@ directly: do the 18 bases at the straddle's foreign end (the core, `PARTNER_SEQ_
 occur **exactly once**, counting both strands, inside the window the partner brackets? The window
 is the reference from the partner's foreign boundary minus (`--bridge-max-span` +
 `BRACKET_TOLERANCE`) to the boundary plus the same, 2 × 25,050 + 1 = 50,101 bases at the defaults
-(fewer at a contig end; `reduce_and_chain`; *change after v0.1.16:* about 52 kb, when
-`BRACKET_TOLERANCE` was 1,000). A core
+(fewer at a contig end; `reduce_and_chain`). A core
 that is absent from the window, or occurs in it more than once, places nothing, even where a
 longer piece of the foreign end would be unique there. A unique core is then extended base by
 base toward the gene while the reference agrees, to at most k−1 = 22 bases and never the whole
@@ -493,33 +468,6 @@ tetranucleotide-repeat or Alu fragments, matching once in a ~50 kb window by cha
 would need a sequence-complexity gate on the foreign end before any default. Kept as an
 opt-in for the case it does describe: a straddle whose foreign end is unique sequence.
 
-### B5b — partner-corroborated placement (removed)
-
-B5b placed an arm that could not place itself where at least two of its reads' SA
-entries (at any mapping quality above zero), and at least one in twenty of them, agreed
-with the segment a trusted partner bracketed. Its companion, the SA-split sub-breakend,
-split an unplaceable cluster into groups of reads whose SA entries agreed. Both read
-the aligner's split-read decisions, and both were removed with the rest of the
-aligner's inputs. The cost is known and deliberate: an arm whose own foreign consensus
-does not place, and whose partner could have corroborated it through low-quality split
-alignments, is now unplaced. The replacement under consideration partitions such a
-cluster by its members' own foreign sequence and places each part by its k-mers; it is
-not implemented.
-
-### Second-pass credit for breakends (design; NOT implemented)
-
-**Not implemented.** No breakend or named-breakend path calls the second pass: it runs on
-pair contigs only (`second_pass::run`, called once, from `fusions/mod.rs`), and
-`breakends.rs` lists "second-pass recruit credit" among what is deliberately not there yet.
-A breakend's support floor counts its own molecules and nothing recruited. What follows is
-the design, kept as rationale.
-
-A breakend contig has a junction and therefore a C track. The junction-run and spanning
-rules, flood cap, min-block, dedup and disclosure machinery in `second_pass.rs` would
-generalize from pair contigs to breakend contigs without modification of the rules — only of
-the contig set handed in — and recruits would credit the breakend's support floor exactly as
-they credit a pair contig's.
-
 ## The verdict
 
 One function, `Breakend::verdict` in `breakends.rs` (the TSV, the report and the evidence BAM
@@ -542,19 +490,18 @@ no reason given for 1 kb. `LOCAL_MAX_DIST` = 2,000 bases is described, not justi
 not a fusion breakend arm". The named path uses the same two values (Named breakends, The wall,
 again).
 
-There are no purity, marker or recruit terms: those were the design, not the code.
+There are no purity, marker or recruit terms: a breakend's support counts its own molecules
+only, and the second pass recruits for pair contigs, not for breakends.
 
 - A **bridged fusion** needs the B5 geometry and two arms at the detection floor. A
   self-placed arm must be eligible (placed by itself, consensus wall, not local, not in a panel
   gene, within its gene's cap) and carry at least `--bridge-min-arm-molecules` (default 4). With
   B5c on (`--bridge-min-verified-arm-molecules` > 0, off by default), one arm may instead be an
   arm that is not eligible, placed by sequence in its partner's window: that arm is held to
-  `--bridge-min-verified-arm-molecules` instead of the arm floor, must have a consensus wall
-  (*change after v0.1.29*, docs audit A3-21: it needed none), needs no cap rank, and its new placement must lie outside every indexed gene's span ± 1 kb; it is then
+  `--bridge-min-verified-arm-molecules` instead of the arm floor, must have a consensus wall, needs no cap rank, and its new placement must lie outside every indexed gene's span ± 1 kb; it is then
   marked not local without a distance test. Its verdict, once it chains: the sequence placement
   replaces its own and its `panel-overlap` is cleared with `local`, so `Breakend::verdict` gives
-  `PASS` (before, an arm without a consensus wall chained and read `unwalled` beside its bridge's
-  `bridge_id`); being ineligible it holds no cap rank and is never `gene-capped`.
+  `PASS`; being ineligible it holds no cap rank and is never `gene-capped`.
   There is no evidence pooling across the two junctions: a strong J1 cannot drag a
   noise J2 over the floor. Two independently-passing junctions that bracket one
   segment is the claim; each half must stand alone.
@@ -583,28 +530,22 @@ gated to keep them out of fusion calls:
 2b. **A consensus wall** (`unwalled`): a self-placed arm chains only if it has a gene-side wall
    (B3a) and at least half its straddle cluster's molecules have their own wall there (the breakends
    TSV's `n_wall_molecules` and `n_cluster_molecules`; an arm placed by B5c needs no consensus
-   wall, and shows `unwalled` beside its bridge when it has none, The verdict;
-   *change after v0.1.28, audit 8 G1-3*: the
-   guard counted reads, so PCR copies of one molecule at another wall could void a family most
-   molecules support; *change after v0.1.28, audit 7 C7-017*: the line was 10%, set between
-   development cases, and is now 50%, the floor a true junction's molecules imply at the
-   smallest arm a bridge takes; see "Benchmark-guided thresholds" in FUSION_FILTER.md). Repeat-family blocks
+   wall, and shows `unwalled` beside its bridge when it has none: The verdict). Half is the floor a
+   true junction's molecules imply at the smallest arm a bridge takes ("Benchmark-guided
+   thresholds" in FUSION_FILTER.md). Repeat-family blocks
    carry the straddle k-mers by the hundred molecules while a handful of reads leave
    the gene at a common base; their
    wall is a minority report and their few-member consensus places somewhere
    random. They are a large fraction of the eligible arm surface, they filled the
    cap ahead of real arms at low input, and every false bridge seen had one for an
-   arm, while no true-bridge arm sat anywhere near the threshold. The measurements
-   that chose the 10% are in the private validation record, not here; the 50% that replaced it
-   is the floor stated in FUSION_FILTER.md, "Benchmark-guided thresholds".
+   arm, while no true-bridge arm sat anywhere near the threshold.
 3. **Panel-overlap demotion**: a foreign boundary that lands inside an indexed gene's
    transcript span ± 1 kb is not chained. In another gene it means pass 1 should have formed
    the pair (the direct pair machinery, with its full filter stack, owns that claim); in the
    breakend's own gene it is an intragenic event. The breakend is reported as
    `panel-overlap`, the gene named. The test needs a strand-annotated fusion index (the
    transcript spans it records), and chaining refuses to start on an index without strands
-   (`fusions::detect_fusions`; *change after v0.1.27, audit 7 C7-067:* on such an index no
-   breakend was demoted this way, and nothing said so).
+   (`fusions::detect_fusions`).
 4. **Genotypability**: a breakend's straddle k-mers are a genome-novel signature, and the
    genotype tool monitors a bridged call by them (`genotype::signature::derive_bridges`). Only
    the breakends TSV's `bridged` rows are genotyped: a lone breakend is not ("not a fusion
@@ -637,15 +578,13 @@ bases as sequenced and assigned to genes by its index k-mers. A read with one an
 least 3 of that gene's index k-mers, and fewer than 3 of any other gene's) gets
 a sequence-defined wall on each end that has bases past the gene: from the outermost k-mer of the
 gene's modal collinear run, the read is compared with the gene's reference base by base, over
-the rest of the read (*change after v0.1.28:* the walk stopped 160 bases past that k-mer, a
-cap with no recorded reason, which on a longer read misplaced the wall), and the
+the rest of the read, and the
 wall is the maximum-likelihood change point between "gene continues" (a base matches with
 probability 0.99) and "foreign" (0.25). A read is a candidate when a genome-novel straddle run
 of 8 to 3k k-mers sits within 25 k-mer positions of the gene block on a side with at least 8
 foreign bases past its wall (B1's run rules, with the tie difference B1 notes). The anchor (3)
 and the block (8) are `--min-anchor-kmers` and `--breakend-min-straddle-block`, read by both
-routes (*change after v0.1.29:* the named route fixed them at those values, so the two routes
-differed as soon as either flag moved).
+routes.
 
 Cross-gene technical novelty is then struck as in B1: a novel k-mer in the named candidates of
 more than 2 genes (`CROSS_GENE_MAX` = 2) is removed from every candidate, and a candidate left
@@ -659,11 +598,8 @@ group's wall is the lower median of its members' walls on the contig and side mo
 share (ties: the greater contig and side), its straddle is its longest member straddle, turned
 gene-left, and two groups of one gene, contig and side whose walls lie within 2 bases merge when
 their straddles overlap (suffix/prefix, or containment) by at least 15 bases with at most one
-mismatch: B3b's own test (`breakends::wall_merge_overlaps`, its constants; audit 7 C7-014), so a
+mismatch: B3b's own test (`breakends::wall_merge_overlaps`, its constants), so a
 read whose straddle carries one sequencing error near the junction joins its junction's group.
-*Change after v0.1.29 (docs audit A3-26):* this path required an exact overlap, from its own
-copies of the 2 and the 15, so such a read stayed a group of its own and could split a junction's
-molecules below the naming floor.
 
 **The tail.** Before any tail is built, a cluster whose members carry fewer distinct tags plus
 untagged fragments than `--breakend-name-min-molecules` (default 4) is dropped: it could not
@@ -671,9 +607,8 @@ reach the support floor. It has no row in the named TSV; the log's `n_kept` coun
 kept. In each kept cluster, the members at the modal wall (the wall the most molecules hold),
 oriented gene-left, are piled up from the first foreign base while at least 2 molecules vote and one
 base has the most votes (a molecule votes the base a strict majority of its reads carry; a tie
-for the most stops it, audit 7 C7-056). A molecule is a read's tag, else its fragment, the key
-the walk uses; before v0.1.29 each read voted, so two copies of one molecule could seed a base
-(audit 8 G5-1). The gene-side pileup behind the wall refinement counts the same way. The seed
+for the most stops it). A molecule is a read's tag, else its fragment, the key
+the walk uses. The gene-side pileup behind the wall refinement counts the same way. The seed
 is then walked outward over every read of the
 member fragments: a base is appended when its k-mer is in at least 2 molecules and in more than
 the other three bases together. The 2 is one constant (`DEPTH` = 2, "Molecules that must vote for
@@ -686,9 +621,7 @@ or the tail they seed is shorter than the placement floor (Placement, below), th
 side most of them leave the gene by are re-cut at the one of their walls whose re-cut keeps the
 most of them (ties: nearest the gene) and piled up there (`recut_seed`), and the longer of the
 two tails is kept (ties: the modal one). The junction's wall span (Junction-consistent support,
-below) then reaches the farthest member wall the seed was piled from (*change after v0.1.27,
-audit 7 C7-006:* such a cluster was skipped with no row, count or reason; the too-short case is
-fix review F5-4). A kept cluster that yields no seed either way is a `no_seed` row of the named
+below) then reaches the farthest member wall the seed was piled from. A kept cluster that yields no seed either way is a `no_seed` row of the named
 TSV (`n_no_seed` in the log).
 
 **Placement.** The tail is placed the way a breakend's foreign arm is: by the modal diagonal of
@@ -707,8 +640,7 @@ disclosed `unplaced` row of the named TSV — when it is long enough to have bee
 trusted placement needs 3 k-mers, so a tail shorter than `k + 2` bases (the placement floor, 25
 at k = 23; provenance records it as `breakend_name_placement_floor`) is a `short_tail` row of the
 named TSV and is counted in the log and in qc.json (`breakend_name_short_tails_below_k`,
-`breakend_name_short_tails_below_floor`) (*change after v0.1.27, fix review F5-4:* such a tail
-was only counted, with no row).
+`breakend_name_short_tails_below_floor`).
 
 **The wall, again, and the partner.** The sequence-defined wall compared the read with the
 gene's continuation only, so partner sequence similar to that continuation (an Alu joined to an
@@ -734,9 +666,7 @@ tail's longest exact stretch at `P` (an isolated mismatch splits it). The certif
 cuts it into `m` disjoint 12-mer seeds (`m` = `--breakend-name-margin`), so it must be at least
 max(24, 12 × `m`) bases long (`ell_min`:
 24 at `--breakend-name-margin 2`, 36 at 3); a junction-consistent named tail `S` (below) shorter
-than that is a `short` row, never scanned (*change after v0.1.27, audit 7 C7-057:* the floor was
-24 at either margin, so at margin 3 a tail of 24 to 35 bases was reported `cert-fail`, though no
-other locus had been looked for).
+than that is a `short` row, never scanned.
 
 **Which gene.** The partner is decided by the annotation at `P`, body first: the gene whose
 *unpadded* annotated body (its transcript span as the index records it) holds the tail's first
@@ -751,11 +681,9 @@ not the same as sharing a junction: a sample variant beside the wall, or shared 
 novelty, welds different junctions together. So support counts only fragments that **carry the
 named junction**. The records that can carry it are those whose own sequence-defined wall lies
 in the junction's wall span: from `wall_lo`..`wall_hi` to the farthest member one-sided wall on
-the seed's contig and side, both ends included (*change after v0.1.27:* to the modal wall, so at a
-few molecules one more read sharing a short read's wall made that the modal wall and left the
-reads walled beyond it out: more evidence removed the call). Under partner homology the one-sided wall follows each read's own gene score,
+the seed's contig and side, both ends included. Under partner homology the one-sided wall follows each read's own gene score,
 so a read that ends inside the homology walls short of the modal wall; it is the same junction
-and counts (C6-012; before, only records at the modal wall did). Each such record is re-cut at
+and counts. Each such record is re-cut at
 the reported wall by its own distance to it, and is kept only when at least 8 bases lie past
 that wall (`--breakend-min-straddle-block`, B1's rule for a qualifying side; `recut_at_named_wall`). Each kept record
 is then extended by its fragment's other reads that place no wall here: where a mate, in either
@@ -814,60 +742,11 @@ what the reads can say, and the certificate is how the caller knows it.
 
 ## Outputs
 
-*Design draft, not what was built.* The breakends TSV's columns, the calls parquet/TSV rows and
-the VCF records are specified in docs/OUTPUTS.md. There are no breakend contigs in the contigs
-FASTA (the HTML report's pileups draw a display-only assembly per bridge arm and named breakend),
-no anatomy over a bridge, and the evidence BAM marks breakend and named-breakend members with
-`BK`, not an extended `XC`. The draft's `breakends.tsv` is the breakends TSV, written only when
-`--fusion-breakends-output` names a file; the genotype tool reads it as Chimera gates, 4
-describes, not as the draft's last bullet says. The draft list follows for its rationale.
-
-- **`breakends.tsv`** (new): gene, contig id, junction position in contig, gene-side
-  breakpoint estimate, foreign placement (chrom/pos/orientation, sources, fragments
-  placed) or `unplaced`, n_span / n_independent / n_recruited, flood status, verdict,
-  and — when chained — the bridged-fusion id.
-- **Calls parquet / TSV**: a bridged fusion is a call row with `bridged` in
-  `call_classes` and its `BR<n>` id, weaker-arm molecules and span in the `bridge_*`
-  columns (merged into the pair-path row when the pair path also saw the gene pair). On a
-  row the pair path never saw, the support columns show the *minimum* of the two
-  junctions' counts (the claim is only as strong as its weaker junction), with both
-  halves' full counts in `breakends.tsv`. Schema: docs/OUTPUTS.md.
-- **Contigs FASTA**: breakend contigs included, verdict-stamped like every contig.
-- **Anatomy** (`anatomy.rs`): decomposition extends from two reference windows to
-  three (gene A, bridge interval, gene B); `anatomy_chain`/`anatomy_detail` already
-  render multi-segment chains.
-- **Report**: a breakends section, and bridged calls rendered with the bridge segment
-  explicit in the ribbon.
-- **Parquet**: breakend records beside `FusionRecord`, and every new flag's value in
-  the provenance key-value metadata.
-- **Evidence BAM**: breakend supporting fragments tagged with the breakend id, the
-  `XC` composition convention extended (`A+C`, `C-only`; there is no B).
-- **genotype**: consumes bridged calls with no changes to its rules — a bridged
-  fusion's signature is the union of its two junctions' straddle signatures, each
-  derived exactly as today. (As built, the two junctions are two signatures, scanned
-  separately and never pooled, each kept to its windows over its junction, and the weaker arm
-  decides: Chimera gates, 4.)
-
-## CLI
-
-*Design draft.* The flags as built, with their defaults, are in `kintsugi fusions --help`
-(`--breakends` takes `true`/`false` and is on by default when `--reference-kmers` is given;
-the chaining floor `--bridge-min-arm-molecules` and the placement and naming flags are not
-listed here).
-
-```
---breakends <auto|true|false>        default auto: on when --reference-kmers is
-                                     supplied (the second pass's tri-state pattern)
---breakend-min-molecules <N>         independent-molecule floor per junction
-                                     (default: same value as --min-contig-molecules)
---breakend-min-straddle-block <N>    shared novel k-mers to co-cluster (default 8)
---breakend-max-per-gene <N>          chaining flood cap (default 6)
---bridge-max-span <BP>               foreign-loci bracket ceiling (default 25000)
-```
-
-All stamped into provenance; defaults doctrine applies — the defaults are
-the configuration, and `auto` means the feature is part of the standard result the
-moment its required input is present.
+The breakends TSV's columns, the calls parquet/TSV rows and the VCF records are specified in
+docs/OUTPUTS.md. There are no breakend contigs in the contigs FASTA (the HTML report's pileups draw
+a display-only assembly per bridge arm and named breakend), no anatomy over a bridge, and the
+evidence BAM marks breakend and named-breakend members with `BK`. The genotype tool monitors bridged
+calls as Chimera gates, 4 describes.
 
 ## Determinism and cost
 
@@ -878,8 +757,7 @@ moment its required input is present.
   order; breakends are numbered after a sort by (independent molecules, descending; gene name;
   wall position); and chaining's proposals are sorted by (rank, the weaker arm's molecules
   descending, bracket distance, the two breakends' order) before the greedy pass. There is no
-  sharded breakend scan (the design's "sharded scans merge candidate lists in shard order"
-  describes nothing in the code). The cross-process byte-identity test requests both TSVs
+  sharded breakend scan. The cross-process byte-identity test requests both TSVs
   (`tests/call_rows.rs`, `every_output_is_byte_identical_across_processes_under_the_defaults`,
   at `--threads 4`).
 - **Passes over the input.** Chaining reads the input (the BAM, or the unaligned BAM a `--fastq`
@@ -890,14 +768,13 @@ moment its required input is present.
   `--reads-output`, writing the members into the evidence BAM reads it once more
   (`write_evidence`). Within the B1 sweep the reference filter is consulted (`novel_runs`) only
   for a read with one anchored gene and room for a tail beside its gene block (rule 2), so a read
-  the gene's k-mers cover costs a gene assignment and no filter lookup; the design's "Pass-1
-  overhead is bounded by the rule-2 gate" put this sweep inside pass 1, which it is not. The
+  the gene's k-mers cover costs a gene assignment and no filter lookup. The
   named certificate scans the reference once for every tail that needs a scan (The certificate).
 - **Inputs.** The breakend path needs no extra gene padding. It reads the k-mer positions and
   gene spans the fusion index stores, and chaining and naming refuse an index without gene
   strands (Chimera gates, 3). It needs two inputs the pair path does not: the positions sidecar
-  (`--reference-positions`, built by `build-reference-positions`), a new artifact required
-  whenever chaining runs since v0.1.17 (`aad08ee`; docs/ALIGNMENT_FREE_BREAKENDS.md) and by
+  (`--reference-positions`, built by `build-reference-positions`), required
+  whenever chaining runs (docs/ALIGNMENT_FREE_BREAKENDS.md) and by
   naming, and `--reference`, which the wall (B3a), the boundary (B4) and the certificate read.
 - **Memory.** Every candidate carries its
   read's bases, its straddle k-mers and a qname from B1 to the end of the breakend pass (the
@@ -907,8 +784,7 @@ moment its required input is present.
   dropped at reduction; a
   cluster below `--breakend-min-molecules` is kept as a breakend with no consensus, placement
   or arm, and is counted in the log, not written (the count is logged only when
-  `--fusion-breakends-output` is given). (The design had Phase 1 measure the candidate rate
-  before anything defaulted on: Phasing and validation.)
+  `--fusion-breakends-output` is given).
 
 ## Scope limits
 
@@ -930,52 +806,21 @@ moment its required input is present.
   a `panel-overlap` one included, can still be placed by sequence in a partner's window and
   chained, but only at a placement outside every indexed gene's span ± 1 kb (The verdict).
 
-## Phasing and validation
-
-*Design plan, now history.* The phases did not ship one by one: detection and chaining shipped
-together in v0.1.10 (`401e9cd`), on by default only when the reference k-mer filter and the
-breakends TSV were both given. Since v0.1.18 (`97747b9`) chaining and naming are on whenever
-`--reference-kmers` is given, whatever outputs are requested (`fusions::detect_fusions`), and
-docs/CONFIGURATION.md states them as part of the default configuration. The cross-process
-byte-identity test covers the breakend outputs (Determinism and cost). Phase 2's second-pass
-credit was not built (Second-pass credit for breakends). The validation measurements are in the
-private companion (docs/ALIGNMENT_FREE_BREAKENDS.md, "Validation"). The plan follows as written.
-
-1. **Phase 1 — breakends only.** B1–B4 behind `--breakends`, `breakends.tsv` output,
-   no chaining, no effect on calls. Measure candidate and cluster rates across the
-   internal validation set; confirm the flood cap's default; unit tests on synthetic
-   reads (constructed gene::foreign junctions with 0–12 bases of microhomology,
-   error-tail negatives, index-edge negatives).
-2. **Phase 2 — chaining.** B5 + verdict + outputs + second-pass credit. Integration
-   test on a synthetic derivative built from reference segments (gene A + inserted
-   segment + gene B) at several depths; and, in the private harness, a specimen
-   carrying an independently confirmed insertion-bridged event, with every control
-   required to produce zero bridged calls.
-3. **Phase 3 — default-on.** After the determinism test extends to breakend outputs
-   and the full internal matrix is clean, `auto` ships as the default, documented in
-   CONFIGURATION.md with the same version-gate treatment as every default behavior.
-
 ## Decisions and open questions
 
-Decided in the code (the design's questions, as asked, follow each answer):
+Decided:
 
 - **Floors.** The detection floor `--breakend-min-molecules` defaults to the pair-contig floor
   (unset, the value of `--min-contig-molecules`, 3 by default; `fusions::detect_fusions`), and
   the chaining floor sits above it: each arm of a bridge needs `--bridge-min-arm-molecules`
-  (default 4; v0.1.17, `0ddc9ae`, whose `--help` gives the reason: a false bridge is two arms
+  (default 4; its `--help` gives the reason: a false bridge is two arms
   "each at the thinnest evidence detection accepts"). A named breakend needs
-  `--breakend-name-min-molecules` (default 4). The design asked: should breakend support floors
-  sit above the pair-contig floor? A single junction
-  is inherently one-sided evidence; the bridged verdict's both-halves rule may be
-  sufficient, but Phase 1's measured cluster rates should decide.
+  `--breakend-name-min-molecules` (default 4).
 - **The breakends TSV.** It is written only when `--fusion-breakends-output` names a file, and
-  chaining runs whether or not it does; there is no `--emit-breakends`. The design asked
-  whether `breakends.tsv` should always be emitted when the feature is on, or only
-  under an `--emit-breakends` twin of the existing emit flags. Leaning always-on:
-  the TSV is the disclosure surface for everything the chainer declined to fuse.
+  chaining runs whether or not it does; there is no `--emit-breakends`.
 
 Open:
 
-- `--bridge-max-span` default: 25 kb (the design's first guess was 100 kb). The right
+- `--bridge-max-span` default: 25 kb. The right
   ceiling trades insert-size coverage against random-pairing surface, which grows linearly
   with it; it should keep coming out of the foreign-placement distributions.
