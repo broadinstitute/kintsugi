@@ -61,8 +61,8 @@ version 1.0
 ##   min_distinct_starts   - (optional) floor on distinct fragment start positions among a
 ##                           contig's spanning molecules; unset = binary default 2 (ON); 0 = off
 ##   max_contig_dup_ratio  - (optional) ceiling on the collapsed-duplicate fraction among
-##                           spanning molecules; unset = binary default "off" (1.0 until
-##                           v0.1.28, which could never fire); a value below 1 enables it
+##                           spanning molecules; unset = binary default "off"; a value below 1
+##                           enables it
 ##   junction_boundaries   - locate junctions by enumerating gene-label boundaries instead of
 ##                           requiring globally disjoint gene blocks; adds calls, never removes
 ##   seed_novel_first      - seed contig assembly from genome-novel k-mers first; requires
@@ -83,7 +83,7 @@ version 1.0
 ##                           and the flood cap's count, one threshold for both: a recruit is
 ##                           credited only when one read holds that many consecutive windows
 ##                           crossing the junction, and the cap counts exactly the fragments
-##                           holding them. CHANGES CALLS. Change after v0.1.26.
+##                           holding them. CHANGES CALLS.
 ##   gene_annotation       - (optional) refFlat/genePred for anatomy segment gene names
 ##   cytobands             - (optional) UCSC cytoBand.txt[.gz]: bands and centromeres on the HTML
 ##                           report's genome-path chromosomes (emit-only; plain bars without it)
@@ -111,8 +111,8 @@ version 1.0
 ##                           sidecar whose identity cannot be checked (built before build
 ##                           fingerprints, or before fingerprint schema 2's per-contig digests).
 ##                           Default TRUE, as on the command line: part of the default
-##                           configuration, so the pipeline needs artifacts built by v0.1.24 or
-##                           later. Passed as a value, so false reaches the binary. Setting it
+##                           configuration, so the pipeline needs artifacts with fingerprint
+##                           schema 2. Passed as a value, so false reaches the binary. Setting it
 ##                           false is outside the default configuration (artifacts then load with a warning and
 ##                           read `unverified` in provenance). A definite assembly mismatch is
 ##                           refused either way.
@@ -136,11 +136,11 @@ version 1.0
 ## artifact can skip both the file and its share of the extra BAM pass it costs.
 ##   emit_reads_bam        - produce reads_bam/reads_bam_index (default: true)
 ##   emit_tsv              - produce fusions_tsv (default: true)
-##   emit_kmer_hits        - produce kmer_hits_tsv (default: false; change after v0.1.33, was true). A
+##   emit_kmer_hits        - produce kmer_hits_tsv (default: false). A
 ##                           debugging table, one row per k-mer hit; the largest output, and writing
 ##                           it runs the breakpoint pass on one thread
 ##   emit_breakpoints      - produce breakpoints_tsv (default: true)
-##   emit_vaf              - produce fusions_vaf (default: true; change after v0.1.32, was false). VAF is
+##   emit_vaf              - produce fusions_vaf (default: true). VAF is
 ##                           a research-only estimate from aligned reads; it reads windows around each
 ##                           passing junction (seconds), and also adds the VAF fields to the calls TSV
 ##                           and the VCF. It measures the library only on the full BAM: an evidence
@@ -155,8 +155,7 @@ version 1.0
 ##   vcf_pass_only         - fusions_vcf holds only the calls' records (--vcf-pass-only; default:
 ##                           false, the full VCF: every judged candidate with its reason in FILTER).
 ##                           Either way only FILTER=PASS records are calls
-##   emit_novel_kmers      - produce fusions_novel_kmers (default: true; change after v0.1.33, was
-##                           false). It needs reference_kmers, since novelty is what it lists, and it
+##   emit_novel_kmers      - produce fusions_novel_kmers (default: true). It needs reference_kmers, since novelty is what it lists, and it
 ##                           is the signature source `kintsugi genotype` reads for a two-gene junction
 ##                           (with fusions_junction_calls), so a diagnostic run can seed genotyping
 ##   emit_molecules        - produce fusions_molecules (default: FALSE — one row per read per contig)
@@ -186,11 +185,11 @@ version 1.0
 ##   fusions_parquet       - Per-fusion detection results Parquet
 ##   fusions_provenance    - provenance sidecar (<stem>.fusions.provenance.json; always delivered): the binary,
 ##                           input identities, artifact fingerprints and every resolved setting, the same
-##                           record as the parquet's kintsugi.* metadata. New after v0.1.30
+##                           record as the parquet's kintsugi.* metadata
 ##   fusions_run_record    - run record (<stem>.fusions.run_record.json; always delivered): what the run read
 ##                           and found, as facts: input SHA-256, identities, coverage, PASS calls with
 ##                           breakpoints, limits and a manifest of every other output (docs/OUTPUTS.md,
-##                           "Run record"). New after v0.1.30
+##                           "Run record")
 ##   reads_bam             - BAM of all reads from fusion-supporting fragments (empty BAM when no fusions)
 ##   reads_bam_index       - Corresponding .bai index
 ##   fusions_tsv           - Human-readable fusion results TSV (header-only when no fusions)
@@ -204,11 +203,11 @@ version 1.0
 ##                           (docs/VCF_OUTPUT.md); a projection of the Parquet for VCF consumers. Only
 ##                           FILTER=PASS records are calls and reportable: select PASS, as for other
 ##                           callers' VCFs (vcf_pass_only writes the PASS records alone). Bgzipped
-##                           (<stem>.fusions.vcf.gz); change after v0.1.30: plain text
+##                           (<stem>.fusions.vcf.gz)
 ##   fusions_vcf_index     - tabix index of fusions_vcf (<stem>.fusions.vcf.gz.tbi), written by Kintsugi
 ##   fusions_named_breakends - named breakends TSV (<stem>.fusions.named.tsv): every breakend tail the
 ##                           naming path took to a verdict (docs/OUTPUTS.md, "Named breakends TSV"); absent
-##                           when naming is off. New after v0.1.30
+##                           when naming is off
 ##   fusions_vaf           - junction VAF TSV (needs indexed BAM + reference)
 ##   fusions_qc            - run QC TSV
 ##   fusions_fragments     - per-fragment support TSV
@@ -254,8 +253,8 @@ workflow KintsugiFusions {
         # Merge several primary records of one read instead of refusing the run. OFF (false) is
         # the default configuration. CHANGES CALLS.
         Boolean allow_duplicate_primary_records = false
-        # CONTIG-level as of v0.5.7, and tags (contig_filter=lowcoherence) rather than
-        # dropping rows. 0 = off.
+        # A CONTIG-level filter: it tags (contig_filter=lowcoherence) rather than dropping
+        # rows. 0 = off.
         Int      min_coherent_fragments = 0
         Int      min_anchor_kmers       = 3
         Boolean  emit_unique_anchor      = false
@@ -323,8 +322,7 @@ workflow KintsugiFusions {
         # must also hold this many consecutive windows that cross the junction (each covers
         # a wall's uncertainty region, where the walls' own likelihoods say the wall may be,
         # with a confidently placed base either side) on one read. The flood cap counts with the same
-        # threshold, so every credited recruit is counted. Change after v0.1.26 (credit read
-        # spanning alone; the cap counted every candidate).
+        # threshold, so every credited recruit is counted.
         # second_pass_max_recruit_molecules is the flood cap: a contig with more deduplicated
         # fragments carrying its junction (that block of junction-crossing windows, spanning
         # or not) than this is matching repeats, not one event, and its recruits are
@@ -426,7 +424,7 @@ workflow KintsugiFusions {
         Boolean  vcf_pass_only       = false
 
         # novel_kmers defaults TRUE: it is the signature `kintsugi genotype` reads for a two-gene
-        # junction, so every diagnostic run can seed genotyping (change after v0.1.33, was false).
+        # junction, so every diagnostic run can seed genotyping.
         # It needs reference_kmers — novelty is what it lists — so it is emitted only when both
         # are given.
         #

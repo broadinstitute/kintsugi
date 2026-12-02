@@ -198,7 +198,7 @@ pub enum ExperimentalCommand {
     ViralCount(ViralCountArgs),
     /// Research use only. Not validated. Candidate joins between viral sequence and other DNA in
     /// a sample's reads, clustered by viral wall position, with molecules and the number of
-    /// distinct partner sequences per wall. The partner is not yet placed in the human genome.
+    /// distinct partner sequences per wall. The partner is not placed in the human genome.
     ViralJunctions(ViralJunctionsArgs),
     /// Research use only. Not validated. Typing and candidate joins from one pass over the BAM:
     /// writes the `viral-count` table (--typing-output) and the `viral-junctions` table
@@ -569,7 +569,7 @@ pub struct BuildReferenceKmersArgs {
     pub kmer_size: u8,
 
     /// Bits of filter per k-mer. The size/accuracy knob: the default, 9, is ~3.6 GB for a human
-    /// genome at a planned ~1.3% false-positive rate.
+    /// genome at a design ~1.3% false-positive rate.
     ///
     /// A false positive says a k-mer IS in the reference when it is not, so novelty is
     /// UNDER-reported: the filter can hide novel sequence, never invent it. The second pass, the
@@ -577,7 +577,7 @@ pub struct BuildReferenceKmersArgs {
     /// absent k-mers (the defaults of `fusions --second-pass-min-block` and
     /// `--breakend-min-straddle-block`; naming's 8 is fixed), and one false positive breaks a
     /// run. A clean junction's straddle is 22 novel k-mers (k = 23); it holds no intact run of 8
-    /// with probability 0.08% at the default, and about 24% at 4 bits (planned rate ~15%). The
+    /// with probability 0.08% at the default, and about 24% at 4 bits (design rate ~15%). The
     /// default is the smallest size that keeps that chance under 0.1%; a run warns when its
     /// filter's estimated rate does not, and `fusions --require-artifact-fingerprints` refuses
     /// such a filter.
@@ -662,8 +662,8 @@ pub struct GenotypeArgs {
     /// signature per junction arm from that arm's molecule consensus (`arm_seq` over
     /// `arm_junction`, windows over an `N` skipped), or, where the arm has none usable, from its
     /// representative read's straddle (`straddle_seq` over `straddle_junction`) when a molecule
-    /// majority confirmed it (`straddle_source`); an unconfirmed straddle is not used (before
-    /// v0.1.29 one read's straddle was always the signature, and could carry that read's error).
+    /// majority confirmed it (`straddle_source`); an unconfirmed straddle is not used, since one
+    /// read's straddle can carry that read's error.
     /// The two arms are scanned INDEPENDENTLY and the reported verdict is the weaker arm's —
     /// the same no-evidence-pooling rule the bridge caller applies. Repeatable; may be
     /// combined with `--novel`/`--junctions` to monitor pair and bridged events in one
@@ -922,7 +922,7 @@ pub struct BuildFusionIndexArgs {
     /// index drops almost entirely — callable while running the rest of the panel at
     /// full genome-uniqueness (--check-genome-uniqueness --max-genome-copies 1
     /// --edit-distance-filter 1). A name not in the index gene set is an error (names match
-    /// exactly, spaces included; it used to be ignored with a warning). Has no effect
+    /// exactly, spaces included). Has no effect
     /// unless a genome-scan filter is active. Such a gene's
     /// calls name the gene with certainty but not its locus (the wall is the annotated
     /// copy's coordinate): `fusions` marks them (`panel_unique_arm`, VCF `KS_PANEL_UNIQUE`,
@@ -947,8 +947,8 @@ pub struct BuildFusionIndexArgs {
     /// wholly in that flank still count for the gene. Each side's pad stops at any other
     /// annotated gene's body (the full annotation, panel or not): a pad covers the gene's
     /// own flank and never another gene, whose breakpoint would otherwise be reported as
-    /// this gene's, and two nearby panel genes no longer prune each other's facing ends
-    /// (a change after v0.1.27). --gene-stats-output reports each gene's pad per side and what
+    /// this gene's, and two nearby panel genes do not prune each other's facing ends.
+    /// --gene-stats-output reports each gene's pad per side and what
     /// stopped it. The genes table keeps the true transcript bounds; only the extraction
     /// window is widened. Default 0 (no padding).
     #[arg(long, default_value_t = 0)]
@@ -1040,8 +1040,9 @@ pub struct FusionsArgs {
     /// This flag removes the dependence: duplicate-flagged records are calling reads everywhere
     /// (secondary, supplementary and QC-fail records are still skipped), and copies of one
     /// molecule are grouped by Kintsugi's own molecule identity (UMI tag and contig-space
-    /// footprint) instead of by the upstream marking. That identity does not yet merge copies
-    /// whose UMIs differ by one base. The one exception is the VAF pass, which skips
+    /// footprint) instead of by the upstream marking. Its tag count compares tags exactly, so
+    /// copies whose UMIs differ by one base count once only where their footprints coincide.
+    /// The one exception is the VAF pass, which skips
     /// duplicate-flagged records with or without this flag: it counts fragments by read name and
     /// has no molecule identity, so admitting the copies would count one molecule several times
     /// in both support and depth. Recorded in provenance and in qc.json
@@ -1063,7 +1064,7 @@ pub struct FusionsArgs {
     /// one fragment and undercount support. By default such a collision among the records the
     /// run collects (pass 1's gene-assigned reads, every calling record of a candidate
     /// fragment; there is no whole-BAM name check) stops the run with an error naming the read
-    /// and the mate. With this flag the reads are merged, as before v0.1.27, with a warning, and
+    /// and the mate. With this flag the reads are merged, with a warning, and
     /// qc.json counts the records merged (`n_duplicate_primary_records`, always written, 0
     /// included). Recorded in provenance and qc.json (`allow_duplicate_primary_records`). A run
     /// with this flag on is NOT the default configuration. CHANGES CALLS (it lets a
@@ -1133,8 +1134,7 @@ pub struct FusionsArgs {
     /// outputs at any value, apart from the thread count the provenance record states (the
     /// calls parquet's metadata, the `.provenance.json` sidecar, the VCF's `##kintsugi_threads=`
     /// line) and `run_resources` (qc.json and the HTML report's copy of it) (docs/CONFIGURATION.md,
-    /// Determinism; change after v0.1.28: the second pass's recruit count could depend on
-    /// hash-map order).
+    /// Determinism).
     #[arg(long, default_value_t = 1)]
     pub threads: u32,
 
@@ -1148,8 +1148,7 @@ pub struct FusionsArgs {
     /// Parquet, PLUS 11 the Parquet does not carry: vaf, vaf_ci_lo, vaf_ci_hi, contig_len,
     /// contig_mm_rate, contig_mm_conc, contig_mm_hot, contig_mm_reads, contig_mm_ambig,
     /// n_pass_junctions and panel_unique_arm. Column order and meanings: docs/OUTPUTS.md (Calls
-    /// TSV). *Change after v0.1.28:* expected_background and enrichment moved to
-    /// --fusion-background-output. The vaf columns
+    /// TSV). The background statistics are in --fusion-background-output. The vaf columns
     /// are NA unless --fusion-vaf-output is given (VAF is research-only; needs an indexed
     /// --bam); contig_len and the five contig_mm_* columns are NA unless --fusion-contigs-output
     /// or --fusion-novel-kmers-output is given.
@@ -1177,7 +1176,6 @@ pub struct FusionsArgs {
     /// absent and the VAF pass does not run.
     /// A path ending in `.gz` is written bgzipped with a tabix index beside it (`<path>.tbi`);
     /// decompressed, it is the plain VCF byte for byte. Any other path is written as plain text.
-    /// Change after v0.1.30: every path was written as plain text.
     /// Design and column meanings: docs/VCF_OUTPUT.md. Emit-only: changes no call.
     #[arg(
         long,
@@ -1188,7 +1186,7 @@ pub struct FusionsArgs {
 
     /// `--vcf-output` holds only the calls' records: the PASS records, plus a PASS call none of
     /// whose junctions passes the spanning gate, written through its representative junction
-    /// (`FILTER=junction_span`), as v0.1.25's VCF did. It declares only the `FILTER` values it
+    /// (`FILTER=junction_span`). It declares only the `FILTER` values it
     /// can hold. Each record is the same bytes as in the full VCF, and junction events keep
     /// their `J<n>` (the junction TSV row), so IDs may have gaps. Without it the VCF also holds
     /// every judged candidate with its reason in `FILTER`. Either way only `FILTER=PASS` records
@@ -1204,7 +1202,7 @@ pub struct FusionsArgs {
     /// breakend as a `BND` pair (a panel gene joined to sequence outside the panel), as a judged
     /// candidate, `FILTER=lone_breakend`, never a call: a lone breakend's PASS is a structural
     /// verdict, not a biological one, and normal samples carry such breakends too (so a
-    /// `--vcf-pass-only` file holds none). Change after v0.1.29: they were written PASS. See
+    /// `--vcf-pass-only` file holds none). See
     /// docs/VCF_OUTPUT.md "Scope".
     #[arg(
         long,
@@ -1352,7 +1350,7 @@ pub struct FusionsArgs {
     /// contigs FASTA; with --reads-output the credited recruits are
     /// merged into the evidence BAM tagged XC:Z:A+C|B+C|A+B+C|C-only. CHANGES CALLS.
     ///
-    /// DEFAULT (since v0.1.8; the default configuration): ON whenever
+    /// DEFAULT (the default configuration): ON whenever
     /// --reference-kmers is supplied, silently off otherwise — the C track is defined
     /// on the reference filter, so a run without one has nothing to recruit with.
     /// `--second-pass true` makes a missing --reference-kmers an ERROR instead, raised at
@@ -1372,8 +1370,8 @@ pub struct FusionsArgs {
     /// recruit spans the junction, so it carries most of the contig's k-1 straddling C
     /// k-mers in one block, while a recurrent-chimera cousin shares only partial novelty
     /// with the specific family member that got assembled and carries short blocks. Default 8
-    /// sits between the two; calibrated internally. Benchmark-guided, not derived: the
-    /// planned rule is the bases past the junction that make a chance match by a
+    /// sits between the two; calibrated internally. Benchmark-guided, not derived: a derived
+    /// rule (not built) would be the bases past the junction that make a chance match by a
     /// wild-type read unlikely at the gene's depth there, plus the junction's microhomology
     /// (docs/FUSION_FILTER.md, "Benchmark-guided thresholds"). CHANGES CALLS: recruits count
     /// toward the support floor.
@@ -1402,8 +1400,7 @@ pub struct FusionsArgs {
     /// limitation: a read of one side whose sequence matches the other side's for this many
     /// bases past a wall's region, by chance (about 1 in 4^5 at the default), still carries it
     /// (docs/FUSION_FILTER.md). Default 5; at most k - 1 windows cross a clean junction, so a
-    /// value above that credits nothing; 0 is refused. Change after
-    /// v0.1.26: credit read the spanning test alone, and the cap counted every candidate.
+    /// value above that credits nothing; 0 is refused.
     /// CHANGES CALLS.
     #[arg(long, default_value_t = 5, value_parser = clap::value_parser!(u32).range(1..),
           help_heading = CALL_CHANGING)]
@@ -1436,8 +1433,8 @@ pub struct FusionsArgs {
     /// n_recruit_raw with n_spanning in the junction TSV (docs/FUSION_FILTER.md, "Known
     /// limitation: the flood cap is a fixed count"). A statistical rule (an upper tail of the
     /// recruits expected from the junction's own molecules) might be better; it is not measured,
-    /// and neither is a change to this default. Change after v0.1.26: it counted every candidate,
-    /// including the wild-type reads of a variant beside the junction.
+    /// and neither is a change to this default. It counts only candidates that hold the
+    /// crossing windows, so the wild-type reads of a variant beside the junction do not fill it.
     /// CHANGES CALLS.
     /// Why this value, and its status: docs/CONSTANTS.md.
     #[arg(long, default_value_t = 50, help_heading = CALL_CHANGING)]
@@ -1451,18 +1448,15 @@ pub struct FusionsArgs {
     /// compared half to half, in whichever pairing of the halves is closer)", chains included;
     /// an untagged recruit at a tagged one's place is its copy and adds nothing; the other
     /// untagged recruits count by place. Never more than the flood cap's count (n_recruit_raw).
-    /// The count does not depend on the order the recruits are read in (change after v0.1.28:
-    /// it did, so one BAM could PASS on one run and fail on the next). This is NOT
+    /// The count does not depend on the order the recruits are read in. This is NOT
     /// the pass-1 rule, min(footprint diversity, distinct tags + untagged): a recruit's footprint
     /// is the one read that carries the junction, held in place by its overhang into the partner
     /// (under k bases, or pass 1 would have seen it), so distinct recruits often share a
     /// footprint and the position term would count them as one whatever their tags say. A
     /// recruit that is a pass-1 molecule's second record (a UMI equal or one base off on a
     /// footprint that overlaps the molecule's or lies within 2 bases of it, or, either one
-    /// untagged, both footprint ends within 2 bases) is not a recruit. Change after v0.1.26:
-    /// recruits were deduplicated by exact UMI only, an
-    /// untagged recruit counting as itself, so one molecule present as two records cleared this
-    /// floor. Below this the recruits are found and
+    /// untagged, both footprint ends within 2 bases) is not a recruit, so one molecule present
+    /// as two records cannot clear this floor. Below this the recruits are found and
     /// disclosed (within n_recruit_raw) and do nothing else, as for a flood: no credit, no
     /// contig extension, no report rows, nothing merged into the evidence BAM, so an
     /// uncredited read cannot change what is judged. 0 or 1 disables. Rationale: a recruit
@@ -1471,9 +1465,9 @@ pub struct FusionsArgs {
     /// the smallest one, a contig lifted over the support floor by a single recruit; a
     /// genuine rescue is reproduced by more than one. The default of 2 ("recruit evidence
     /// must itself be reproduced") is calibrated internally, not proven universal.
-    /// Benchmark-guided, not derived: the planned rule credits recruits when
+    /// Benchmark-guided, not derived: a derived rule (not built) would credit recruits when
     /// their count is improbable under the chance-recruit rate of contigs that are not junctions,
-    /// a rate not yet measured (docs/FUSION_FILTER.md, "Benchmark-guided thresholds").
+    /// a rate not measured (docs/FUSION_FILTER.md, "Benchmark-guided thresholds").
     /// CHANGES CALLS.
     #[arg(long, default_value_t = 2, help_heading = CALL_CHANGING)]
     pub second_pass_min_recruit_molecules: usize,
@@ -1572,7 +1566,7 @@ pub struct FusionsArgs {
     /// separation is a small thing to ask and it is what separates the two. It costs real
     /// calls at the lowest inputs, which is the intended trade: a bridged fusion reported
     /// in error is worse than one not reported. The value is calibrated internally.
-    /// Benchmark-guided, not derived: the planned rule is the arm size at
+    /// Benchmark-guided, not derived: a derived rule (not built) would be the arm size at
     /// which the expected number of chance bridges among a gene's breakends falls below a
     /// stated probability (docs/FUSION_FILTER.md, "Benchmark-guided thresholds").
     /// CHANGES CALLS.
@@ -1641,8 +1635,7 @@ pub struct FusionsArgs {
     /// a TSV: wall, partner locus, tail length, support and certificate verdicts. After the
     /// evaluated tails come a `no_seed` row for each kept cluster that yielded no tail (no
     /// pileup seed) and a `short_tail` row for each kept cluster whose tail is below the
-    /// placement floor (k + 2 bases, 25 at k = 23); *change after v0.1.27:* those clusters had
-    /// no row. Not every cluster has a row: a cluster with fewer distinct tags plus untagged
+    /// placement floor (k + 2 bases, 25 at k = 23). Not every cluster has a row: a cluster with fewer distinct tags plus untagged
     /// read names than --breakend-name-min-molecules is not kept, and a placed tail whose
     /// partner starts within 2 kb of its own wall, inside its own gene's body padded by 1 kb, or
     /// in no panel gene has none. The log counts the clusters kept, the `no_seed` clusters,
@@ -1747,10 +1740,8 @@ pub struct FusionsArgs {
     /// (geometric-mean) count for two genes of these sizes, not an expected count, and the
     /// support score is a Poisson tail against it although chimera counts are overdispersed.
     /// Where the fit explains little (a low R²), the score is close to a fixed transform of
-    /// `n_footprints`. *Change after v0.1.28:* the reads statistics were the
-    /// calls TSV's expected_background and enrichment columns and the score was the contigs
-    /// FASTA's `score=`; they left the default outputs because no verdict reads them and their
-    /// names claimed more than the fit supports.
+    /// `n_footprints`. These statistics are kept out of the default outputs because no verdict
+    /// reads them.
     #[arg(long, help_heading = "Diagnostic / emit-only outputs")]
     pub fusion_background_output: Option<PathBuf>,
 
@@ -1965,9 +1956,8 @@ pub struct FusionsArgs {
     /// its representative contig's verdict, with the pair's verdict beside it as `pair_filter`. A
     /// junction is marked `junction_pass` when its OWN verdict is PASS and its representative
     /// contig's `n_independent` (independent molecules, second-pass recruits included: the count
-    /// the support floor reads) meets `--min-junction-spanning-molecules`; `n_spanning` is disclosure only
-    /// (*change after v0.1.27:* the gate read `n_spanning`, raw fragment names,
-    /// waived when the pair's supporting reads were below the floor). A junction does not inherit
+    /// the support floor reads) meets `--min-junction-spanning-molecules`; `n_spanning` is disclosure only.
+    /// A junction does not inherit
     /// the pair's PASS.
     /// Each row names its genes in THAT junction's own 5'->3' order, not the call's (a reciprocal
     /// call's two junctions read opposite ways); contig offsets index the contig as written (5'->3' where its junction reads a 5' partner, else as stored),
@@ -1982,10 +1972,9 @@ pub struct FusionsArgs {
     /// whose own verdict is PASS is kept when its representative contig has at least `N`
     /// independent molecules, second-pass recruits included (the junction TSV's `n_independent`,
     /// the count the verdict's own support floor reads). Higher `N` trades low-input
-    /// sensitivity for precision (it is a depth and input-fraction floor). Default 3. *Change
-    /// after v0.1.27:* the floor read `n_spanning` (pass-1 fragment names),
-    /// waived when the pair had fewer than `N` supporting fragments, so one more fragment that
-    /// did not span the junction could fail a passing junction. At the defaults (this
+    /// sensitivity for precision (it is a depth and input-fraction floor). Default 3. Reading the
+    /// junction's own molecules, not raw fragment names, means only more evidence can pass it.
+    /// At the defaults (this
     /// floor and `--min-contig-molecules` both 3, read on the same count) every junction whose
     /// own verdict is PASS clears the gate; `junction_spanning` and `junction_span` can occur only
     /// when this floor is set above `--min-contig-molecules`.
@@ -2031,12 +2020,12 @@ pub struct FusionsArgs {
     /// shown as `n_independent` in the HTML report. docs/FUSION_FILTER.md has the derivation.
     ///
     /// `n_span` counts spanning fragments (read names) before duplicate grouping, so copies of one
-    /// original each count. This floor used to read it, and a contig with four fragments that
-    /// grouped to two molecules cleared `--min-contig-molecules 4` on two molecules of evidence.
-    /// `--max-contig-dup-ratio` existed to catch that afterwards — a ceiling on a ratio, which
-    /// discards the numerator (10-of-4 and 100-of-40 score the same) and rises with sequencing
-    /// depth, so deeper data made a call look worse. One floor on the right number does both
-    /// jobs and has neither problem.
+    /// original each count. A floor on it would let a contig with four fragments that group to
+    /// two molecules clear `--min-contig-molecules 4` on two molecules of evidence. A ceiling on
+    /// the duplicate ratio (`--max-contig-dup-ratio`) cannot repair that: it discards the
+    /// numerator (10-of-4 and 100-of-40 score the same) and rises with sequencing depth, so
+    /// deeper data would make a call look worse. One floor on the right number does both jobs
+    /// and has neither problem.
     ///
     /// `n_footprints`, the position count, distinguishes molecules by POSITION only, ignoring
     /// UMIs (the tag count is what the minimum above takes it against): the number of
@@ -2095,7 +2084,7 @@ pub struct FusionsArgs {
     /// floor it is effectively a count of about five mismatches, which a library with a higher
     /// error rate reaches by chance on a true contig now and then; and mismatches concentrated at
     /// the junction are diluted by the rest of a deep contig. An error-model test and a
-    /// per-column gate are planned, not measured (docs/FUSION_FILTER.md, "Known limitation: the
+    /// per-column gate are possible, neither built nor measured (docs/FUSION_FILTER.md, "Known limitation: the
     /// mismatch ceiling is a pooled rate"). CHANGES CALLS.
     #[arg(long, default_value = "0.005", help_heading = CALL_CHANGING)]
     pub max_contig_mm_rate: Ceiling,
@@ -2274,11 +2263,9 @@ pub struct FusionsArgs {
     /// Reject a contig whose spanning molecules are largely duplicates of each other —
     /// `dup_ratio` above this. `off` = off.
     ///
-    /// Default `off`: at the default this gate never runs. *Change after v0.1.28:* the
-    /// default was 1.0, which never
-    /// fired: `dup_ratio` is `1 - distinct/spanning`, and a contig with any spanning molecule
-    /// has at least one distinct one, so the ratio is always below 1. The default now says what
-    /// it did; no call changes. Copies of one molecule are handled where support is counted (the
+    /// Default `off`: at the default this gate never runs. A value of 1.0 would never fire:
+    /// `dup_ratio` is `1 - distinct/spanning`, and a contig with any spanning molecule has at
+    /// least one distinct one, so the ratio is always below 1. Copies of one molecule are handled where support is counted (the
     /// floors count molecules, by tag and contig-space footprint), not by this gate. A value
     /// below 1 turns it on; no value has been measured for it. CHANGES CALLS when set below 1
     /// (`contig_filter=highdup`).
@@ -2316,10 +2303,6 @@ pub struct FusionsArgs {
     /// artifact assembled beside it. Rejected contigs are TAGGED `contig_filter=lowcoherence`,
     /// never dropped — every contig stays in the output with its measurements intact, so a
     /// rejection can be inspected to find out why.
-    ///
-    /// This was a PAIR-level filter that DROPPED rows in earlier revisions. Candidates below the
-    /// threshold vanished entirely, taking their breakpoint stats, evidence-BAM records and
-    /// contigs with them, which made the decision unauditable.
     #[arg(long, default_value_t = 0, help_heading = CALL_CHANGING)]
     pub min_coherent_fragments: u32,
 
@@ -2337,10 +2320,6 @@ pub struct FusionsArgs {
     /// only when it carries at least this many k-mer hits of its gene and fewer than this many of
     /// any second gene (a read anchored in two genes is pass 1's unit). CHANGES CALLS.
     /// Why this value, and its status: docs/CONSTANTS.md.
-    ///
-    /// (In earlier revisions this was live on a default command line, through the `dominant` rescue
-    /// tier of the breakpoint-consensus filter. That filter, its tiers and the `chimera`
-    /// verdict were all removed; a contig is admitted on contig support alone.)
     #[arg(long, default_value_t = 3, help_heading = CALL_CHANGING)]
     pub min_anchor_kmers: u32,
 
@@ -2349,8 +2328,7 @@ pub struct FusionsArgs {
     /// requires an index built with --check-genome-uniqueness) and populates the
     /// `n_unique_anchored` output column.
     ///
-    /// EMIT-ONLY — nothing filters on it. The unique-anchor filter that used to consume it
-    /// was removed, so this records the raw evidence for offline analysis
+    /// EMIT-ONLY — nothing filters on it. It records the raw evidence for offline analysis
     /// (n_unique_anchored / supporting_fragments) and tags nothing. Default: false.
     #[arg(
         long,

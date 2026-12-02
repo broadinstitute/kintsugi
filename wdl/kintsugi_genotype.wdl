@@ -154,7 +154,7 @@ task Genotype {
         fi
 
         # One --control per control TSV, each path its own quoted argument (WDL 1.0 has no
-        # quoting for arrays; fix review F4-2).
+        # quoting for arrays).
         CONTROLS=()
         while IFS= read -r f; do
             if [ -n "$f" ]; then CONTROLS+=(--control "$f"); fi
