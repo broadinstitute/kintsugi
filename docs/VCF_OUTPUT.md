@@ -43,8 +43,8 @@ has short entries for them (a gate-failed call under `junction_span`, judged und
   junction TSV) when its own contig verdict is `PASS` (`junction_filter`, docs/FUSION_FILTER.md)
   and the independent molecules of its representative contig (the one of its merged contigs it
   is judged on), `KS_NSPAN` or the junction TSV's `n_independent`, reach
-  `--min-junction-spanning-molecules`. That is the same count `lowfrag` holds to `--min-contig-molecules`
-  (audit 7 C7-004), so the gate can fail a junction whose own verdict passed only when
+  `--min-junction-spanning-molecules`. That is the same count `lowfrag` holds to `--min-contig-molecules`,
+  so the gate can fail a junction whose own verdict passed only when
   `--min-junction-spanning-molecules` is set above `--min-contig-molecules`. At the defaults (both 3) it
   cannot, and the `FILTER` values `junction_span` and `junction_spanning` do not occur.
 - **Representative junction**: the one junction of a pair that every pair-level view reads (the
@@ -94,8 +94,7 @@ carried by at least `--breakend-name-min-molecules` independent molecules.
   `fusions/mod.rs`, "contig anatomy"). A rejected junction is placed from its **walls** alone
   (`wall_boundary`, below), never decomposed for the VCF: writing it reads no reference window
   and costs no decomposition.
-  *Change after v0.1.25 (audit 6, C6-026):* rejected junctions were not written. A junction with
-  neither anatomy nor both walls is still not written, except a judged junction with one wall,
+  A junction with neither anatomy nor both walls is not written, except a judged junction with one wall,
   written as a single breakend from it with its own reason (below).
 - **A PASS call can have no call record.** A call is written through the junctions that pass
   the junction gate (a call none of whose junctions passes it, through its representative
@@ -110,13 +109,11 @@ carried by at least `--breakend-name-min-molecules` independent molecules.
   represents the call in every view (card, breakpoints TSV, VAF anchor, VCF); when none does, the
   strongest stays its representative and the call has no call record. Its other junctions with
   both walls are written as judged candidates, each with its own reason: `junction_spanning` when
-  its own verdict passes, the contig verdict's reason otherwise (*change after the v0.1.26
-  candidate 3d04848, critic X-1:* only the strongest was tried, so a call whose strongest
-  junction did not decompose had no call record although another junction of it decomposed). The run counts these
+  its own verdict passes, the contig verdict's reason otherwise. Trying every eligible junction,
+  not only the strongest, means a call has a call record whenever any of its eligible junctions
+  decomposes. The run counts these
   calls in qc.json (`n_pass_calls_without_vcf_record`, written when not 0), warns in its log,
-  and both scope header lines say so. *Change after v0.1.25 (audit 6 review, critic X1):* only
-  the writer's INFO log line (`n_junctions_unplaced`) counted the unwritten junctions, so a
-  VCF-driven review never saw such a call.
+  and both scope header lines say so, so a review driven by the VCF alone sees such a call.
 
 **Reasons for the third** (lone breakends, opt-in):
 
@@ -132,8 +129,7 @@ carried by at least `--breakend-name-min-molecules` independent molecules.
   them as `PASS` records into a VCF would label background as calls. They earn `PASS`
   once there is a real verdict for a lone breakend, one that tells a somatic event from
   background (the plurality-margin work is the path to one); until then they are disclosed in
-  the breakend TSV and, with `--vcf-breakends`, written as judged candidates, `FILTER=lone_breakend`
-  (*change after v0.1.29, docs audit A4-10:* they were written `PASS`).
+  the breakend TSV and, with `--vcf-breakends`, written as judged candidates, `FILTER=lone_breakend`.
 
 Placing a panel gene against intergenic sequence — the class a lone breakend
 represents — is exactly the class that matters biologically when it is real (enhancer
@@ -142,7 +138,7 @@ than the class being dropped.
 
 In `wdl/kintsugi_fusions.wdl` the output is `fusions_vcf` (`<stem>.fusions.vcf.gz`, bgzipped)
 with its tabix index `fusions_vcf_index`, toggled by `emit_vcf` (default true) and written only
-when `reference_fasta` is supplied. *Change after v0.1.30: a plain `.fusions.vcf`, no index.*
+when `reference_fasta` is supplied.
 
 ## Requirements on the run
 
@@ -193,7 +189,7 @@ visible. An `EWSR1::FLI1` junction whose contig, as stored (gene A = FLI1 first)
 
     0-343=chr11:128800000-128800342:-(FLI1) | 343-713=chr22:29290000-29290369:-(EWSR1)
 
-(the junction TSV's `anatomy_detail` prints the contig as written since audit 7 C7-062: both genes
+(the junction TSV's `anatomy_detail` prints the contig as written: both genes
 read antisense here, so the written contig is the reverse complement and the row shows
 `0-370=chr22:29290000-29290369:+(EWSR1) | 370-713=chr11:128800000-128800342:+(FLI1)`; the walls,
 and so `POS`, are the same either way).
@@ -231,8 +227,8 @@ ends: a base the contig carries that differs from the reference within `k - 1` b
 junction (a germline or somatic variant on the fusion allele, a consensus error) ends every
 seed there, and a segment end would put `POS` up to `k` bases short of the junction, asserting
 a deletion that is not there, with nothing flagged. The wall walk crosses such a base (it takes
-four matching bases past a mismatch to outweigh it). *Change after v0.1.24 (audit 6, C6-002):* `POS` used
-to be the segment end on every boundary.
+four matching bases past a mismatch to outweigh it), which is why `POS` is placed by the walls and not
+by the segment end.
 
 **One rule for every boundary.** Every other boundary (a `complex` contig's further joins, the
 reciprocal junction of an `A::B::A'` contig, a sliver of one gene before its own arm) is placed by
@@ -247,18 +243,15 @@ junction's own boundary (below). The anatomy reads the same wall-placed joins, s
 `A::B::A'` shape test measure from them too. Where the walk cannot run at a boundary (either
 segment's reference spells the contig to within 10 bases of its end, `WALL_MIN_TAIL`, so there
 is no wall), that
-boundary keeps its seed-bounded segment ends, exact, as before: no coordinate is invented. A
+boundary keeps its seed-bounded segment ends, exact: no coordinate is invented. A
 junction whose two walls are not both read has its own boundary placed the same way.
-*Change after v0.1.26 (audit 6 DEC-7 (c), NF-1, C6-046):* every boundary but the junction's
-own kept its seed-bounded segment ends, so a variant within `k - 1` bases of a further join moved
-its `POS` by up to `k` bases with no `CIPOS`, the gene's own bases between the shortened segment
-and the join were written into both `ALT`s as inserted bases, and the anatomy could read them as
-an `insertion:<n>bp` (10 or more bases) while the junction's own records were exact. A further
-boundary with genuinely untemplated bases keeps its positions and now carries `CIPOS` over them,
-as the junction's own boundary does.
+Seed-bounded ends at a further join would let a variant within `k - 1` bases of it move `POS` by
+up to `k` bases with no `CIPOS`, write the gene's own bases between the shortened segment and the
+join into both `ALT`s as inserted bases, and let the anatomy read them as an `insertion:<n>bp`. A
+further boundary with genuinely untemplated bases keeps its positions and carries `CIPOS` over
+them, as the junction's own boundary does.
 
-**Two readings of a short window: `POS` keeps one, `CIPOS` holds both** (*audit 7 fix review
-F3-2; change after v0.1.29*). The walk's indel look-ahead ends at the partner's first spelled
+**Two readings of a short window: `POS` keeps one, `CIPOS` holds both.** The walk's indel look-ahead ends at the partner's first spelled
 base, which is what lets a real deletion a few bases before a junction be taken as a shift so the
 wall lands at the junction. The same short window cannot tell that from an untemplated insertion
 whose bases happen to match the gene's own sequence a few bases on (a shifted diagonal explains
@@ -289,9 +282,9 @@ chromosome (the walls are placed by the index k-mers, which sit in the annotated
 a copy inside the gene's transcript, and only then by coordinate. A placement still tied after
 the walls and the transcript is kept by coordinate and disclosed: `[placement_ambiguous:<GENE>:<n>]`
 on that segment in `anatomy_detail`, and the `KS_PLACEMENT_AMBIGUOUS` flag on the record at that
-end. *Change after v0.1.24 (audit 6, C6-003):* ties went to the lowest coordinate, so an arm in a tandem repeat
-could land on a copy tens of kilobases from the transcript, `off_transcript` made a clean
-two-gene join `complex`, and nothing said the copy was one of several.
+end. Breaking ties by the walls and the transcript first keeps an arm in a tandem repeat from
+landing on a copy tens of kilobases from the transcript, where `off_transcript` would make a clean
+two-gene join `complex`.
 
 **Microhomology.** Two consecutive segments that overlap on the contig both claim the bases
 in the overlap: both references spell them (exact microhomology), so the break can sit
@@ -304,8 +297,7 @@ forward strand at the record's `POS`). The side that keeps them is the segment r
 anatomy chain's reading orientation (the 5' gene of a sense junction; on a tie in matched
 bases read in sense, the chain starts at the end segment that sorts first by chromosome name,
 compared as text, then by position: `chr10` sorts before `chr2`), as the report's genome path
-gives them. *Change after v0.1.27 (audit 7 C7-047):* a tie kept the contig's stored
-orientation, so the strand the assembler stored decided which `POS` moved. Its `POS` is its full extent and its `CIPOS` points back into them (`-h,0`
+gives them, so the strand the assembler stored never decides which `POS` moves. Its `POS` is its full extent and its `CIPOS` points back into them (`-h,0`
 when it keeps its left side, `0,h` when its right); the other end's `POS` is its first base
 past them and its `CIPOS` points toward them (`0,h` when it keeps its left, `-h,0` when its
 right). Worked example with illustrative coordinates: the two forward segments
@@ -332,10 +324,7 @@ when it keeps its left and on the second's when it keeps its right, reverse-comp
 otherwise. Worked example: gene A (`+`) spells the contig through `chr1:1097`, gene B (`+`) from
 `chr2:5001`, with `CGT` between them: `chr1:1097` retained left with `CIPOS=0,3` and
 `ALT` `tCGT[chr2:5001[`, `chr2:5001` retained right with `CIPOS=-3,0` and `ALT`
-`]chr1:1097]CGTt`. *Change after v0.1.24 (audit 6, C6-005 with C6-002):* both positions were
-written exact, with no `CIPOS`. *Change after v0.1.26 (audit 6, C6-009):* `ALT` carried no
-inserted bases. Every boundary the anatomy's wall walk placed reads its stretch the same way
-(*change after v0.1.26, audit 6 DEC-7 (c), NF-1:* only the junction's own boundary did). Bases
+`]chr1:1097]CGTt`. Every boundary the anatomy's wall walk placed reads its stretch the same way. Bases
 between two segments at a boundary the walk could not place (no walls) are inserted, not shared:
 they leave both positions exact and carry no `CIPOS`, and both `ALT`s carry them the same way.
 Without the contig's sequence each such base is written `N`.
@@ -349,8 +338,7 @@ written as for `complex`, the chain through both pieces kept as read. An `A::B::
 second join is also a junction row of its own when the reference reads the junction of the
 contig's reverse complement, its *twin*, as a join (this needs `--reference`, a strand-annotated
 fusion index and `--junction-boundaries`, on by default): the twin is then a junction contig for
-that join (*change after v0.1.27, audit 7 C7-008:* only the contig's first A->B transition was a
-junction, so the second join had a row only when another contig carried it). A boundary that is
+that join, so the second join has a row even when no other contig carries it. A boundary that is
 another written junction's join is written once, under that junction's `EVENT`, by the rules
 in "Decisions taken at implementation" (one join, one `BND` pair; reciprocal anatomy), except as
 those rules say (a call keeps a join it shares with a rejected junction, which then also writes
@@ -395,8 +383,8 @@ Kintsugi wrote no single breakend before; these are the only records of that sha
   `KS_GENE` of the known wall), no `KS_ANATOMY`/`KS_CHAIN`, and no `CIPOS`/`HOMLEN`/`HOMSEQ`
   (shared or unspelled bases are measured between the two walls, and one is missing).
   `KS_RESCUE_WOULD_PASS` (a flag) when the junction TSV's `rescue_would_pass` is `1`: the junction
-  cleared `shortarm` only through the reference-window rescue and v0.1.26 passed it (only a
-  `wall_na` junction can carry it).
+  cleared `shortarm` only through the reference-window rescue (only a `wall_na` junction can
+  carry it).
 - Never a call, so never in a `--vcf-pass-only` file. The writer's log line counts them
   (`n_single_breakends`).
 
@@ -411,10 +399,10 @@ reference does not spell (untemplated bases at the junction) are not in the segm
 two records carry their count as `KS_UNTEMPLATED`, as a named breakend's carry
 `KS_NAME_UNTEMPLATED`, and both records' `ALT` carry the bases themselves, read from the gene
 wall outward in the arm's foreign consensus and written on each record's forward strand as a
-junction's are (*change after v0.1.26, audit 6 C6-009*: the same rule for every BND pair; a lone
-breakend's records follow it too). Until audit 6 (C6-007) the foreign end was the placed diagonal
-extrapolated to the junction, which put those bases inside the segment: 5 untemplated bases
-moved `POS` and `KS_BRIDGE_SPAN` by 5.
+junction's are: the same rule for every BND pair, a lone breakend's records included. Measuring
+the foreign end against the reference, rather than extrapolating the placed diagonal to the
+junction, keeps untemplated bases out of the segment, so they do not move `POS` or
+`KS_BRIDGE_SPAN`.
 
 | column | value | retained side of that end |
 |---|---|---|
@@ -493,7 +481,7 @@ the named row) is placed at the end that gives the homology to the gene, and bot
 untemplated bases themselves (`KS_NAME_UNTEMPLATED` of them) are in both records' `ALT`, read
 from the gene wall toward the partner and written on each record's forward strand as a
 junction's are: in the example above, with `TCG` after the wall, `NTCG]chr7:5000]` on the gene
-end and `NCGA]chr5:1000]` on the partner end (*change after v0.1.26, audit 6 C6-009*). `KS_NAME_THIN` marks a name that
+end and `NCGA]chr5:1000]` on the partner end. `KS_NAME_THIN` marks a name that
 holds at margin 2 but not at 3: some other locus in the genome is exactly two edits from the
 tail.
 
@@ -539,9 +527,7 @@ the `--fusion-junction-calls` TSV of the same run (records in their order, each 
 junctions in theirs: the TSV's own loop), counted over EVERY junction whether written or not,
 so `J<n>` opens that junction's own TSV row and does not move with the filter set; with
 `--vcf-pass-only` the IDs therefore have gaps (`J1`, `J3`) where a rejected junction is not
-written (*change after v0.1.25, audit 6, C6-026:* `n` counted only the junctions the VCF wrote, so a junction that
-was no call ahead of one that was shifted every later ID by one onto another candidate's row;
-`KS_GENES` + `KS_ISOFORM` name the row too, and still do); `BR<n>:A0`,`:A1`,`:B0`,`:B1` for a
+written (`KS_GENES` + `KS_ISOFORM` name the row too); `BR<n>:A0`,`:A1`,`:B0`,`:B1` for a
 bridge, reusing the breakend TSV's `BR<n>` so the two outputs cross-reference; `NB<n>:0`/`:1`
 for a named breakend (the calls' `named_id`) and `NR<n>:0`/`:1` for a placed named-breakend tail
 that was not named (`n` = its data row in `--fusion-named-breakends-output`); `BE<n>:0`/`:1` for
@@ -550,7 +536,7 @@ re-run of the same inputs (outputs are deterministic) but not across versions; t
 identity that survives versions is in `INFO`.
 
 **`REF`** — the reference base at `POS`. **`QUAL`** — `.` in v1 (the Background TSV's
-`support_score`, the contigs FASTA's `score` until v0.1.28, is a support score, not a Phred error
+`support_score` is a support score, not a Phred error
 probability; do not dress it up as one).
 
 **`FILTER`** — `PASS` on the calls, otherwise one reason: the reason the record's TSV row's
@@ -579,22 +565,22 @@ can never collide with another caller's when VCFs are merged.
 | `KS_GENE` | String | all | the gene at THIS record's `POS`: the panel gene; on a junction record whose end the contig anatomy attributes to another gene's segment (an off-transcript segment inside another annotated gene, `--gene-annotation`), that host gene, whose side the VAF pass does not measure (`VF`/`AF` `.`); `.` on a foreign end |
 | `KS_ISOFORM`, `KS_N_ISOFORMS` | Integer | junction | as the junction TSV |
 | `KS_NSPAN` | Integer | all | independent molecules: a junction's representative-contig `independent()` (duplicate- and UMI-collapsed, plus recruits: the count the support floor judged); an arm's `n_molecules`; a named breakend's carrying molecules |
-| `KS_NSPAN_RAW` | Integer | junction | raw spanning fragment names over the merged contigs (`n_spanning`), before collapsing; disclosed, not what the junction gate reads (independent molecules, `KS_NSPAN`, since audit 7 C7-004) |
+| `KS_NSPAN_RAW` | Integer | junction | raw spanning fragment names over the merged contigs (`n_spanning`), before collapsing; disclosed, not what the junction gate reads (independent molecules, `KS_NSPAN`) |
 | `KS_SUPPORT` | Integer | junction | the pair's `supporting_fragments` |
 | `KS_PANEL_UNIQUE` | String | junction | the gene(s) of the junction identified by panel-unique k-mers only (the junction TSV's `panel_unique_arm`): the gene is certain; its `POS` is the annotated copy's coordinate and the bases could be any copy. Absent when every arm carries a genome-unique k-mer |
 | `KS_ANATOMY` | String | junction | `simple` / `complex` / `reciprocal` / `undetermined`; `complex` = one or more reasons in `KS_ANATOMY_REASONS` |
-| `KS_ANATOMY_REASONS` | String | junction | the anatomy's complexity reasons, comma-separated (on a `complex` record, why it is complex; a `reciprocal` or `undetermined` record carries the reasons its linking check read, `segments:3` and the linking evidence, beside its own verdict; *the header said any listed reason makes the anatomy complex until the audit 7 fix review, F3-1*): `insertion:<n>bp` (an interior contig stretch of at least 10 bases, `MIN_INSERTION`, no segment places), `unplaced_end:<n>bp` (a contig end of at least 25 bases, `MIN_END_UNPLACED`, no segment places), `inversion` (consecutive segments on one chromosome read in opposite directions, unless both read in their own genes' sense: two opposite-strand neighbours fused in sense, the EML4::ALK class, are `simple`), `antisense:<gene>` (a segment read antisense to its gene while others read sense), `segments:<n>` (more than two segments), `off_transcript:<gene>:<kb>` (a segment at least 10 kb outside its gene's transcript, `OFF_TX_FLAG`), `single_gene:<gene>` (both segments in one gene); on an `A::B::A'` contig the linking check's evidence, `linking_fragments:<n>`, with `junction_fragments:<n>` (fragments crossing either junction), `linking_needs:<bp>` and `library_fragment:<bp>` (or `NA`) when it is 0; absent when there is none (*added after v0.1.26, DEC-7*) |
+| `KS_ANATOMY_REASONS` | String | junction | the anatomy's complexity reasons, comma-separated (on a `complex` record, why it is complex; a `reciprocal` or `undetermined` record carries the reasons its linking check read, `segments:3` and the linking evidence, beside its own verdict, so a listed reason does not by itself make the record `complex`): `insertion:<n>bp` (an interior contig stretch of at least 10 bases, `MIN_INSERTION`, no segment places), `unplaced_end:<n>bp` (a contig end of at least 25 bases, `MIN_END_UNPLACED`, no segment places), `inversion` (consecutive segments on one chromosome read in opposite directions, unless both read in their own genes' sense: two opposite-strand neighbours fused in sense, the EML4::ALK class, are `simple`), `antisense:<gene>` (a segment read antisense to its gene while others read sense), `segments:<n>` (more than two segments), `off_transcript:<gene>:<kb>` (a segment at least 10 kb outside its gene's transcript, `OFF_TX_FLAG`), `single_gene:<gene>` (both segments in one gene); on an `A::B::A'` contig the linking check's evidence, `linking_fragments:<n>`, with `junction_fragments:<n>` (fragments crossing either junction), `linking_needs:<bp>` and `library_fragment:<bp>` (or `NA`) when it is 0; absent when there is none |
 | `KS_CHAIN` | String | junction | `anatomy_chain`; on `reciprocal`, this pair's own junction |
-| `KS_CONTIG` | String | junction | the junction's representative contig, as DRAGEN's `CONTIG` — makes the record self-contained for review. As the contigs FASTA writes it: 5'->3' where its junction reads a 5' partner (*change after v0.1.28, audit 7 C7-062*: as assembled). Written on every junction record whose contig is known, rejected ones and single breakends included (since C6-026), so the cost is one contig per record (two per boundary written, one for a single breakend), not one per call; `--vcf-pass-only` keeps it to the calls' records |
+| `KS_CONTIG` | String | junction | the junction's representative contig, as DRAGEN's `CONTIG` — makes the record self-contained for review. As the contigs FASTA writes it: 5'->3' where its junction reads a 5' partner. Written on every junction record whose contig is known, rejected ones and single breakends included, so the cost is one contig per record (two per boundary written, one for a single breakend), not one per call; `--vcf-pass-only` keeps it to the calls' records |
 | `KS_BRIDGE_SPAN` | Integer | bridge_arm | bracketed segment length, signed as the breakends TSV's `bridge_span` (docs/OUTPUTS.md): 0 when the arms abut, negative when their boundaries cross. The segment is inferred from the reference, not read-spanned (see "What a bridged record asserts") |
 | `KS_PLACEMENT` | String | bridge_arm, breakend | `kmer` / `partner-seq` |
 | `KS_PLACEMENT_AMBIGUOUS` | Flag | junction | the anatomy segment at this end matches several places in its gene's window equally well (a repeat), and neither the junction's walls nor the gene's transcript tell them apart; its coordinates are one copy, kept by coordinate (`anatomy_detail`: `placement_ambiguous`; see above) |
 | `KS_UNTEMPLATED` | Integer | bridge_arm, breakend | `kmer`-placed arm: bases between the gene wall and the foreign end that the segment's reference does not spell (the breakends TSV's `untemplated_len`), on both records of the arm; absent when not measured |
-| `KS_VAF`, `KS_VAF_CI` | Float | junction | combined junction allele fraction and its 95% interval, from the VAF pass, measured at THIS junction's own breakpoints: each passing junction of a call carries its own (*change after v0.1.25, audit 6 C6-023:* every junction carried the call's one VAF). **Research-only**: present, with its `##INFO` line, only when `--fusion-vaf-output` is given (see below); absent then when the `--bam` is not indexed (the VAF pass measures nothing; the `VF`/`AF` sample values are `.`), and on a junction whose breakpoints did not converge. Written on a call's records only: a rejected junction record carries no VAF field (`VF`/`AF` are `.`), even where the VAF pass measured that junction (a pair's representative; the VAF TSV has its row) |
+| `KS_VAF`, `KS_VAF_CI` | Float | junction | combined junction allele fraction and its 95% interval, from the VAF pass, measured at THIS junction's own breakpoints: each passing junction of a call carries its own. **Research-only**: present, with its `##INFO` line, only when `--fusion-vaf-output` is given (see below); absent then when the `--bam` is not indexed (the VAF pass measures nothing; the `VF`/`AF` sample values are `.`), and on a junction whose breakpoints did not converge. Written on a call's records only: a rejected junction record carries no VAF field (`VF`/`AF` are `.`), even where the VAF pass measured that junction (a pair's representative; the VAF TSV has its row) |
 | `KS_SPAN_OWN`, `KS_MM_RATE`, `KS_DUP_RATIO`, `KS_ARM_RUN`, `KS_STARTS`, `KS_ONE_LOCUS`, `KS_COHERENT`, `KS_RECRUITS` | Integer / Float / String | junction, rejected | the representative contig's measurements the contig verdict read, built by the verdict's own construction (`ContigMetrics::for_contig`); `.` when unmeasured. With `KS_NSPAN` (what `lowfrag` and the junction gate read) they show how close a rejected junction came to each gate; `KS_NSPAN_RAW` beside them is disclosure only |
 | `KS_RESCUE_WOULD_PASS` | Flag | junction, `wall_na` | the junction TSV's `rescue_would_pass` is `1`: the would-have-been-rescued set, listed for review, never a call; on a `wall_na` junction's single breakend only (only such a junction can carry it) |
-| `CIPOS` | Integer | junction, named_breakend, bridge_arm, breakend | the interval of equally likely positions of this end where exact microhomology leaves the break anywhere across `h` bases (`-h,0` or `0,h`; see "Microhomology" above and "Named breakends"; on a named breakend, the contiguous run of equally likely walls next to `POS`, not an equally likely wall cut off from it by a less likely one, audit 7 C7-020); on a junction whose walls cross, the stretch of `g` bases neither reference spells, into which this end may extend (`0,g` when it keeps its left, `-g,0` when its right; see "A stretch neither reference spells" above; both `ALT`s carry those bases, C6-009); at any walled junction boundary, also every position an indel reading of the wall walk within a factor of 100 puts this end at, and the stretch such a reading of the other end leaves to neither reference (the hull, so it only widens; see "Two readings of a short window" above; *change after v0.1.29*); on a bridge arm's or lone breakend's foreign end, `0,u` or `-u,0` where the molecules agreed on no base at the `u` positions next to the segment's first base and none voted the reference's: those bases are given to the segment (an undecided base is never written as inserted sequence) and the break may lie up to `u` bases further (audit 8 G1-1); absent when the position is exact |
-| `HOMLEN`, `HOMSEQ` | Integer, String | junction | the microhomology at this boundary. At the junction's own boundary (the anatomy boundary its walls lie on), the bases both walls claim (gene A's reference spelling the contig past where gene B's starts); a junction written from its walls alone carries the same. At every other boundary (a complex contig's further joins, the reciprocal junction of an `A::B::A′` contig), the two segments' overlap, which at a boundary the anatomy's wall walk placed is the bases both its walls claim (*change after v0.1.26, audit 6 DEC-7 (c), NF-1*). Every boundary takes the overlap when the walls are not both read or lie on no boundary. On a decomposed junction these are the junction TSV's `homology_len`/`homology_seq` (NA there for a junction written from its walls alone). `HOMSEQ` is on the forward strand at this record's `POS`; both are absent when no bases are shared |
+| `CIPOS` | Integer | junction, named_breakend, bridge_arm, breakend | the interval of equally likely positions of this end where exact microhomology leaves the break anywhere across `h` bases (`-h,0` or `0,h`; see "Microhomology" above and "Named breakends"; on a named breakend, the contiguous run of equally likely walls next to `POS`, not an equally likely wall cut off from it by a less likely one); on a junction whose walls cross, the stretch of `g` bases neither reference spells, into which this end may extend (`0,g` when it keeps its left, `-g,0` when its right; see "A stretch neither reference spells" above; both `ALT`s carry those bases); at any walled junction boundary, also every position an indel reading of the wall walk within a factor of 100 puts this end at, and the stretch such a reading of the other end leaves to neither reference (the hull, so it only widens; see "Two readings of a short window" above); on a bridge arm's or lone breakend's foreign end, `0,u` or `-u,0` where the molecules agreed on no base at the `u` positions next to the segment's first base and none voted the reference's: those bases are given to the segment (an undecided base is never written as inserted sequence) and the break may lie up to `u` bases further; absent when the position is exact |
+| `HOMLEN`, `HOMSEQ` | Integer, String | junction | the microhomology at this boundary. At the junction's own boundary (the anatomy boundary its walls lie on), the bases both walls claim (gene A's reference spelling the contig past where gene B's starts); a junction written from its walls alone carries the same. At every other boundary (a complex contig's further joins, the reciprocal junction of an `A::B::A′` contig), the two segments' overlap, which at a boundary the anatomy's wall walk placed is the bases both its walls claim. Every boundary takes the overlap when the walls are not both read or lie on no boundary. On a decomposed junction these are the junction TSV's `homology_len`/`homology_seq` (NA there for a junction written from its walls alone). `HOMSEQ` is on the forward strand at this record's `POS`; both are absent when no bases are shared |
 | `KS_PLACEMENT_AMBIGUOUS` | Flag | junction | the anatomy segment at this end matches several places in its gene's window equally well (a repeat) and neither the junction's walls nor the gene's transcript tell them apart: its coordinates are one copy, kept by coordinate (`anatomy_detail`'s `[placement_ambiguous:<GENE>:<n>]`; see "Repeats" above). On a record written from the anatomy only |
 
 The named-breakend keys (`KS_NAME_*`) are listed in `OUTPUTS.md`.
@@ -621,14 +607,11 @@ call's junction records: the VAF pass measures a call's junctions whose breakpoi
 (the VAF TSV's rows), on the pair's two genes. `VF` and `AF` are `.` (and `KS_VAF`/`KS_VAF_CI`
 absent) on every other record: a bridge arm, a lone breakend, a named breakend, a rejected
 junction (judged, not a call), a call's junction the pass did not measure, and a junction end
-whose `KS_GENE` is a host gene from the annotation rather than one of the pair's genes. (v0.1.21 ran the VAF
-pass for `--vcf-output` alone and wrote VAF into the VCF; v0.1.22 restores v0.1.20's rule
-that only `--fusion-vaf-output` runs it, and drops the fields entirely rather than writing `.`.)
+whose `KS_GENE` is a host gene from the annotation rather than one of the pair's genes. `--vcf-output` alone never runs the VAF pass.
 
 ## Acceptance
 
-Three tests, and the feature is not done until all three hold. **All three held at
-implementation** — results after each.
+Three properties the VCF must hold.
 
 1. **`bcftools view` accepts it** and `bcftools sort` round-trips it. Records are
    written sorted by contig (index order) then `POS`, so the file is valid without a
@@ -647,17 +630,14 @@ implementation** — results after each.
    it to differ by the microhomology the other caller annotates there, within the
    records' `CIPOS`: kintsugi gives the shared bases to one side ("Microhomology" above),
    where a caller reporting the leftmost position lands at the other end of the interval.
-   The results of this comparison are in the private validation record.
 
-Two things the validation checks surfaced that are properties of the run, not of the
-VCF, and worth knowing when reading one:
+Two properties of the run, not of the VCF, worth knowing when reading one:
 
-- **`KS_GENES` is an identity key, not an orientation.** The first cut wrote the
-  pair's 5′→3′ label there. On a reciprocal translocation that vote — taken over both
-  junctions' reads at once — lands on one order for both junctions, while each
-  junction's own `KS_CHAIN` correctly reads the functional order on one and the
-  reciprocal on the other. A pair-level order is undefined when a pair has two
-  junctions, so `KS_GENES` is now canonical on every record type and the only fields
+- **`KS_GENES` is an identity key, not an orientation.** A pair-level 5′→3′ label would be
+  wrong there: on a reciprocal translocation a vote taken over both junctions' reads at once
+  lands on one order for both junctions, while each junction's own `KS_CHAIN` reads the
+  functional order on one and the reciprocal on the other. A pair-level order is undefined
+  when a pair has two junctions, so `KS_GENES` is canonical on every record type and the only fields
   that state orientation are the ones that know it per junction: `KS_CHAIN` and the
   brackets.
 - **`VF`/`AF`/`KS_VAF` from an evidence-BAM run are not allele fractions.** An evidence
@@ -678,8 +658,7 @@ row, `tests/report_template.rs`), so `OUTPUTS.md` is the reference when the two 
   is written BGZF-compressed with a tabix index at `<path>.tbi`, through the htslib the binary
   already links (no new dependency); decompressed, it is the plain file byte for byte, and the
   file and its index are moved into place together (both or neither). Any other path is plain
-  text, as before. *Change after v0.1.30: plain text only, a consumer that needed an index ran
-  `bgzip` and `tabix`.* A tabix index places each record at its own `CHROM`/`POS`: a region
+  text. A tabix index places each record at its own `CHROM`/`POS`: a region
   query returns the breakends inside the region, not their mates elsewhere (a `BND` record
   names its mate in `ALT` and `MATEID`), as for any caller's breakend VCF.
 - **`--help` heading.** Stays under "Diagnostic / emit-only outputs" with every other
@@ -701,8 +680,8 @@ row, `tests/report_template.rs`), so `OUTPUTS.md` is the reference when the two 
   walls (never on shared molecules), joins at most one, and never merges two junctions, so which
   contigs represent junctions, and every verdict, is unchanged by it. The shape: a balanced
   translocation with a stretch of B on both derivatives assembles an `A::B::A'` contig and also
-  a contig of one derivative's join alone; that join used to be written twice (*change after
-  v0.1.24, audit 6 C6-024*). With rejected junctions written as well (C6-026), the join goes to
+  a contig of one derivative's join alone; that join is written once. With rejected junctions
+  written as well, the join goes to
   the other junction only when that keeps a call's records where they were: a call's record
   (`PASS`, or a PASS call's `junction_span`) gives it up only to another call's record written
   from its anatomy, never to a rejected junction's. A junction that is no call gives a join up to
@@ -714,10 +693,9 @@ row, `tests/report_template.rs`), so `OUTPUTS.md` is the reference when the two 
   on none), it keeps them all, and those joins are then written under both junctions. So the
   `PASS` records are those of the calls-only VCF, and a join a call shares with a rejected
   junction can appear under both, `PASS` once. **Except the contig's own reciprocal twin**
-  (OUTPUTS.md `twin_of`, audit 7 C7-008): a join the twin is goes to the twin whatever the twin's
+  (OUTPUTS.md `twin_of`): a join the twin is goes to the twin whatever the twin's
   verdict, so each join of an `A::B::A'` contig is written once, with its own verdict and
-  `KS_NSPAN` (*change after v0.1.28, audit 8 ACC-1; Mark: B*: a failing twin's join stayed a
-  `PASS` record of the call, carrying the other join's count, beside the twin's rejected record).
+  `KS_NSPAN`, never also as a `PASS` record of the call carrying the other join's count.
 - **Reciprocal anatomy.** An `A::B::A'` contig no fragment links across (OUTPUTS.md, junction
   calls) is the fusion junction and its reciprocal, not one molecule. Each boundary written from
   its anatomy carries its own junction's `KS_CHAIN` (`A::B`, `B::A`) rather than a chain through
@@ -726,7 +704,7 @@ row, `tests/report_template.rs`), so `OUTPUTS.md` is the reference when the two 
   the inner piece with an anchor on each side; otherwise the anatomy is `undetermined` and the
   boundaries are written as for `complex` (OUTPUTS.md, junction calls).
 
-  *Change after v0.1.27 (audit 7 C7-008):* such a contig is also emitted reverse-complemented,
+  Such a contig is also emitted reverse-complemented,
   its *twin*, wherever the reference reads the twin's junction as a join, so its second join is
   a junction of its own, with its own junction-TSV row, verdict and `J<m>` (the contig and its
   twin count toward both joins' junctions, `n_contigs_merged`). One junction-TSV row is still one
@@ -740,8 +718,7 @@ row, `tests/report_template.rs`), so `OUTPUTS.md` is the reference when the two 
     the call contig's own twin (or the call is the twin of the rejected junction's contig), the
     call's `EVENT=J<n>` holds one `PASS` pair at its own join and the second join is written once,
     under the twin's `J<m>` with the twin's reason in `FILTER` (not at all with `--vcf-pass-only`):
-    each join of the contig is written once, with its own verdict (*change after v0.1.28, audit 8
-    ACC-1*: the call kept both boundaries as `PASS` and the second join was in the file twice).
+    each join of the contig is written once, with its own verdict.
     Only when the rejected junction is represented by another contig of that join, not the twin,
     does the call keep both boundaries under `J<n>`, both `PASS`, with the rejected junction written
     again from its walls as `J<m>`; read that second `PASS` pair as a boundary of the call's contig,
@@ -749,14 +726,11 @@ row, `tests/report_template.rs`), so `OUTPUTS.md` is the reference when the two 
     the call once, by its `EVENT`.
   - **The second join has no junction of its own** (no twin, because the reference does not
     read the twin's junction as a join, and no other contig of that join): the call's
-    `EVENT=J<n>` holds both pairs, `J<n>.0` and `J<n>.1`. Before C7-008 this was the decision for
-    every reciprocal contig whose second join no other contig's junction carried (a carried one
-    has gone to that junction since audit 6 C6-024, above): one `EVENT` because VCF's `EVENT`
+    `EVENT=J<n>` holds both pairs, `J<n>.0` and `J<n>.1`: one `EVENT` because VCF's `EVENT`
     groups the breakends of one rearrangement, and a balanced translocation is one rearrangement
     with two junctions.
 - **Junctions with no decomposable anatomy are written from their walls**, with
-  `FILTER=undecomposed` when they otherwise pass (they were dropped, with only a log count,
-  before the rejected records existed). A judged junction with one wall is written as a single
+  `FILTER=undecomposed` when they otherwise pass. A judged junction with one wall is written as a single
   breakend from it, its own reason in `FILTER`. Only a junction with neither an anatomy boundary nor both walls, and no single
   breakend, is left out, counted on the log line (`n_junctions_unplaced`).
 
@@ -768,7 +742,7 @@ reviewer can tell a candidate the caller saw and rejected from one it never saw:
 - every junction the contig filter judged — every row of `--fusion-junction-calls` — as `J<n>`,
   `n` its row: a call's junction placed from its anatomy, every other from its walls (never
   decomposed for the VCF), a junction with one wall as a single breakend from it;
-- every bridged fusion and named breakend (`BR<n>`, `NB<n>`), as before; and every placed
+- every bridged fusion and named breakend (`BR<n>`, `NB<n>`); and every placed
   named-breakend tail that was evaluated and not named (`NR<n>`; `short`, `lowsupport`,
   `cert-fail`). A `named` tail that is not its pair's call — a weaker tail of a pair already
   called — is represented by the pair's `NB` record and not written again.
@@ -778,7 +752,7 @@ assembled junction, junctions with neither an anatomy boundary nor both walls (b
 with one wall is a single breakend), bridge proposals
 that lost the arm-exclusivity contest (chaining keeps only the winners, so a rejected bridge does
 not exist as a candidate once chaining returns), sub-floor and non-PASS lone breakends (the
-breakends TSV is their audit), `unplaced` named-breakend tails, and anything the calls TSV
+breakends TSV is their record), `unplaced` named-breakend tails, and anything the calls TSV
 carries without a breakpoint. A PASS call none of the junctions it is written through
 decomposed is among them, or is written only as judged candidates from its walls
 (`undecomposed`, or `junction_span` for a gate-failed call's representative; see "Scope");
@@ -800,11 +774,11 @@ the text its `##FILTER` line is built from):
 |---|---|---|
 | `PASS` | `junction_pass=true`, with anatomy, in a PASS call; a bridge; a named call | a call |
 | `nojunction`, `shortarm`, `nobreakpoint`, `lowfrag`, `mismatch`, `highdup`, `samestart`, `lowcoherence`, `wall_na` | `junction_filter` | the contig verdict's first failed gate, checked in the fixed order the ids are listed here (`docs/FUSION_FILTER.md`, "checked in this order"; the order is not by cost); `nobreakpoint` is the sequence rule (`one_locus`: a gene's reference spells the contig across the junction); `wall_na`, checked last, the missing-wall guard (a wall NA). A rejected junction is written from its walls, as ONE single breakend (`ALT` `t.`/`.t`, no `MATEID`; see "One-wall junctions") when it has one, whatever its reason; `KS_RESCUE_WOULD_PASS` on the would-have-been-rescued `wall_na` ones; not written when no wall is placed. qc.json counts the `wall_na` junctions (`n_junctions_wall_na`) |
-| `junction_span` | a PASS call none of whose junctions has `junction_pass=true` (possible only when `--min-junction-spanning-molecules` is set above `--min-contig-molecules`) | the junction the call is written through, rather than left out of the VCF (the call is `fusion_junctions::gate_failed`; the junction is its representative, `assemble::representative_junction`, or, when that does not decompose, the first junction after it in `assemble::ranked_junctions` that does); checked first. The call is PASS but this record is not, so a PASS-only filter drops it: the calls TSV/parquet (and, later, the sign-out record) is the deliverable that lists it |
-| `junction_spanning` | `junction_filter=PASS`, `junction_pass=false` | cleared the contig verdict, but its representative contig's independent molecules (`KS_NSPAN`) are below `--min-junction-spanning-molecules`; possible only when that floor is set above `--min-contig-molecules` (at the defaults, both 3, every junction whose own verdict is PASS clears the gate) (these were not written) |
-| `undecomposed` | `junction_pass=true`, no anatomy boundary | would be PASS; placed from its walls instead (these were dropped) |
+| `junction_span` | a PASS call none of whose junctions has `junction_pass=true` (possible only when `--min-junction-spanning-molecules` is set above `--min-contig-molecules`) | the junction the call is written through, rather than left out of the VCF (the call is `fusion_junctions::gate_failed`; the junction is its representative, `assemble::representative_junction`, or, when that does not decompose, the first junction after it in `assemble::ranked_junctions` that does); checked first. The call is PASS but this record is not, so a PASS-only filter drops it: the calls TSV/parquet is the deliverable that lists it |
+| `junction_spanning` | `junction_filter=PASS`, `junction_pass=false` | cleared the contig verdict, but its representative contig's independent molecules (`KS_NSPAN`) are below `--min-junction-spanning-molecules`; possible only when that floor is set above `--min-contig-molecules` (at the defaults, both 3, every junction whose own verdict is PASS clears the gate) |
+| `undecomposed` | `junction_pass=true`, no anatomy boundary | would be PASS; placed from its walls instead |
 | `short`, `lowsupport`, `cert-fail` | named-breakends `verdict` | a placed tail that was not named |
-| `lone_breakend` | `--vcf-breakends`: a breakends-TSV `breakend` row with `verdict=PASS` and no `bridge_id` | a lone breakend, judged, not a call ("Reasons for the third"); *change after v0.1.29 (docs audit A4-10, Mark):* written `PASS` |
+| `lone_breakend` | `--vcf-breakends`: a breakends-TSV `breakend` row with `verdict=PASS` and no `bridge_id` | a lone breakend, judged, not a call ("Reasons for the third") |
 
 The header declares each value the run's parameters do not switch off, its `Description` the
 meaning with the threshold in force read from the resolved parameters (`…; in force:
@@ -812,7 +786,7 @@ meaning with the threshold in force read from the resolved parameters (`…; in 
 leave unable to fire: `highdup` at a ceiling of 1 or more, and `junction_span` /
 `junction_spanning` when `--min-junction-spanning-molecules` is at or below `--min-contig-molecules` (the
 spanning gate reads the molecules the support floor reads, so it cannot fail a junction the
-verdict passed; at the defaults, both 3, neither is declared: *change after v0.1.28*, docs audit).
+verdict passed; at the defaults, both 3, neither is declared).
 A value written that the parameters did not predict is declared with its bare meaning, and no
 value outside this list is ever written (`lone_breakend` is declared only under `--vcf-breakends`). A `--vcf-pass-only` file declares only `junction_span`,
 the one value besides `PASS` it can hold, when it can fire. Each rejected junction record carries, as `INFO`, the
@@ -831,20 +805,16 @@ its PASS record, in both modes. The rejected junction's own record, placed from 
 own join only, and appears only without `--vcf-pass-only`; it never takes a boundary from the
 call. **The one exception is the call's own reciprocal twin**: the twin is that join judged as a
 junction of its own, so the join is the twin's record, with the twin's verdict, and a
-`--vcf-pass-only` file leaves a failing twin's join out (*change after v0.1.28, audit 8 ACC-1*).
-The trade-off of the twin design: the join's strand-independent verdict (C7-008) is reported, at
-the cost of the `PASS` records no longer being exactly those of a calls-only VCF before the
-twin, where the call's chain carried the join.
+`--vcf-pass-only` file leaves a failing twin's join out. The trade-off of the twin design: the
+join's strand-independent verdict is reported, at the cost of that join not being a `PASS` record
+of the call whose chain carries it.
 
-**The PASS-subset invariant.** Nothing about how PASS is decided changed: a junction is a PASS
-record exactly when its junction-TSV row has `junction_pass=true`, its anatomy has a boundary and
-its call is PASS, which is the set of junctions the writer always wrote (every boundary its event
-writes is PASS, a join it shares with a rejected junction included, apart from a join a call's
-own failing reciprocal twin is, which the twin writes with its own verdict, audit 8 ACC-1);
-bridges and named calls
-are PASS as before. And a call's record is written exactly as before: the measurement keys go on
-rejected records only. Every record is built once and `--vcf-pass-only` keeps only the calls'
-records, so, within one version:
+**The PASS-subset invariant.** A junction is a PASS record exactly when its junction-TSV row has `junction_pass=true`, its anatomy has a boundary and
+its call is PASS (every boundary its event writes is PASS, a join it shares with a rejected
+junction included, apart from a join a call's own failing reciprocal twin is, which the twin
+writes with its own verdict); bridges and named calls are PASS. A call's record carries none of
+the measurement keys, which go on rejected records only. Every record is built once and
+`--vcf-pass-only` keeps only the calls' records, so, within one run's settings:
 
 - the `--vcf-pass-only` file's records are, record for record and byte for byte, the call
   records of the default file of the same run (its `PASS` records and any `junction_span` call
@@ -852,16 +822,9 @@ records, so, within one version:
 - the default file's records include every record of the `--vcf-pass-only` file, the same bytes,
   so `bcftools view -f PASS` of the default file is the pass-only file's PASS records.
 
-Across versions there is no such guarantee. On the pinned fixtures the `--vcf-pass-only` file's
-records are byte for byte those the writer produced before rejected records existed (v0.1.25's
-candidate, 3c9fbf5), apart from header text and the `KS_CONTIG` of three two-isoform fixtures,
-re-pinned when C6-010 moved their contigs. In general a call's record has changed since v0.1.25
-for other reasons (the inserted bases in `ALT`, C6-009; further-boundary `POS` and `CIPOS`,
-DEC-7 (c); which `POS` moves on a microhomology tie, C7-047), and where a junction that is no
-call precedes one that is in the junction TSV the call's `J<n>` (its `ID`, `MATEID`, `EVENT` and
-a named record's `KS_NAME_JUNCTION`) now carries its TSV row, the C6-026 fix.
+Across versions there is no such guarantee.
 
-Pinned in the test suite on the pinned fixture and six integration fixtures
+Pinned in the test suite on seven fixtures
 (`vcf_pass_records_are_unchanged_by_the_rejected_records`,
 `a_named_pass_record_is_the_same_beside_a_rejected_junction`).
 
@@ -870,10 +833,9 @@ Pinned in the test suite on the pinned fixture and six integration fixtures
     bcftools view -f PASS calls.vcf > calls.pass.vcf
 
 The two differ only in a PASS call none of whose junctions passes the per-junction spanning
-gate: it is written with `FILTER=junction_span`, not `PASS`, in both modes (as v0.1.25's VCF
-wrote it), so `bcftools view -f PASS`, or any PASS-only filter, drops it. Such a call exists
+gate: it is written with `FILTER=junction_span`, not `PASS`, in both modes, so `bcftools view -f PASS`, or any PASS-only filter, drops it. Such a call exists
 only when `--min-junction-spanning-molecules` is set above `--min-contig-molecules`; at the defaults the
-two hold the same records. The calls TSV/parquet (and, later, the sign-out record) is the
+two hold the same records. The calls TSV/parquet is the
 deliverable that lists it. Every downstream
 consumer that treats a VCF record as a call must select `FILTER=PASS` (most SV tooling already
 does; a script that counts records does not).
