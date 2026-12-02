@@ -187,7 +187,7 @@ documentation or the source (`--kmer-size` 23 among them).
 | `--kmer-hits-output` | `.tsv` | per-k-mer hits for fusion-supporting reads |
 | `--fusion-fragments-output` | `.tsv` | per-fragment support detail |
 | `--fusion-seams-output` | `.tsv` | assembly-graph seams between emitted contigs |
-| `--fusion-background-output` | `.tsv` | the chimera-background statistics per pair candidate (emit-only; *change after v0.1.28:* they left the calls TSV and the contigs FASTA) |
+| `--fusion-background-output` | `.tsv` | the chimera-background statistics per pair candidate (emit-only) |
 
 Every column and key is in [docs/OUTPUTS.md](docs/OUTPUTS.md). Each file is named by one of three rules (its own
 flag; an index beside its file; a sidecar named from `--output` by replacing `.parquet`), listed file by file in
@@ -239,8 +239,8 @@ their source gives".
   `--gene-annotation` names off-panel territory). The anatomy changes no verdict but is not
   output-only: it sets `partner_order` (so which gene is `gene_a`) and which junction
   represents the pair, and a junction that passes the junction gate is a VCF PASS record only
-  when its contig decomposed (docs/VCF_OUTPUT.md). The SECOND PASS (on by default whenever `--reference-kmers` is supplied; since
-  v0.1.8) re-scans the BAM after assembly for junction-crossing fragments that reach
+  when its contig decomposed (docs/VCF_OUTPUT.md). The SECOND PASS (on by default whenever `--reference-kmers` is supplied)
+  re-scans the BAM after assembly for junction-crossing fragments that reach
   under k bases into the partner gene — invisible to pass 1, recruited by the
   junction's own genome-novel k-mers, counted toward the support floor, used to
   EXTEND contigs whose ends they exact-overlap, and disclosed everywhere they appear.
@@ -291,8 +291,7 @@ research runs; the default configuration is the command-line invocation above.
   `<major>.<minor>` and `latest`. Kintsugi as a Docker image is built on Ubuntu, which is subject
   to its own open source licenses. See https://canonical.com/legal/open-source-licences for more
   information.
-- **Homebrew (macOS arm64):** `brew install broadinstitute/kintsugi/kintsugi`. Where the repository
-  is not public to you, set `HOMEBREW_GITHUB_API_TOKEN` to a GitHub token with read access to it.
+- **Homebrew (macOS arm64):** `brew install broadinstitute/kintsugi/kintsugi`.
 - **From source:** see Building.
 
 ## Building
@@ -307,9 +306,6 @@ cargo test                   # unit + integration + doc-guard suites
 The integration tests build synthetic BAMs in-process; no external data is required. Tests of
 the HTML report run its JavaScript under Node.js and are skipped, with a message, when `node` is
 not on the PATH; CI sets `KINTSUGI_REQUIRE_NODE=1` so they cannot be skipped there.
-
-`ci/scrub_audit.sh` must stay clean: this repository carries no dataset-identifying
-information, and the audit is the fence.
 
 ## License
 
