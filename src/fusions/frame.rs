@@ -1,4 +1,4 @@
-//! The frame a junction contig is WRITTEN in (audit 7 C7-062; Mark 2026-10-28: the principled fix).
+//! The frame a junction contig is WRITTEN in.
 //!
 //! Every output that shows a junction contig's sequence or a position on it shows the contig
 //! 5'->3': the 5' gene on the left, reading in its sense direction, wherever the contig's own

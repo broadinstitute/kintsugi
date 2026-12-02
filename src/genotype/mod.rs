@@ -55,7 +55,7 @@ pub struct FragmentHit {
     /// `--reference` tier 2: a read of this fragment that carries NO signature k-mer
     /// but sits in a reconstructed arm — (side: 0=A/1=B, arm k-mers on that read).
     /// Evidence against a coincidental k-mer hit or a one-read chimera, not against
-    /// carryover or index hopping, whose molecules carry their mates too (audit 7 C7-038).
+    /// carryover or index hopping, whose molecules carry their mates too.
     /// `None` without a reference or without such a mate.
     pub mate_arm: Option<(u8, u32)>,
 }
@@ -104,7 +104,7 @@ pub struct ScanTotals {
     /// hits and out of both totals above: a flagged copy is not another molecule.
     pub skipped_flagged: u64,
     /// Scanned primary records whose CIGAR hard-clips bases (`H`): an aligner removed them
-    /// from `SEQ`, so junction bases among them were never scanned (audit 7 C7-097). Counted,
+    /// from `SEQ`, so junction bases among them were never scanned. Counted,
     /// and a `not_detected` verdict is qualified when any exist. 0 for FASTQ input.
     pub hard_clipped: u64,
 }
@@ -316,8 +316,8 @@ pub fn scan(
 
     match input {
         ReadInput::Bam(bam_path, reference) => {
-            // A CRAM decodes with --reference (*change after v0.1.26, audit 6 C6-029:* it was
-            // opened with none, so htslib looked a reference up by itself).
+            // A CRAM decodes with --reference: opened with none, htslib would look a reference
+            // up by itself.
             let mut reader = crate::reads_input::open(bam_path, reference)
                 .with_context(|| format!("failed to open BAM {}", bam_path.display()))?;
             let mut record = bam::Record::new();
@@ -357,7 +357,7 @@ pub fn scan(
             while let Some((qname, mut seq, _qual, mate)) = src.next_read()? {
                 // FASTQ may spell bases in lowercase; a BAM's 4-bit encoding cannot. Uppercase
                 // here so every tier sees the read as the BAM path would: the recovery tier
-                // compares the read base by base with the uppercased arm template (GS-7).
+                // compares the read base by base with the uppercased arm template.
                 seq.make_ascii_uppercase();
                 totals.records += 1;
                 if !paired || mate == 1 {
@@ -471,8 +471,7 @@ pub struct Summary {
     /// Reads carrying each signature k-mer (unseen ones as 0), over every k-mer: min, the UPPER
     /// median (the element at n/2 of the sorted depths), max. Reads, not fragments: both mates
     /// and repeated positions count, so three molecules with overlapping mates can show a median
-    /// of 6 beside 3 qualifying fragments. The TSV names the unit (`depth_*_reads`, audit 7
-    /// C7-095).
+    /// of 6 beside 3 qualifying fragments. The TSV names the unit (`depth_*_reads`).
     pub depth_min: u32,
     pub depth_median: u32,
     pub depth_max: u32,
@@ -567,7 +566,7 @@ struct BridgeGroup {
 
 /// The arms' verdicts in order of strength. `Unassessable` ranks BELOW `NotDetected`: an arm
 /// that cannot be assessed makes the bridge unassessable, never not_detected, so the bridge's
-/// verdict does not depend on which arm is listed first (GS-3). Sharing rank 0 left the choice
+/// verdict does not depend on which arm is listed first. Sharing rank 0 would leave the choice
 /// to the tie-breaks (qualifying fragments, longest block, then arm order).
 fn verdict_rank(v: Verdict) -> u8 {
     match v {
@@ -585,8 +584,8 @@ fn verdict_rank(v: Verdict) -> u8 {
 /// the exact inflation the bridge CALLER's per-arm floors exist to prevent. Ranked by
 /// verdict tier, then qualifying fragments, then longest block, then signature k-mers seen,
 /// then the signature's size, then the arm's gene name: the arms' content, never the order
-/// the breakend_ids list them in (audit 7 C7-096: a full tie kept arm 0, and the commonest
-/// follow-up outcome, both arms not detected, is a full tie on the first three).
+/// the breakend_ids list them in (the commonest follow-up outcome, both arms not detected, is a
+/// full tie on the first three).
 fn weaker_arm(a: &Summary, b: &Summary, genes: [&str; 2]) -> usize {
     let key = |s: &Summary, g: &str| {
         (
@@ -616,7 +615,7 @@ pub fn run_genotype(args: &crate::cli::GenotypeArgs) -> Result<()> {
     if let ReadInput::Bam(b, reference) = &input {
         crate::input_check::require_complete(b, "--bam")?;
         // A CRAM decodes against --reference, and only that one: refused here, before any work,
-        // without it or when its header names a contig it lacks (`reads_input`, audit 6 C6-029).
+        // without it or when its header names a contig it lacks (`reads_input`).
         crate::reads_input::require_reference(b, "--bam", *reference)?;
     }
     let input_display = match &input {
@@ -627,9 +626,9 @@ pub fn run_genotype(args: &crate::cli::GenotypeArgs) -> Result<()> {
             .collect::<Vec<_>>()
             .join(" "),
     };
-    // The sample by fusions' rules (`sample_identity`; *change after v0.1.27, audit 7 C7-086:* it
-    // was the BAM's file stem, so a renamed file relabelled every row, and --sample-id was not
-    // checked). BAM: --sample-id, else the header's one `@RG SM`. FASTQ has no header to name it.
+    // The sample by fusions' rules (`sample_identity`), not the BAM's file stem, so a renamed
+    // file does not relabel every row. BAM: --sample-id, else the header's one `@RG SM`. FASTQ has
+    // no header to name it.
     let sample_id = match &input {
         ReadInput::Bam(b, _) => {
             let header = crate::reads_input::header(b)?;
@@ -645,7 +644,7 @@ pub fn run_genotype(args: &crate::cli::GenotypeArgs) -> Result<()> {
         },
     };
 
-    // `--reference` identity (X-3), before any work: its per-contig sequence digests, compared
+    // `--reference` identity, before any work: its per-contig sequence digests, compared
     // with the BAM header's `@SQ` lines (lengths, and `M5` where present). A definite mismatch
     // stops here, as in `fusions`.
     let reference_identity = match &args.reference {
@@ -840,7 +839,7 @@ pub fn run_genotype(args: &crate::cli::GenotypeArgs) -> Result<()> {
             tracing::warn!("{msg}");
             warnings.push(msg);
         }
-        // C7-097 (option C): a negative from an input that lost bases says so.
+        // A negative from an input that lost bases says so.
         if sm.verdict == Verdict::NotDetected && totals.hard_clipped > 0 {
             let msg = format!(
                 "{}: not_detected, but {} scanned records have hard-clipped bases (CIGAR H) that \
@@ -978,8 +977,8 @@ pub fn run_genotype(args: &crate::cli::GenotypeArgs) -> Result<()> {
     // Bridges: ONE row per bridge, never one per arm — every downstream consumer keys
     // rows by (sample, pair), and two rows of one pair would double-count. The row IS
     // the weaker arm's summary (a bridged claim is as strong as its weaker junction),
-    // every count of it, `subtracted_kmers` included (audit 7 C7-039: it was the two arms'
-    // sum); both arms' numbers ride in arm_a/arm_b so nothing is hidden by the minimum.
+    // every count of it, `subtracted_kmers` included (not the two arms' sum); both arms' numbers
+    // ride in arm_a/arm_b so nothing is hidden by the minimum.
     for g in &bridge_groups {
         let arm = |i: usize| -> String {
             let m = &summaries[g.idx[i]];
@@ -1166,8 +1165,8 @@ mod tests {
     }
 
     /// The weaker arm decides the bridge row: verdict tier first, then qualifying
-    /// fragments, then block length, then k-mers seen and signature size, then the gene name
-    /// (C7-096): a full tie is broken by the arms' content, the same in either order.
+    /// fragments, then block length, then k-mers seen and signature size, then the gene name:
+    /// a full tie is broken by the arms' content, the same in either order.
     #[test]
     fn the_weaker_arm_is_the_bridge_verdict() {
         let det = |q, b| summary_of(Verdict::Detected, q, b);
@@ -1190,11 +1189,11 @@ mod tests {
     /// Two arm genes for the weaker-arm tests; their names decide only a full tie.
     const G: [&str; 2] = ["GENEA", "GENEB"];
 
-    /// GS-3: an unassessable arm is the weaker arm against every other verdict, in either
+    /// An unassessable arm is the weaker arm against every other verdict, in either
     /// order and whatever the other numbers, so a bridge with one is unassessable — never
-    /// not_detected. Unassessable and not_detected once shared a rank, which left the verdict
-    /// to the tie-breaks: (unassessable, not_detected) read unassessable and the reverse order
-    /// not_detected, and an unassessable arm with a longer block lost to a not_detected one.
+    /// not_detected. Were unassessable and not_detected to share a rank, the tie-breaks would
+    /// decide: (unassessable, not_detected) would read unassessable and the reverse order
+    /// not_detected, and an unassessable arm with a longer block would lose to a not_detected one.
     #[test]
     fn an_unassessable_arm_makes_the_bridge_unassessable_in_either_order() {
         let u = |b| summary_of(Verdict::Unassessable, 0, b);
@@ -1212,7 +1211,7 @@ mod tests {
         }
     }
 
-    /// GS-4: a signature with no k-mer left is unassessable at any block floor, 0 included:
+    /// A signature with no k-mer left is unassessable at any block floor, 0 included:
     /// with nothing to scan for, no count of fragments says anything.
     #[test]
     fn an_emptied_signature_is_unassessable_at_any_floor() {
@@ -1305,7 +1304,7 @@ mod tests {
         assert_eq!(m.depth_max, 1);
     }
 
-    // ---- F-006: a germline variant near the breakpoint is not the junction ----------------
+    // ---- A germline variant near the breakpoint is not the junction -----------------------
 
     fn pseudo(n: usize, mut seed: u64) -> Vec<u8> {
         (0..n)
@@ -1456,8 +1455,8 @@ mod tests {
                     assert!(s < JX && s + K > JX, "{at}: window at {s}");
                 }
                 assert_eq!(sig.kmers.len(), K - 1, "{at}");
-                // The run the old rule took whole carried the variant's windows too, d of
-                // which a wild-type molecule shares: a block over the floor.
+                // Taken whole, the run would carry the variant's windows too, d of which a
+                // wild-type molecule shares: a block over the floor.
                 assert_eq!(sig.runs.len(), 1, "{at}");
                 assert_eq!(sig.runs[0].seq.len() - K + 1, K - 1 + d, "{at}");
                 assert_eq!(sig.runs[0].junction_in_run + sig.runs[0].offset, JX, "{at}");

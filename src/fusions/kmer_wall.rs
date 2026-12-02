@@ -1,12 +1,12 @@
 //! The k-mer-defined gene-side wall of a breakend read (docs/ALIGNMENT_FREE_BREAKENDS.md, "The
-//! gene-side wall").
+//! gene-side wall from sequence").
 //!
 //! A breakend read carries one gene's sequence and then something else. The WALL is the last base
-//! of the gene: where the gene's reference stops spelling the read. It used to be read off the
-//! aligner (the soft-clip boundary of the primary alignment), which made it a property of the
-//! aligner's choices rather than of the read: when the aligner made the foreign piece primary the
-//! wall vanished, and the side of the junction came from the orientation the aligner stored the
-//! read in. Here it comes from sequence only:
+//! of the gene: where the gene's reference stops spelling the read. Read off the aligner (the
+//! soft-clip boundary of the primary alignment), it would be a property of the aligner's choices
+//! rather than of the read: when the aligner makes the foreign piece primary the wall vanishes,
+//! and the side of the junction comes from the orientation the aligner stored the read in. Here
+//! it comes from sequence only:
 //!
 //! 1. **Anchor.** The read's k-mers that the fusion index assigns to the breakend's gene, each with
 //!    the reference position the index recorded for it and the strand the read spells it on
@@ -35,11 +35,12 @@
 //!    the current diagonal wins; two at the same distance on opposite sides are a TIE, and a tie
 //!    is not taken, so the walk gives the same answer on a read and on its reverse complement.
 //! 4. **Observation.** A wall counts when at least `WALL_MIN_TAIL` called bases (A/C/G/T, not `N`)
-//!    lie past the change point (the same 10 bases the soft-clip wall asked for). It is `(contig, side, G)`: `G` is the
-//!    1-based reference coordinate of the last gene base, and the side says whether the foreign
-//!    sequence follows `G` on the reference (right) or precedes it (left). The side comes from the
-//!    strand of the gene's k-mers and the read end, never from the orientation the BAM stored.
-//! 5. **Two references at a junction** (`junction_walls`, audit 6 C6-005). On a junction contig
+//!    lie past the change point: a wall stands for at least 10 bases the gene does not spell.
+//!    It is `(contig, side, G)`: `G` is the 1-based reference coordinate of the last gene base,
+//!    and the side says whether the foreign sequence follows `G` on the reference (right) or
+//!    precedes it (left). The side comes from the strand of the gene's k-mers and the read end,
+//!    never from the orientation the BAM stored.
+//! 5. **Two references at a junction** (`junction_walls`). On a junction contig
 //!    both genes are known, and each one-reference wall above compares its gene's continuation
 //!    only with chance: it stops at a 1-bp indel up to ~15 bases before the junction, because the
 //!    look-ahead's 20 bases are mostly the partner's, which no shifted diagonal explains; and it
@@ -48,13 +49,13 @@
 //!    reach the junction are read against both references: each gene's walk is rerun with its
 //!    look-ahead ending at the partner's first spelled base, and each wall is that walk's change
 //!    point, never past the maximum-likelihood change point gene A | gene B over the stretch
-//!    between the two runs (the named wall's two-reference comparison, F-022), and on a base its
+//!    between the two runs (the named wall's two-reference comparison), and on a base its
 //!    gene spells. Exact microhomology stays with both walls; bases neither reference spells lie
 //!    between them. A variant within four bases of the junction is still such a stretch: one
 //!    mismatch is outweighed only by four matches after it, and a variant there spells the same
 //!    contig as untemplated bases, so its walls stay at the stretch's edges and the interval
 //!    spans it. The anatomy places every other boundary of a decomposed contig by the same walk
-//!    (`join_walls`, one core with `junction_walls`: audit 6 DEC-7 (c), NF-1), on its two
+//!    (`join_walls`, one core with `junction_walls`), on its two
 //!    segments' diagonals instead of the gene k-mers' runs.
 //!
 //!    **Indel readings** (`two_reference_cut`). With the look-ahead ending at the partner, the
@@ -91,10 +92,8 @@
 //!    is scored). With an `N` among an insertion reading's inserted bases, its 80% test drops
 //!    that many CALLED bases from the window while its score skips that many positions, so the
 //!    test is decided on a window one gene base shorter than the reading scored: it can admit or
-//!    refuse a marginal reading (a region or `CIPOS`, never a wall). *Change after v0.1.29 (audit 7 fix review F1-2 and F3-2):* each wall's region
-//!    held only the readings its own trace weighed, so the reading the walk refused or took the
-//!    other way was in neither the region nor `CIPOS`.
-//! 6. **One locus at a junction** (`one_locus`, audit 6 C6-014). Whether a junction sequence is
+//!    refuse a marginal reading (a region or `CIPOS`, never a wall).
+//! 6. **One locus at a junction** (`one_locus`). Whether a junction sequence is
 //!    one locus's (the other gene's k-mers spelled inside it by paralog homology) is the same
 //!    two-reference comparison: a gene's reference explaining the bases past its run, across the
 //!    junction and through the partner's run, up to its own change point, at least as well as
@@ -104,11 +103,10 @@
 //!    non-reference end of the sequence does not weigh on this comparison (it does on the other
 //!    rule, below: a non-reference base at a short decisive end stops that rule's walk short of
 //!    the end, docs/FUSION_FILTER.md's known limitation). This comparison is one of two
-//!    rules: a junction contig is one locus when it OR v0.1.25's "a gene's walk toward the
+//!    rules: a junction contig is one locus when it OR the rule "a gene's walk toward the
 //!    junction runs to the sequence's end" says so (`contig_geometry::one_locus_either`). The
 //!    comparison has no cost for the junction hypothesis, so on its own it reads a paralog
-//!    contig with little gene-B-only sequence on its decisive side as a junction (SPAN-1 of the
-//!    C6-014 review).
+//!    contig with little gene-B-only sequence on its decisive side as a junction.
 //!
 //! This is sequence comparison on a diagonal fixed by the read's own k-mers: no search, no gapped
 //! dynamic programming, no mapping quality. Read-level only: the breakend's wall is the modal
@@ -124,8 +122,8 @@ use duckdb::Connection;
 use crate::fusion_index::FusionIndex;
 use crate::kmer::kmer_iter_stranded;
 
-/// Bases past the change point for a wall observation — the soft-clip wall's old minimum clip,
-/// kept so a wall means the same amount of foreign sequence as before.
+/// Bases past the change point for a wall observation: a wall stands for at least this many
+/// bases of sequence the gene does not spell.
 pub(crate) const WALL_MIN_TAIL: usize = 10;
 /// Collinear gene k-mers a read needs before its run anchors a walk. Two hits on one diagonal
 /// happen by chance; three are a run (the foreign-arm placement asks the same).
@@ -157,7 +155,7 @@ pub(crate) const SUPPORT_LN100: i64 = 4_605_170;
 // ln(100) = 4.605170..., in millionths.
 const _: () = assert!(SUPPORT_LN100 > 3 * S_MATCH && SUPPORT_LN100 < 4 * S_MATCH);
 
-/// Each wall's UNCERTAINTY REGION on a junction sequence (second-pass crossing, CRIT-2): the
+/// Each wall's UNCERTAINTY REGION on a junction sequence (second-pass crossing): the
 /// candidate positions of gene A's last base (`a_last`) and of gene B's first base (`b_first`),
 /// inclusive contig-offset ranges, whose support is within [`SUPPORT_LN100`] of the best. Read
 /// where the walls are read (`junction_walls`), from the same model: each gene's walk toward the
@@ -641,7 +639,7 @@ pub(crate) fn read_ends_within<HS: std::hash::BuildHasher + Sync>(
 
 /// The called bases (A/C/G/T) from read offset `x` to the read's end in direction `step`, `x`
 /// included: what a wall's tail is measured in against `WALL_MIN_TAIL`. An `N` is no
-/// observation of the foreign side (audit 7 C7-046): the walk passes over it, so a tail of `N`s
+/// observation of the foreign side: the walk passes over it, so a tail of `N`s
 /// would otherwise make a wall with no foreign base seen.
 fn called_tail(seq: &[u8], x: i64, step: i64) -> usize {
     let tail = if step > 0 {
@@ -876,7 +874,7 @@ fn walk_support(t: &[Step]) -> (usize, usize) {
 /// predicting every base on its own diagonal as its walk read it (the walk's per-base scores, an
 /// indel shift charged one mismatch), so sequence the partner's reference spells better than the
 /// gene's continuation is the partner's, however many matches the gene's reference alone finds in
-/// it (the named wall's two-reference comparison, F-022). Equally likely change points (bases
+/// it (the named wall's two-reference comparison). Equally likely change points (bases
 /// both references spell exactly) go to both walls, each taking the end at its own gene: exact
 /// microhomology. A wall ends on a base its gene's reference spells; bases neither spells lie
 /// between the walls.
@@ -985,7 +983,7 @@ impl IndelReadings {
     }
 }
 
-/// [`junction_walls`]'s walk on any two diagonals (audit 6 DEC-7 (c), NF-1): the join of a
+/// [`junction_walls`]'s walk on any two diagonals: the join of a
 /// sequence whose gene A piece's last anchor k-mer starts at `a_last` and gene B piece's first
 /// anchor k-mer at `b_first_kmer`, `expect(true, v)` the base gene A's diagonal puts at virtual
 /// offset `v` and `expect(false, v)` gene B's. The anatomy places every boundary between two
@@ -1006,7 +1004,7 @@ pub(crate) fn join_walls(
     join_walls_with(seq, k, a_last, b_first_kmer, expect, true)
 }
 
-/// [`join_walls`] without the indel readings: the walks' traces alone, as before they were read
+/// [`join_walls`] without the indel readings: the walks' traces alone
 /// (the tests' reference for "readings never move a wall and never narrow a region").
 #[cfg(test)]
 fn join_walls_trace_only(
@@ -1445,7 +1443,7 @@ fn walk_best(t: &[Step]) -> i64 {
 }
 
 /// Whether an A->B junction sequence is ONE locus, read against both genes' references (module
-/// doc, step 6; audit 6, C6-014): `Some(true)` when either gene's reference explains the
+/// doc, step 6): `Some(true)` when either gene's reference explains the
 /// sequence across the junction at least as well as the junction does, `Some(false)` when the
 /// junction explains it strictly better for both. `None` when either gene's run is not placed:
 /// there is no partner to read against, and the caller keeps the one-reference rule. One of the
@@ -1932,7 +1930,7 @@ mod tests {
         assert_eq!(want.gene_wall_pos(), 1401);
     }
 
-    /// Audit 7 C7-106: the read's run at its constants. Exactly `MIN_RUN_KMERS` (3) collinear gene
+    /// The read's run at its constants. Exactly `MIN_RUN_KMERS` (3) collinear gene
     /// k-mers (k + 2 gene bases) place the read; one fewer does not. Of two same-strand diagonals
     /// the one with more k-mers is the run (60 gene bases against 50). Two equal diagonals (50 and
     /// 50) tie, and the tie goes to the lower reference position, the same for the read and its
@@ -1976,7 +1974,7 @@ mod tests {
         assert_eq!(r.left_end, w.right_end, "{r:?}");
     }
 
-    /// Audit 7 C7-105: the shift-corrected wall at the read level (`read_ends`' `xw - 1 - sh`).
+    /// The shift-corrected wall at the read level (`read_ends`' `xw - 1 - sh`).
     /// A one-base deletion 20 bases before the wall: past the run's last k-mer (fewer than k gene
     /// bases follow it, so no k-mer on the shifted diagonal joins the run), with enough gene
     /// bases after it for the look-ahead to take the shift. The wall is the gene's true last
@@ -2165,7 +2163,7 @@ mod tests {
         assert_eq!(w.right_end, None);
     }
 
-    /// Audit 7 C7-046: only called bases count toward `WALL_MIN_TAIL`. A tail of `N`s observes
+    /// Only called bases count toward `WALL_MIN_TAIL`. A tail of `N`s observes
     /// no foreign base, and 6 foreign bases padded by `N`s are 6, not 16: neither is a wall.
     /// Ten called foreign bases with `N`s after them still are.
     #[test]
@@ -2281,7 +2279,7 @@ mod tests {
             self.cut_with(true).expect("the walk places the join")
         }
 
-        /// The cut from the walks' traces alone: what every wall and region was before the
+        /// The cut from the walks' traces alone: what every wall and region is without the
         /// readings.
         fn trace_only(&self) -> JoinCut {
             self.cut_with(false).expect("the walk places the join")
@@ -2508,7 +2506,7 @@ mod tests {
         (on, off)
     }
 
-    /// F1-2: a germline insertion of `L` bases in gene B with `g` of B's bases between it and the
+    /// A germline insertion of `L` bases in gene B with `g` of B's bases between it and the
     /// junction. B's run starts past the insertion, and B's walk toward the junction meets the
     /// inserted bases first. With the look-ahead ending at the partner, "B on the insertion's
     /// diagonal" explains g - 1 of the L + g - 1 bases at the first inserted base (80% needs
@@ -2633,11 +2631,11 @@ mod tests {
     }
 
     /// The bound on a reading is the two-reference cut read UNDER that reading. Gene A with a
-    /// 3-base insertion 6 bases before the junction (F1-2's mirror), and gene B's reference
-    /// spelling one of those 6 bases by chance (on B's run diagonal, 2 bases before the
-    /// junction). The trace reads A's 6 bases on the wrong diagonal (mismatches), so its cut A | B
-    /// falls before B's chance match, 2 bases short of the junction; the reading reads them as
-    /// A's, and its cut is the junction. A's region reaches the junction.
+    /// 3-base insertion 6 bases before the junction (the germline-insertion case's mirror), and
+    /// gene B's reference spelling one of those 6 bases by chance (on B's run diagonal, 2 bases
+    /// before the junction). The trace reads A's 6 bases on the wrong diagonal (mismatches), so its
+    /// cut A | B falls before B's chance match, 2 bases short of the junction; the reading reads
+    /// them as A's, and its cut is the junction. A's region reaches the junction.
     #[test]
     fn a_partner_chance_match_past_a_refused_insertion_does_not_cut_the_reading_short() {
         let mut j = join_of(
@@ -2656,14 +2654,14 @@ mod tests {
         assert_eq!(on.readings.ci_a, (0, 6));
     }
 
-    /// The residual of F1-2. With 3 or fewer gene bases between the insertion and the junction
-    /// the reading cannot claim them (one mismatch is outweighed only by four matches after it),
-    /// and an insertion longer than `DIAG_SLOP` has no diagonal the walk scores: no reading is
-    /// admitted, and every region and interval is the trace-only one. The seed is one with no
-    /// chance match on another diagonal of these short windows: an insertion this close to the
-    /// junction is, to the walk, an untemplated stretch, where a diagonal explaining four bases
-    /// by chance is admitted like any other (about one join in seven across seeds here; the
-    /// design's R1, bounded by the run's log line).
+    /// The residual of the germline-insertion case. With 3 or fewer gene bases between the
+    /// insertion and the junction the reading cannot claim them (one mismatch is outweighed only by
+    /// four matches after it), and an insertion longer than `DIAG_SLOP` has no diagonal the walk
+    /// scores: no reading is admitted, and every region and interval is the trace-only one. The
+    /// seed is one with no chance match on another diagonal of these short windows: an insertion
+    /// this close to the junction is, to the walk, an untemplated stretch, where a diagonal
+    /// explaining four bases by chance is admitted like any other (about one join in seven across
+    /// seeds here, bounded by the run's log line).
     #[test]
     fn an_insertion_with_three_or_fewer_gene_bases_before_the_junction_admits_no_reading() {
         let mut cases: Vec<(usize, usize)> = [3usize, 5, 8]
@@ -2700,11 +2698,11 @@ mod tests {
         }
     }
 
-    /// F3-2: `N` untemplated bases at a join that equal gene A's own bases 4 further on. With
-    /// the look-ahead ending at the partner, the diagonal shifted by -4 explains every base of
-    /// the window, so the walk takes the shift and claims the N bases for gene A (its wall
-    /// N + 4 reference bases past the true join: walls as before). The reading without the shift
-    /// ends at the true join, and N <= 6 supporting bases leave it within 1/100 of the walk's
+    /// `N` untemplated bases at a join that equal gene A's own bases 4 further on. With the
+    /// look-ahead ending at the partner, the diagonal shifted by -4 explains every base of the
+    /// window, so the walk takes the shift and claims the N bases for gene A (its wall N + 4
+    /// reference bases past the true join: readings never move a wall). The reading without the
+    /// shift ends at the true join, and N <= 6 supporting bases leave it within 1/100 of the walk's
     /// (+1.19, +2.56, +3.94 nats): gene A's interval reaches N + 4 bases back, and gene B's, which
     /// that reading leaves N bases short of gene A, reaches N bases into them. At N = 7 the
     /// unshifted reading is 5.32 nats below, outside: no interval.
@@ -2750,17 +2748,18 @@ mod tests {
         assert_eq!(on.readings, IndelReadings::default());
     }
 
-    /// The three regimes of an indel near a junction wall (audit 7 C7-105), on gene A's side.
+    /// The three regimes of an indel near a junction wall, on gene A's side.
     /// - A 1-base deletion with `d - 1` gene bases after it: d <= 4, the walk does not take the
     ///   shift and no reading claims (it needs four net matches): unchanged. d = 5..=7, the walk
-    ///   takes it (wall at the junction, as before) and the reading without it, within 1/100,
+    ///   takes it (wall at the junction) and the reading without it, within 1/100,
     ///   ends `d` reference bases back (the deleted base and the d - 1 after it): gene A's
     ///   interval reaches it, and gene B's reaches the d - 1 bases that reading leaves to neither
     ///   gene. d = 8..=22, the unshifted reading is outside: unchanged. d = 30, the run absorbs
     ///   the deletion (a whole k-mer follows it): no branch point, unchanged.
     /// - A 3-base insertion with `g` gene bases between it and the junction: g = 6, the walk
-    ///   refuses the shift and the reading is admitted (F1-2's mirror); g = 18, the walk takes it
-    ///   (g >= 4L + 1) and reads the junction itself: unchanged; g = 30, absorbed by the run.
+    ///   refuses the shift and the reading is admitted (the germline-insertion case's mirror);
+    ///   g = 18, the walk takes it (g >= 4L + 1) and reads the junction itself: unchanged; g = 30,
+    ///   absorbed by the run.
     ///   A 4-base insertion with g = 16 is refused by the walk (15 of 19 window bases, under 80%,
     ///   at its first inserted base; at its second the shift is taken but the walk drops three
     ///   mismatches below its best before the gene's bases) and admitted as a reading: gene A's
@@ -2896,10 +2895,10 @@ mod tests {
         assert!(n > 2000, "the grid ran: {n}");
     }
 
-    /// A substitution spawns no reading: the current diagonal explains 80% or more of what
-    /// follows it (`walk_traced`'s indel test is not entered), so there is no branch point. One
-    /// substitution 1..=15 bases from the junction on either side, and a three-substitution
-    /// cluster in gene B (at its offsets 5, 8 and 11): regions and intervals as before.
+    /// A substitution spawns no reading: the current diagonal explains 80% or more of what follows
+    /// it (`walk_traced`'s indel test is not entered), so there is no branch point. One
+    /// substitution 1..=15 bases from the junction on either side, and a three-substitution cluster
+    /// in gene B (at its offsets 5, 8 and 11): regions and intervals are the trace-only ones.
     #[test]
     fn a_substitution_spawns_no_reading() {
         let none = || Mid::Untemplated(Vec::new());
@@ -2920,7 +2919,8 @@ mod tests {
         }
     }
 
-    /// Strand symmetry: the F1-2 and F3-2 joins read on the reverse complement (gene B's reverse
+    /// Strand symmetry: the germline-insertion joins (gene B and gene A) and the untemplated join
+    /// equal to gene A's own bases, read on the reverse complement (gene B's reverse
     /// complement first) give the mirrored walls and regions and the same intervals, each on its
     /// gene (a virtual-offset delta on the reverse-complemented gene is the negated one).
     #[test]

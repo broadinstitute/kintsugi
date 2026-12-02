@@ -1,13 +1,12 @@
 //! A mate pair whose reads lie on either side of a junction counts toward `n_spanning` only as
-//! the two ends of one molecule (audit 7, D1-2).
+//! the two ends of one molecule.
 //!
 //! A fragment spans a junction when its reads' matched footprints, unioned, cover the junction
 //! interval. A pair whose R1 lies wholly in gene A and R2 wholly in gene B spans by that union
-//! though no read of it carries junction sequence, and it was counted whatever its mates'
-//! strands: two reads on the same strand are not the two ends of one fragment. Such a pair now
-//! counts only when its mates read opposite strands, face each other, and imply an insert within
-//! `--junction-straddle-max-insert`; the junction TSV discloses how many of `n_spanning` are
-//! straddling pairs (`n_straddling`).
+//! though no read of it carries junction sequence, and two reads on the same strand are not the two
+//! ends of one fragment. Such a pair counts only when its mates read opposite strands, face each
+//! other, and imply an insert within `--junction-straddle-max-insert`; the junction TSV discloses
+//! how many of `n_spanning` are straddling pairs (`n_straddling`).
 //!
 //! Synthetic fixture: GENEA (+, chr1) :: GENEB (+, chr2), one junction (GENEA's last base 3500,
 //! GENEB's first 3001, 1-based).
@@ -372,8 +371,8 @@ fn straddling_pairs_of_one_molecule_count_and_are_disclosed() {
 }
 
 /// Both mates on one strand: not one molecule's two ends, so not spanning molecules. Only the
-/// two junction-crossing molecules count, under the support floor (`lowfrag`); they used to
-/// count with the three pairs, five, and PASS.
+/// two junction-crossing molecules count, under the support floor (`lowfrag`); counted with
+/// the three pairs they would be five, and PASS.
 #[test]
 fn same_strand_pairs_do_not_span() {
     let (call, r) = rows(false);

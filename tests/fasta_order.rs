@@ -1,10 +1,9 @@
-//! The outputs of record do not depend on the order of the reference FASTA's chromosomes (audit 7
-//! C7-062).
+//! The outputs of record do not depend on the order of the reference FASTA's chromosomes.
 //!
-//! Genes were numbered in the FASTA's chromosome order, and a junction contig is stored with the
-//! lower-numbered gene first, so an index rebuilt from the same genome with its chromosomes in
-//! another order wrote the same junction on the other strand (`contig_strand`,
-//! `junction_offset`, `KS_CONTIG`, the contigs FASTA). Genes are now numbered in a fixed
+//! A junction contig is stored with the lower-numbered gene first, so were genes numbered in the
+//! FASTA's chromosome order, an index rebuilt from the same genome with its chromosomes in
+//! another order would write the same junction on the other strand (`contig_strand`,
+//! `junction_offset`, `KS_CONTIG`, the contigs FASTA). Genes are numbered in a fixed
 //! chromosome order (1-22, X, Y, M, then any other name), whatever order the FASTA lists them in.
 //!
 //! The fixture: GENEA on chr1 and GENEB on chr2, both 300 bp. Ten molecules read across the

@@ -87,12 +87,12 @@ const ADJACENCY_SLOP: usize = 25;
 /// that both match one stretch of genome, facing outward, are the shape of a ligation
 /// chimera, not of a bridge.
 ///
-/// This was 1,000, which is not microhomology by any reading and let outward-facing
+/// A tolerance of 1,000 is not microhomology by any reading and would let outward-facing
 /// chimera pairs through as if they bracketed something. A true bridge's span is positive
 /// up to junction microhomology and median jitter, while the outward-facing chimera class
 /// overlaps by far more than either can explain, so the tolerance belongs in the gap between
-/// the two. The value was set from internal measurement (private validation record).
-/// Benchmark-guided, not derived (audit 7 C7-017): the planned rule is the largest junction
+/// the two. The value was set from internal measurement.
+/// Benchmark-guided, not derived: the derived rule (not built) is the largest junction
 /// microhomology plus twice the boundary placement's uncertainty (docs/FUSION_FILTER.md,
 /// "Benchmark-guided thresholds").
 pub(crate) const BRACKET_TOLERANCE: i64 = 50;
@@ -126,7 +126,7 @@ pub(super) const WALL_MERGE_MAX_DIST: i64 = 2;
 /// merged arm clears.
 const WALL_MERGE_MIN_OVERLAP: usize = 15;
 /// B3b: mismatches the straddle overlap of two clusters at one wall may hold and still spell one
-/// junction: one read's expected sequencing error (audit 7 C7-014). An error within a window's
+/// junction: one read's expected sequencing error. An error within a window's
 /// reach of the junction changes every straddle k-mer covering it, so its read shares no window
 /// with its siblings and B2 leaves it a cluster of its own; at one wall, overlapping its
 /// siblings' straddle at every base but that one, it is the same junction. Two errors in one
@@ -146,12 +146,11 @@ const LOCAL_MAX_DIST: i64 = 2_000;
 /// straight through, and it is those blocks that would fill the per-gene cap and pair into
 /// chance bridges.
 ///
-/// **A benchmark-guided value, not yet derived (audit 7 C7-017).** v0.1.28 set 10, between where
-/// development cases fell. *Change after v0.1.28 (Mark: C):* 50, the mechanism's floor at the
-/// smallest arm a bridge takes. A true junction's molecules nearly all show its wall (it is
+/// **A benchmark-guided value, not derived.** 50 is the mechanism's floor at the smallest arm a
+/// bridge takes. A true junction's molecules nearly all show its wall (it is
 /// missed only where a molecule's reads carry too few gene bases, or an error sits at the wall),
 /// so with that share near 0.8, 1 walled molecule of 4 is improbable for a true arm and 2 of 4
-/// is not. The derived rule, planned for a later version, is per cluster size: reject when the
+/// is not. The derived rule, not built, is per cluster size: reject when the
 /// walled molecule count is improbably low for a true junction, `P(Binomial(n, p0) <= walled) <
 /// alpha`, with `p0` from the library's read geometry. 50 is that floor at `n` = 4 and below it
 /// for larger clusters.
@@ -183,7 +182,7 @@ const ASM_MAX_READS: usize = 400;
 /// `X`, `Y`, or parses as an integer 1..=22 (Rust's integer parse, so a leading zero or `+` is
 /// accepted: `chr01`). The mitochondrion is NOT one: `chrM`/`MT` are excluded, so the sidecar
 /// holds no chrM k-mer, a k-mer present once on the nuclear contigs and again on chrM counts as
-/// unique, and the certificate never scans chrM (audit 6 C6-064).
+/// unique, and the certificate never scans chrM.
 ///
 /// It is not the recipe's definition, `filter_primary_contigs::is_primary_contig` (which FASTA and annotation the index, the reference k-mer filter and the
 /// `fasta_primary_contigs_only` fingerprint field are built over): that one keeps `M`/`MT`. Two
@@ -337,7 +336,7 @@ pub(crate) struct KmerPlace {
     /// The placement. Its boundary is the first base past the gene wall that the placed locus's
     /// reference spells (`refine_boundary`); when that could not be measured, the junction-side
     /// base of the first placed k-mer (k-mer-anchored, `untemplated_len` None). Never
-    /// extrapolated along the diagonal to the consensus's first base (C6-007).
+    /// extrapolated along the diagonal to the consensus's first base.
     pub place: ForeignPlace,
     /// Consensus offset of the first placed k-mer (the smallest offset on the modal diagonal).
     pub anchor: usize,
@@ -347,17 +346,17 @@ pub(crate) struct KmerPlace {
     pub untemplated_len: Option<usize>,
     /// Those bases themselves (`untemplated_len` of them), read from the gene wall outward as
     /// the consensus is; empty when there are none or the boundary is k-mer-anchored. The VCF
-    /// writes them into both of the arm's records' `ALT` (C6-009, the same rule as a junction's).
+    /// writes them into both of the arm's records' `ALT` (the same rule as a junction's).
     pub untemplated: Vec<u8>,
-    /// Bases past `place.boundary`, along the segment, that the break may also lie at (audit 8
-    /// G1-1): consensus positions next to the first spelled base where no base had a strict
+    /// Bases past `place.boundary`, along the segment, that the break may also lie at:
+    /// consensus positions next to the first spelled base where no base had a strict
     /// majority of molecules and the reference's base was not among the most-voted ones. Those
     /// bases are given to the segment (an `N` is no observation, never written as untemplated),
     /// and the VCF's `CIPOS` on the arm's foreign record says the break may lie this many bases
     /// further. 0 otherwise.
     pub boundary_uncertain: usize,
-    /// The modal diagonal's image of the consensus's first base (1-based): where the placement
-    /// put the boundary before C6-007. An anchor for walks along the diagonal
+    /// The modal diagonal's image of the consensus's first base (1-based), not the boundary.
+    /// An anchor for walks along the diagonal
     /// (`kmer_wall::foreign_spelled_from`, which starts from the far end and so does not depend
     /// on it being exact), never reported as a coordinate.
     pub diagonal_origin: i64,
@@ -445,7 +444,7 @@ pub(crate) struct Breakend {
     /// the members' gene-run sides; `None` when no member has a gene run.
     pub junction_right: Option<bool>,
     /// Fragments (distinct read names) among the wall family's candidate reads; both mates of
-    /// one pair are one fragment (change after v0.1.29: each straddling record counted).
+    /// one pair are one fragment.
     pub n_fragments: usize,
     /// Fragments (distinct read names) in the whole straddle cluster the breakend's wall family was chosen from.
     /// `n_fragments` for a one-family cluster. The wall-share guard reads the cluster's molecules
@@ -453,7 +452,7 @@ pub(crate) struct Breakend {
     pub n_cluster_fragments: usize,
     /// Independent molecules (`molecules::whole_fragment_molecules`: tags and junction-relative
     /// whole-fragment footprints, never the read name) — what every floor and the per-gene cap
-    /// read. `reduce_cluster` sets the junction reads' count; `run` replaces it (RPT-5).
+    /// read. `reduce_cluster` sets the junction reads' count; `run` replaces it.
     pub n_molecules: usize,
     pub max_straddle: usize,
     /// The modal k-mer wall of the members — the gene-side breakpoint — as
@@ -462,10 +461,10 @@ pub(crate) struct Breakend {
     /// Members with a wall observation within `kmer_wall::MODE_TOL` of `wall`.
     pub n_walled: usize,
     /// Independent molecules among the members walled at `wall` (`molecules::independent_molecules`):
-    /// the wall-share guard's numerator (audit 8 G1-3).
+    /// the wall-share guard's numerator.
     pub n_wall_molecules: usize,
     /// Independent molecules in the whole straddle cluster the wall family was chosen from: the
-    /// wall-share guard's denominator (audit 8 G1-3). `n_molecules` for a one-family cluster
+    /// wall-share guard's denominator. `n_molecules` for a one-family cluster
     /// until `run` sets it.
     pub n_cluster_molecules: usize,
     /// Foreign placement, from the cluster's foreign consensus (or B5c in chaining).
@@ -496,13 +495,13 @@ pub(crate) struct Breakend {
     pub foreign_from: Option<usize>,
     /// The same for the arm consensus (`arm`, gene-left): the offset from which the placed
     /// foreign locus spells it. With the arm's own wall it is `arm_junction`, the junction
-    /// measured on the consensus itself (audit 7 C7-029), which `kintsugi genotype` cuts a
+    /// measured on the consensus itself, which `kintsugi genotype` cuts a
     /// bridged arm's signature from.
     pub arm_foreign_from: Option<usize>,
     /// Which rule chose `straddle_seq` ([`signature_straddle`]): `confirmed` (every novel k-mer
     /// carried by enough of the cluster's molecules), `unconfirmed` (no member qualified: the
     /// longest straddle, kept so genotype has something to scan, but no molecule majority vouches
-    /// for it), or `none` (no straddle). Emitted as `straddle_source` (audit 7 C7-029).
+    /// for it), or `none` (no straddle). Emitted as `straddle_source`.
     pub straddle_source: &'static str,
     /// Alignment-free placement of the cluster's foreign consensus, when a consensus assembled
     /// (docs/ALIGNMENT_FREE_BREAKENDS.md). Always disclosed; `place` when trusted.
@@ -550,7 +549,7 @@ impl Breakend {
         }
     }
 
-    /// The bases [`Breakend::untemplated_len`] counts, read from the gene wall outward (C6-009);
+    /// The bases [`Breakend::untemplated_len`] counts, read from the gene wall outward;
     /// empty whenever it is `None` or 0.
     pub(crate) fn untemplated_bases(&self) -> &[u8] {
         match (self.placement(), self.kmer.as_ref()) {
@@ -576,9 +575,9 @@ impl Breakend {
     /// `gene_wall_pos`. `arm_junction` is the junction measured on `arm_seq` itself: the arm's
     /// wall and where the placed foreign locus starts spelling the consensus
     /// (`arm_foreign_from`), as `straddle_junction` is on the straddle (`crossing_interval`).
-    /// *Change after v0.1.28 (audit 7 C7-029):* it was `straddle_junction` carried into the arm,
-    /// defined only when the representative read's straddle occurred in the arm exactly, so a
-    /// straddle carrying that read's error, the case a consensus exists for, left it `NA`.
+    /// It is not `straddle_junction` carried into the arm: that is defined only when the
+    /// representative read's straddle occurs in the arm exactly, so a straddle carrying that
+    /// read's error, the case a consensus exists for, would leave it `NA`.
     pub(crate) fn arm_columns(&self) -> Option<(String, usize, Option<(usize, usize)>, usize)> {
         let arm = self.arm.as_ref()?;
         let right = self.junction_right?;
@@ -625,8 +624,8 @@ impl Breakend {
     /// The wall is the cluster's consensus junction, not a minority report: it exists and at
     /// least `WALL_MIN_SUPPORT_PER` percent of the CLUSTER's molecules have their wall there
     /// (`n_cluster_molecules`, not the reported family's own). Molecules, as the family choice
-    /// counts them (F5-1): counted by reads, PCR copies of one molecule at another wall voided a
-    /// family most molecules support (audit 8 G1-3).
+    /// counts them: counted by reads, PCR copies of one molecule at another wall would void a
+    /// family most molecules support.
     pub(crate) fn wall_is_consensus(&self) -> bool {
         self.wall.is_some()
             && self.n_wall_molecules * 100 >= self.n_cluster_molecules * WALL_MIN_SUPPORT_PER
@@ -799,7 +798,7 @@ pub(crate) struct BreakendReport {
     /// accepted. The VCF header's statement of what a bridged record asserts quotes it.
     pub bridge_max_span: i64,
     /// Straddle-clusters at one gene wall merged only because their straddles' overlap was
-    /// allowed one mismatch (one read's sequencing error, audit 7 C7-014): qc.json's
+    /// allowed one mismatch (one read's sequencing error): qc.json's
     /// `n_breakend_error_merges`.
     pub n_error_merged: usize,
 }
@@ -1183,7 +1182,7 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
         for c in &mut candidates {
             c.walls = kmer_wall::read_walls(&c.seq, c.gene_idx, k, index, &positions, &mut refb);
             c.orient_straddle();
-            // The footprint's junction offset, from the read's own wall (BE-3).
+            // The footprint's junction offset, from the read's own wall.
             c.junction_j = c.junction_index(k);
             n_run += usize::from(c.walls.forward.is_some());
             n_walled += usize::from(c.walls.observations().next().is_some());
@@ -1265,24 +1264,24 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
 
     // ---- reduce each cluster to breakends ---------------------------------------
     // One breakend per cluster. (A cluster whose foreign consensus does not place stays one
-    // unplaced breakend: it used to be split by its members' SA placements, which is the
+    // unplaced breakend: it is not split by its members' SA placements, which are the
     // aligner's partition of the reads, not the reads' own.)
     let mut breakends: Vec<Breakend> = Vec::new();
     // Per breakend, the foreign consensus the k-mer route will place (None for sub-floor
     // clusters); parallel to `breakends`.
     let mut foreigns: Vec<Option<(Vec<u8>, Vec<u8>, usize, usize)>> = Vec::new();
     // Per breakend, its members (indices into `candidates`), and the members that support its
-    // reported junction (C7-007); both parallel to `breakends`.
+    // reported junction; both parallel to `breakends`.
     let mut cluster_members: Vec<Vec<usize>> = Vec::new();
     let mut cluster_support: Vec<Vec<usize>> = Vec::new();
-    // One breakend per straddle cluster: its wall family with the most molecules (audit 7 C7-007,
-    // fix review F5-1; Mark 2026-10-15, option D). A cluster can hold two junctions that share
-    // genome-novel sequence (`wall_families`); the reported one is chosen by molecules, ties to
-    // more fragments (distinct read names), then the smaller wall coordinate, and its consensus, counts and members are its
-    // own (F5-2). The other families are not reported: one breakend per family put more arms into
-    // the per-gene cap than it was measured with and cost a truth bridged call (VM session 29's
-    // successor sentinel run); splitting with a chance model replacing the cap is the v0.1.29
-    // design. The wall-share guard still reads the whole cluster (`n_cluster_molecules`).
+    // One breakend per straddle cluster: its wall family with the most molecules. A cluster can
+    // hold two junctions that share genome-novel sequence (`wall_families`); the reported one is
+    // chosen by molecules, ties to more fragments (distinct read names), then the smaller wall
+    // coordinate, and its consensus, counts and members are its own. The other families are not
+    // reported: one breakend per family would put more arms into the per-gene cap than it was
+    // measured with, and so make a chance bridge likelier; splitting with a chance model
+    // replacing the cap is not built. The wall-share guard still reads the whole cluster
+    // (`n_cluster_molecules`).
     for root in &roots {
         let cluster = &groups[root];
         let ccands: Vec<&Candidate> = cluster.iter().map(|&i| &candidates[i]).collect();
@@ -1323,7 +1322,7 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
         };
         breakends.push(be);
         foreigns.push(foreign);
-        // The whole-fragment recount (RPT-5) counts the supporting members only, as above; every
+        // The whole-fragment recount counts the supporting members only, as above; every
         // member's junction reads stay junction reads (never another fragment's extra evidence).
         cluster_support.push(
             members
@@ -1401,7 +1400,7 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
             // And on the arm consensus, by the same walk: its first base past the wall is the
             // same diagonal image (the arm is anchored at the cluster's wall, as the foreign
             // consensus is), so the junction is read from the molecules' agreed sequence, not
-            // from one read's (audit 7 C7-029).
+            // from one read's.
             if let (Some(kp), true, Some(arm)) = (&be.kmer, be.place.is_some(), be.arm.as_ref()) {
                 be.arm_foreign_from = kmer_wall::foreign_spelled_from(
                     &mut refb,
@@ -1425,7 +1424,7 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
         );
     }
 
-    // ---- B4b: whole-fragment molecule counts (audit 6 RPT-5) -------------------------
+    // ---- B4b: whole-fragment molecule counts -------------------------
     // Each fragment's footprint is the whole fragment's: its junction reads' extents widened by
     // its other reads placed on the breakend's arm, the pair path's rule. Every count, floor,
     // the per-gene cap and the order below read it.
@@ -1441,8 +1440,8 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
         k,
         params.policy,
     )?;
-    // A cluster still under two molecules is a read-end error, as before; one under the floor
-    // keeps no consensus or placement, as before (they were built for every cluster that could
+    // A cluster still under two molecules is a read-end error; one under the floor
+    // keeps no consensus or placement (they were built for every cluster that could
     // reach it).
     let breakends: Vec<Breakend> = breakends
         .into_iter()
@@ -1487,17 +1486,17 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
     Ok(report)
 }
 
-/// RPT-5: each breakend's `n_molecules` over whole fragments (`molecules::whole_fragment_molecules`).
+/// Each breakend's `n_molecules` over whole fragments (`molecules::whole_fragment_molecules`).
 ///
 /// One pass over the BAM collects every calling read of the breakends' member fragments (as
 /// sequenced); for each breakend, a counted fragment's reads other than its own junction reads
 /// (a mate, or a junction read of another wall family's breakend) are placed on the breakend's
 /// arm ([`breakend_arm`]) by k-mers, as the pair path places a read on its contig. From the
 /// junction reads alone, fixed-length reads starting within the copy window share one footprint
-/// whatever their mates say, and distinct molecules collapsed into one. A footprint is the whole
-/// fragment's: whether a fragment counts is the breakend's wall family's call (C7-007), how wide
-/// it is every read of it that places (fix review F5-2; dropping a read the family does not
-/// claim had narrowed a counted fragment and split footprints the whole fragment merges). Nothing
+/// whatever their mates say, and distinct molecules collapse into one. A footprint is the whole
+/// fragment's: whether a fragment counts is the breakend's wall family's call, how wide
+/// it is every read of it that places (dropping a read the family does not claim would narrow a
+/// counted fragment and split footprints the whole fragment merges). Nothing
 /// here reads an alignment field: the read's bases (as sequenced), its name and its tag. A
 /// fragment whose other reads do not place keeps its junction reads' extent.
 #[allow(clippy::too_many_arguments)]
@@ -1707,7 +1706,7 @@ fn merge_groups_by_wall(
                 let (a, b) = (find(&mut parent, i), find(&mut parent, j));
                 if a != b {
                     parent[a.max(b)] = a.min(b);
-                    // A merge only the one-mismatch tolerance made (C7-014): disclosed.
+                    // A merge only the one-mismatch tolerance made: disclosed.
                     n_error_merged += usize::from(!straddles_overlap(
                         &gs[i].straddle,
                         &gs[j].straddle,
@@ -1774,9 +1773,9 @@ fn straddles_overlap_within(a: &str, b: &str, min: usize, max_mm: usize) -> bool
 
 /// B3b's wall-merge test on two straddles: they spell one junction when one is a shifted view of
 /// the other, an overlap of at least `WALL_MERGE_MIN_OVERLAP` bases (or containment) with at most
-/// `WALL_MERGE_MAX_MISMATCH`, one read's expected sequencing error (audit 7 C7-014). Both routes
-/// merge by it: breakend clusters here, and named wall groups (`named::build_clusters`; docs audit
-/// A3-26: the named route required an exact overlap of its own copied constants).
+/// `WALL_MERGE_MAX_MISMATCH`, one read's expected sequencing error. Both routes
+/// merge by it: breakend clusters here, and named wall groups (`named::build_clusters`), so
+/// neither route keeps its own copy of the constants.
 pub(super) fn wall_merge_overlaps(a: &[u8], b: &[u8]) -> bool {
     match (std::str::from_utf8(a), std::str::from_utf8(b)) {
         (Ok(a), Ok(b)) => {
@@ -1882,10 +1881,10 @@ fn molecules_possible(cands: &[&Candidate]) -> usize {
     mc.tags.map_or(mc.fragments, |t| t.min(mc.fragments))
 }
 
-/// A straddle cluster's wall families (audit 7 C7-007; fix review F5-1), as indices into `cands`:
+/// A straddle cluster's wall families, as indices into `cands`:
 /// the members walled at its modal wall (`kmer_wall::same_wall`), then at the modal wall of the
 /// members left, and so on; an unwalled member joins the family whose members' genome-novel
-/// k-mers it shares most, and none when it shares none or ties (rule C). A cluster without any
+/// k-mers it shares most, and none when it shares none or ties. A cluster without any
 /// wall observation is one family. Each family is its own breakend: two junctions that share
 /// novel sequence (a germline variant in the first foreign bases, a shared insert) co-cluster,
 /// and choosing one of them by reads handed a junction's call to whichever family had more
@@ -1960,7 +1959,7 @@ fn reduce_cluster<HS: std::hash::BuildHasher + Sync>(
         // (`molecules::independent_molecules`): min(distinct footprints, distinct tags +
         // untagged fragments), from each read's tag and its position relative to the junction.
         // The fragment name only groups a fragment's own reads; it is never parsed. Provisional:
-        // `run` gives each fragment its whole footprint once the arm is known (RPT-5).
+        // `run` gives each fragment its whole footprint once the arm is known.
         if molecules_possible(&cands) < 2 {
             return None; // a single molecule is a read-end error until proven otherwise
         }
@@ -1972,12 +1971,12 @@ fn reduce_cluster<HS: std::hash::BuildHasher + Sync>(
         let walls: Vec<&ReadWalls> = cands.iter().map(|c| &c.walls).collect();
         let modal = kmer_wall::modal_wall(&walls, contig_name);
 
-        // The members that support the junction this breakend reports (audit 7 C7-007): those
+        // The members that support the junction this breakend reports: those
         // whose own wall is the modal wall, and an unwalled member attributed to it (the family
         // whose members' genome-novel k-mers it shares most; a tie or nothing shared does not
         // count). `run` already hands this one wall family (`wall_families`), so this keeps out
         // only a member walled more than MODE_TOL from the family's own mode; a cluster with no
-        // wall observed counts every member, as before.
+        // wall observed counts every member.
         let support: Vec<bool> = match &modal {
             None => vec![true; cands.len()],
             Some((mode, _)) => {
@@ -2146,8 +2145,8 @@ fn annotate_place<HS: std::hash::BuildHasher + Sync>(be: &mut Breakend, index: &
 const CONSENSUS_MIN_DEPTH: usize = 2;
 /// Shared straddle k-mers a member needs before it is aligned into the pileup.
 const CONSENSUS_MIN_SHARED: usize = 3;
-/// Representatives the foreign consensus tries, one per k-mer family, before giving up (audit 8
-/// ACC-5): the best-ranked first, then the best of a family it does not share, when the one
+/// Representatives the foreign consensus tries, one per k-mer family, before giving up: the
+/// best-ranked first, then the best of a family it does not share, when the one
 /// before piled up fewer than CONSENSUS_MIN_DEPTH molecules.
 const CONSENSUS_MAX_REPRESENTATIVES: usize = 3;
 
@@ -2156,18 +2155,18 @@ const CONSENSUS_MAX_REPRESENTATIVES: usize = 3;
 ///
 /// Every k-mer of the junction itself is carried by the molecules that cross it. A difference
 /// carried by a few of them — a private sequencing error, a recurrent error at a homopolymer, a
-/// minority haplotype — turns up to k k-mers novel, so the member with the LONGEST novel run is
-/// the one most likely to carry such a difference, and a signature spelled from it matches almost
-/// no molecule. A k-mer carried by a majority of the junction's molecules is the junction's own.
+/// minority haplotype — turns up to k k-mers novel, so the member with the LONGEST novel run is the
+/// one most likely to carry such a difference, and a signature spelled from it matches almost no
+/// molecule. A k-mer carried by a majority of the junction's molecules is the junction's own.
 /// Molecules are counted as molecules ([`member_molecules`]: a fragment's reads are one, fragments
-/// group by tag, else by place); audit 8 ACC-5: counted by read name, unflagged PCR copies of one
-/// molecule carrying an error confirmed its k-mers as several carriers, and the signature carried
-/// the error. Ties go to the smallest sequence. With no qualifying
-/// straddle the longest is kept, by the same rule, and disclosed as `unconfirmed` (audit 7
-/// C7-029: the fallback was silent and broke ties the other way). Returns the straddle,
-/// whether, as written, its gene side is on the left, the chosen read's own gene wall in it
-/// (`Candidate::straddle_wall`), and which rule chose it (`Breakend::straddle_source`). The straddles are spelled on the gene's forward strand
-/// (`orient_straddle`), so neither the choice nor the tie depends on stored orientation.
+/// group by tag, else by place): counted by read name, unflagged PCR copies of one molecule
+/// carrying an error would confirm its k-mers as several carriers, and the signature would carry
+/// the error. Ties go to the smallest sequence. With no qualifying straddle the longest is kept, by
+/// the same rule, and disclosed as `unconfirmed`. Returns the straddle, whether, as written, its
+/// gene side is on the left, the chosen read's own gene wall in it (`Candidate::straddle_wall`),
+/// and which rule chose it (`Breakend::straddle_source`). The straddles are spelled on the gene's
+/// forward strand (`orient_straddle`), so neither the choice nor the tie depends on stored
+/// orientation.
 fn signature_straddle(cands: &[&Candidate]) -> (String, bool, Option<usize>, &'static str) {
     let molecule = member_molecules(cands);
     let mut carriers: HashMap<u64, HashSet<usize>> = HashMap::new();
@@ -2185,7 +2184,7 @@ fn signature_straddle(cands: &[&Candidate]) -> (String, bool, Option<usize>, &'s
                 .iter()
                 .all(|h| carriers.get(h).is_some_and(|s| s.len() >= need))
     };
-    // One rule in both branches (C7-029): the longest run, ties to the smallest sequence.
+    // One rule in both branches: the longest run, ties to the smallest sequence.
     let pick = |it: &mut dyn Iterator<Item = &&Candidate>| {
         it.map(|c| (c.novel.len(), c.straddle_seq.as_str(), c))
             .max_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.cmp(a.1)))
@@ -2200,7 +2199,7 @@ fn signature_straddle(cands: &[&Candidate]) -> (String, bool, Option<usize>, &'s
     }
 }
 
-/// Each member's molecule, numbered from 0 (audit 8 ACC-5): a fragment's reads are one molecule;
+/// Each member's molecule, numbered from 0: a fragment's reads are one molecule;
 /// fragments group by tag, else by place relative to the junction (`junction_j`, the extent the
 /// cluster's molecule count reads; [`fragment_molecules`]). In member order, so deterministic.
 fn member_molecules(cands: &[&Candidate]) -> Vec<usize> {
@@ -2268,15 +2267,15 @@ fn consensus_members<'a>(cands: &[&'a Candidate], k: usize) -> Vec<&'a Candidate
 /// consensus reaches as far as the second-longest molecule's clip, which is what a per-read
 /// placement could never use.
 ///
-/// **One vote per molecule** (audit 7 C7-019), as [`arm_vote`] counts: a fragment's reads are
+/// **One vote per molecule**, as [`arm_vote`] counts: a fragment's reads are
 /// one molecule, fragments grouped by tag, else by footprint ([`fragment_molecules`]). A molecule
 /// votes the base a strict majority of its reads carry; the base written is the one a strict
 /// majority of the covering molecules vote for, with at least CONSENSUS_MIN_DEPTH votes, else
-/// `N`. A read-level tally with ties to the alphabetically first base let one molecule's PCR
-/// copies, or an even split, choose a wrong base; at foreign index 0-3 that made the k-mers over
-/// it miss and moved the foreign boundary (VCF `POS`, `bridge_span`, `KS_UNTEMPLATED`). `N` is
+/// `N`. A read-level tally with ties to the alphabetically first base would let one molecule's
+/// PCR copies, or an even split, choose a wrong base; at foreign index 0-3 that makes the k-mers
+/// over it miss and moves the foreign boundary (VCF `POS`, `bridge_span`, `KS_UNTEMPLATED`). `N` is
 /// masked by `kmer_iter`; where an `N` stands before the first base the reference spells, the
-/// boundary step settles it from the most-voted bases (`refine_boundary`, audit 8 G1-1). Trailing
+/// boundary step settles it from the most-voted bases (`refine_boundary`). Trailing
 /// `N`s are trimmed.
 /// Returns `(consensus, ties, members aligned, members considered)`: `ties[i]` is, where the
 /// consensus wrote `N`, the bases with the most molecule votes there (bit `b` for `ACGT[b]`;
@@ -2286,11 +2285,10 @@ fn foreign_consensus(cands: &[&Candidate], k: usize) -> Option<(Vec<u8>, Vec<u8>
     // scores the number of considered MOLECULES carrying it ([`member_molecules`]), so a private
     // k-mer (a sequencing error, or another junction merged into the cluster) adds 1 and a shared
     // one adds up to the molecules present. Ties: the longer straddle, then the earlier member.
-    // The longest straddle alone -- the old rule -- is the one most likely to carry private
-    // novelty, and a representative the others cannot align to piles nothing. Audit 8 ACC-5: the
-    // count was per READ, so unflagged PCR copies of one molecule carrying an error near the
-    // junction outscored every correct read, the correct reads could not align to it, and the arm
-    // went unplaced.
+    // The longest straddle alone is the one most likely to carry private novelty, and a
+    // representative the others cannot align to piles nothing. Counted per READ, unflagged PCR
+    // copies of one molecule carrying an error near the junction would outscore every correct
+    // read, the correct reads could not align to it, and the arm would go unplaced.
     let chosen = consensus_members(cands, k);
     let cands: &[&Candidate] = &chosen;
     let molecule = member_molecules(cands);
@@ -2387,11 +2385,11 @@ fn foreign_pileup(
     let mut frag_of: HashMap<&[u8], usize> = HashMap::new();
     let mut frags: Vec<(String, i64, i64)> = Vec::new();
     let mut aligned: Vec<(usize, Vec<(usize, usize)>)> = Vec::new();
-    // A member's own wall anchors it when its straddle k-mers cannot (audit 8 ACC-4): an error in
-    // the first foreign bases changes every genome-novel k-mer of a read, so it shares none with a
-    // representative that lacks the error, and only the representative's own group joined the
-    // pileup; the molecule vote then never saw the split. Both walls are the reads' own k-mer
-    // walls (`junction_index`), so the coordinate is the base's distance past its wall.
+    // A member's own wall anchors it when its straddle k-mers cannot: an error in the first foreign
+    // bases changes every genome-novel k-mer of a read, so it shares none with a representative
+    // that lacks the error; anchored by k-mers alone, only the representative's own group would
+    // join the pileup, and the molecule vote would never see the split. Both walls are the reads'
+    // own k-mer walls (`junction_index`), so the coordinate is the base's distance past its wall.
     let walled = |c: &Candidate| {
         if c.gene_left {
             c.walls.right_end_x.is_some()
@@ -2768,7 +2766,7 @@ fn arm_vote(reads: &[ArmRead]) -> Option<ArmConsensus> {
 /// diagonal: the first base the placement's k-mers vouch for. The bases before it are not
 /// known to be the segment's: untemplated bases at the junction, or the bases before an indel,
 /// are not reference sequence on this diagonal, and taking the diagonal's image of index 0
-/// instead moved the boundary by their length (C6-007). `refine_boundary` then measures, against
+/// instead would move the boundary by their length. `refine_boundary` then measures, against
 /// the reference, how many of them the segment does spell.
 fn kmer_place(
     foreign: &[u8],
@@ -2836,7 +2834,7 @@ fn place_foreign(
     Some(kp)
 }
 
-/// C6-007: a placed consensus's foreign boundary, measured against the reference.
+/// A placed consensus's foreign boundary, measured against the reference.
 ///
 /// **Rule.** The foreign boundary is the first base past the gene wall that the placed locus's
 /// reference spells along the placed diagonal; the consensus bases between the wall and it are
@@ -2857,7 +2855,7 @@ fn place_foreign(
 /// the placed k-mer itself), the boundary stays the first placed k-mer's junction-side base
 /// (`kmer_place`) and `untemplated_len` stays `None`: k-mer-anchored, never extrapolated.
 ///
-/// **An `N` is no observation** (audit 8 G1-1; Mark: B). The walk scores an `N` 0, so an `N` the
+/// **An `N` is no observation**. The walk scores an `N` 0, so an `N` the
 /// consensus wrote right before the first spelled base (no strict majority of molecules there)
 /// would be counted as an untemplated base, moving the boundary one base along the segment and
 /// writing `N` into the VCF `ALT`. Each such `N`, from the first spelled base back toward the
@@ -2918,7 +2916,7 @@ fn refine_boundary(
     if f > f0 {
         return; // the reference does not spell the placed k-mer: not a measurement
     }
-    // Undecided bases before the first spelled one (G1-1): the segment's, settled by the votes
+    // Undecided bases before the first spelled one: the segment's, settled by the votes
     // when the reference's base is among the most-voted, disclosed as uncertainty otherwise.
     let mut uncertain = 0;
     while f > 0 && seq[f - 1] == b'N' {
@@ -3060,8 +3058,7 @@ fn reduce_and_chain<HS: std::hash::BuildHasher + Sync>(
     // is the recurrence filter's job. What a CAP can do is bound the random-pairing
     // surface: each gene enters chaining with at most `max_per_gene` eligible
     // breakends, ranked by support (independent molecules; ties keep output order, which
-    // is deterministic). The mate-corroboration and SA-depth tie-breaks this used to have
-    // were the aligner's and are gone with it.
+    // is deterministic). No tie-break reads the aligner (mate corroboration, SA depth).
     // A rank, not a veto: an all-or-nothing exclusion would throw away a
     // gene's deep junction because a crowd of few-molecule crumbs stood next to it. Repeat-family blocks (hundreds of molecules, a few clipped
     // reads) do not compete here: `wall_is_consensus` has already excluded them,
@@ -3270,7 +3267,7 @@ fn reduce_and_chain<HS: std::hash::BuildHasher + Sync>(
         if let Some((k, p, matched)) = pr.corroborated {
             // The arm's own verdict becomes PASS: it is placed, at the partner's
             // segment, its self-placement (if any) was the local/panel one, and only an arm
-            // with a consensus wall is a candidate here (docs audit A3-21).
+            // with a consensus wall is a candidate here.
             let be = &mut breakends[k];
             be.place = Some(p);
             be.placed_by_sequence = true;
@@ -3386,8 +3383,8 @@ fn reduce_and_chain<HS: std::hash::BuildHasher + Sync>(
                 None => (na.clone(), na.clone(), na.clone(), na.clone()),
             };
             // n_sa_placed and n_mate_corroborated (columns 15-16) are NA: they counted the
-            // aligner's SA entries and mate coordinates, which nothing reads any more. Kept as
-            // columns for one release so positional readers do not shift (docs/OUTPUTS.md).
+            // aligner's SA entries and mate coordinates, which nothing reads. Kept as
+            // columns so positional readers do not shift (docs/OUTPUTS.md).
             writeln!(
                 w,
                 "breakend\t{sample_id}\tBE{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\tNA\tNA\t{}\t{}\t{}\tNA\tNA\t{}\t{}\t{kc}\t{kb}\t{kx}\t{kh}\t{kt}\t{kl}\t{km}\t{}\t{}\t{arm_seq}\t{arm_wall}\t{arm_junction}\t{arm_voting_umis}\t{}\t{}\t{}",
@@ -3768,9 +3765,9 @@ fn arm_geometry<HS: std::hash::BuildHasher + Sync>(
 /// The junction is a BASE offset: the first base on the far side of the boundary, as a pair
 /// contig's junction offset is the first base of gene B. Foreign first, that is the first gene
 /// k-mer's first base (`a_min`); gene first, the base after the last gene k-mer's last base
-/// (`a_max + k`, clamped to the contig). It used to be `a_max + 1` there, the first k-mer
-/// containing a foreign base, whose first base is k - 1 bases inside the gene, so the arm's
-/// junction-window count (`edge_molecules`) looked for the window in the gene (audit 6 C6-040).
+/// (`a_max + k`, clamped to the contig), not `a_max + 1`, the first k-mer containing a foreign
+/// base, whose first base is k - 1 bases inside the gene: there the arm's junction-window count
+/// (`edge_molecules`) would look for the window in the gene.
 fn assemble_breakend_arm<HS: std::hash::BuildHasher + Sync>(
     reads: &[Vec<u8>],
     gene_idx: u32,
@@ -3778,7 +3775,7 @@ fn assemble_breakend_arm<HS: std::hash::BuildHasher + Sync>(
     index: &FusionIndex<HS>,
 ) -> Option<(Vec<u8>, Option<usize>, bool)> {
     use crate::fusion_assembly::KmerGene;
-    // Each read is its own observation here (`&[]`, per-read coverage, unchanged by C6-010):
+    // Each read is its own observation here (`&[]`, per-read coverage):
     // this contig is drawn, never judged — the breakend's molecule counts and wall come from
     // its candidates, not from this assembly.
     let contigs = crate::fusion_assembly::assemble_fusion(
@@ -3953,7 +3950,7 @@ pub(crate) fn evidence_pileups<HS: std::hash::BuildHasher + Sync>(
             }
         };
         // As sequenced, as every other read site and `ReadMeta::seq` take it: the arm's contig is
-        // assembled from these, so the stored strand must not decide it (audit 6 C6-040).
+        // assembled from these, so the stored strand must not decide it.
         let seq = crate::read_policy::as_sequenced(&rec.seq().as_bytes(), rec.flags());
         for &si in sis {
             let spec = &specs[si];
@@ -4387,7 +4384,7 @@ mod tests {
         assert!(!be.wall_is_consensus(), "4 of 9 cluster molecules");
     }
 
-    /// Audit 8 G1-3: the guard counts MOLECULES, as the family choice does (F5-1). Three molecules
+    /// The guard counts MOLECULES, as the family choice does. Three molecules
     /// at the reported wall, one read each, beside one molecule at another wall present as thirty
     /// unflagged PCR copies: 3 of 4 molecules are walled there, so the wall is the cluster's
     /// consensus, though 3 of 33 reads would not be.
@@ -4447,8 +4444,7 @@ mod tests {
     #[test]
     fn low_support_wall_is_unwalled_and_never_takes_a_cap_slot() {
         let mut blob = mk_arm(0, 800, Some(place_at("chr5", 50_000_000, true)));
-        // 4 of the cluster's 800 molecules walled there (the guard counts molecules, audit 8
-        // G1-3).
+        // 4 of the cluster's 800 molecules walled there (the guard counts molecules).
         (blob.n_walled, blob.n_wall_molecules) = (4, 4);
         let real = mk_arm(0, 5, Some(place_at("chr9", 86_604_879, false)));
         let partner = mk_arm(1, 5, Some(place_at("chr9", 86_600_000, true)));
@@ -4483,10 +4479,10 @@ mod tests {
         // Where the line sits: `the_wall_share_line_is_half_the_clusters_molecules`.
     }
 
-    /// Audit 7 C7-017 (Mark: C): the wall-share line is half the cluster's molecules, the
-    /// mechanism's floor at the smallest arm a bridge takes (4 molecules: a true junction's
-    /// molecules nearly all show its wall, so 1 of 4 is improbable and 2 of 4 is not). At 10%
-    /// a cluster whose wall only a few of its molecules share was chaining-eligible.
+    /// The wall-share line is half the cluster's molecules, the mechanism's floor at the smallest
+    /// arm a bridge takes (4 molecules: a true junction's molecules nearly all show its wall, so 1
+    /// of 4 is improbable and 2 of 4 is not). At a line as low as 10%, a cluster whose wall only a
+    /// few of its molecules share would be chaining-eligible.
     #[test]
     fn the_wall_share_line_is_half_the_clusters_molecules() {
         let mut arm = mk_arm(0, 4, None);
@@ -4502,7 +4498,7 @@ mod tests {
     }
 
     /// The per-gene cap ranks by molecules alone. Two arms of one gene with equal molecules keep
-    /// their output order; nothing the aligner recorded (it is no longer on the breakend) can
+    /// their output order; nothing the aligner recorded (it is not on the breakend) can
     /// reorder them.
     #[test]
     fn the_cap_ranks_by_molecules_then_output_order() {
@@ -4569,8 +4565,8 @@ mod tests {
     }
 
     /// `n_fragments` counts read names, not records: both mates of one read pair straddling the
-    /// junction (overlapping mates) are one fragment. Before v0.1.30 each straddling record
-    /// counted, so such a pair counted twice.
+    /// junction (overlapping mates) are one fragment. Counted per record, such a pair would count
+    /// twice.
     #[test]
     fn breakend_fragments_count_read_names_not_records() {
         let idx = mk_index_ab();
@@ -4629,9 +4625,9 @@ mod tests {
         assert_eq!(side_label(be.junction_right), "NA");
     }
 
-    /// An unwalled member supports the breakend's junction when it shares more genome-novel
-    /// k-mers with the modal wall's members than with any one other wall's members (audit 7
-    /// C7-007): the family it most resembles. A member sharing nothing, or tying, does not count.
+    /// An unwalled member supports the breakend's junction when it shares more genome-novel k-mers
+    /// with the modal wall's members than with any one other wall's members: the family it most
+    /// resembles. A member sharing nothing, or tying, does not count.
     #[test]
     fn an_unwalled_member_counts_for_the_wall_family_it_shares_most() {
         let idx = mk_index_ab();
@@ -4983,7 +4979,7 @@ mod tests {
             (25_000, 30_000)
         );
 
-        // An arm whose molecules do not agree on a wall is not rescued (docs audit A3-21): the
+        // An arm whose molecules do not agree on a wall is not rescued: the
         // route places an arm so that it can chain, and chaining takes PASS arms, so a rescued
         // arm must be PASS once placed; without a consensus wall it would chain `unwalled`.
         let mut unwalled = unplaced.clone();
@@ -5069,7 +5065,7 @@ mod tests {
         assert!(!straddles_overlap(a, "GAGG", 15), "shorter than the floor");
     }
 
-    /// Audit 7 C7-014: one mismatch in the overlap is one read's error and still one junction;
+    /// One mismatch in the overlap is one read's error and still one junction;
     /// two are not; with no mismatch allowed it is the exact test.
     #[test]
     fn a_straddle_overlap_tolerates_one_mismatch_and_no_more() {
@@ -5212,9 +5208,8 @@ mod tests {
         assert_eq!(signature_straddle(&[]).3, "none");
     }
 
-    /// Audit 7 C7-029: one tie rule in both branches. Two straddles of equal length go to the
-    /// smaller sequence whether or not any member is confirmed; the unconfirmed fallback took
-    /// the larger.
+    /// One tie rule in both branches. Two straddles of equal length go to the smaller sequence
+    /// whether or not any member is confirmed.
     #[test]
     fn the_signature_straddle_breaks_length_ties_one_way_in_both_branches() {
         // Confirmed: two molecules each carry both sequences' k-mers.
@@ -5294,7 +5289,7 @@ mod tests {
         );
     }
 
-    /// BE-1: the index has no gene k-mer in the last `r` bases before the junction (an index
+    /// The index has no gene k-mer in the last `r` bases before the junction (an index
     /// gap, or a germline variant there), so each read's last indexed gene k-mer ends `r` short
     /// of it. The consensus starts at each read's own wall, the real junction; anchored on the
     /// k-mer block instead it would start `r` gene bases early, moving the partner by `r`.
@@ -5399,7 +5394,7 @@ mod tests {
         assert!(foreign_consensus(&refs[..1], k).is_none());
     }
 
-    /// Members for the foreign-consensus tie tests (audit 7 C7-019): 100-base reads, gene on the
+    /// Members for the foreign-consensus tie tests: 100-base reads, gene on the
     /// left, each ending 60 bases into the foreign side, with `base` at foreign index 3 and the
     /// given molecule tag. Starts step by 5 bases, so untagged reads are distinct footprints. Each
     /// read's straddle is its own junction-spanning k-mers, so a read with another base at index
@@ -5428,7 +5423,7 @@ mod tests {
     }
 
     /// An even split between molecules is no evidence for either base: `N`, not the
-    /// alphabetically first (audit 7 C7-019). A wrong base near the junction makes the k-mers over
+    /// alphabetically first. A wrong base near the junction makes the k-mers over
     /// it miss and moves the foreign boundary by up to four bases; `N` is read as unknown.
     #[test]
     fn an_even_molecule_split_in_the_foreign_consensus_is_n() {
@@ -5462,10 +5457,10 @@ mod tests {
         assert_eq!(cons[3], b'T');
     }
 
-    /// Arm members for the audit 8 ACC-5/ACC-4 cases: one read per entry `(foreign index of a
-    /// substitution or None, umi, copies)`, molecule `n` ending `5 * n` bases short of the longest
-    /// so molecules differ in footprint, and `copies` reads of it with the same bases, start and
-    /// tag under distinct names (unflagged PCR duplicates). Every read has its own wall
+    /// Arm members for the molecule-count and own-wall cases below: one read per entry `(foreign
+    /// index of a substitution or None, umi, copies)`, molecule `n` ending `5 * n` bases short of
+    /// the longest so molecules differ in footprint, and `copies` reads of it with the same bases,
+    /// start and tag under distinct names (unflagged PCR duplicates). Every read has its own wall
     /// (`right_end_x`), gene on the left. The substituted base is `sub` of the true one.
     fn arm_members(
         gene: &[u8],
@@ -5508,12 +5503,12 @@ mod tests {
         out
     }
 
-    /// Audit 8 ACC-5 (Mark: A): the consensus and the signature count MOLECULES. One molecule
-    /// carrying an error in the first foreign bases, present as three unflagged copies, beside
-    /// three correct single-read molecules: the representative is a correct molecule (it was the
-    /// erroneous read, whose copies outnumbered every correct read), the correct molecules pile
-    /// up, the true base is written, and the genotype signature is a correct straddle (the copies
-    /// confirmed the error's k-mers as three carriers). Error at foreign index 0, 1 and 2, with and
+    /// The consensus and the signature count MOLECULES. One molecule carrying an error in the
+    /// first foreign bases, present as three unflagged copies, beside three correct single-read
+    /// molecules: the representative is a correct molecule (not the erroneous read, whose copies
+    /// outnumber every correct read), the correct molecules pile up, the true base is written,
+    /// and the genotype signature is a correct straddle (the copies are not three carriers of the
+    /// error's k-mers). Error at foreign index 0, 1 and 2, with and
     /// without UMIs (untagged copies are one molecule by footprint).
     #[test]
     fn an_erroneous_molecules_copies_do_not_choose_the_consensus_or_the_signature() {
@@ -5549,10 +5544,10 @@ mod tests {
         }
     }
 
-    /// Audit 8 ACC-4 (Mark: A): two correct and two erroneous molecules, the error at foreign
+    /// Two correct and two erroneous molecules, the error at foreign
     /// index 0, and no other novelty near the junction, so the two groups share no genome-novel
     /// k-mer. Every member is aligned by its own wall, so the molecule vote sees all four: an even
-    /// split at index 0 (`N`, settled later by the reference, G1-1), not the representative
+    /// split at index 0 (`N`, settled later by the reference), not the representative
     /// group's base written unanimously.
     #[test]
     fn every_member_of_an_arm_is_aligned_by_its_own_wall() {
@@ -5578,7 +5573,7 @@ mod tests {
         assert_eq!(&cons[1..10], &foreign[1..10]);
     }
 
-    /// One molecule's PCR copies are one vote (audit 7 C7-019): three copies of a molecule
+    /// One molecule's PCR copies are one vote: three copies of a molecule
     /// carrying A do not tie three molecules carrying the reference T.
     #[test]
     fn a_molecules_copies_are_one_vote_in_the_foreign_consensus() {
@@ -5689,7 +5684,7 @@ mod tests {
         assert!(kp.trusted);
     }
 
-    /// C6-007: bases between the junction and the segment that the reference does not spell
+    /// Bases between the junction and the segment that the reference does not spell
     /// (here 5 untemplated bases) are not the segment. Without the reference to compare them
     /// with, the boundary is the first base the placed k-mers vouch for — the first placed
     /// k-mer's junction-side base — never the diagonal extrapolated back to the consensus's
@@ -5767,7 +5762,7 @@ mod tests {
             .collect()
     }
 
-    /// C6-007, the rule: the boundary is the first base past the wall that the segment's
+    /// The rule: the boundary is the first base past the wall that the segment's
     /// reference spells along the placed diagonal, and the bases before it are `untemplated_len`.
     #[test]
     fn refine_boundary_finds_the_segments_first_base_past_untemplated_bases() {
@@ -5796,7 +5791,7 @@ mod tests {
         );
     }
 
-    /// Audit 8 G1-1 (Mark: B): an `N` the consensus wrote right before the segment's first
+    /// An `N` the consensus wrote right before the segment's first
     /// spelled base is no observation. When the reference's base there is one of the most-voted,
     /// it is the segment's base: the boundary is the image of that position and nothing is
     /// untemplated. When none of the most-voted bases is the reference's, it is still given to
@@ -5908,7 +5903,7 @@ mod tests {
 
     /// A sampled positions sidecar (production samples 1 k-mer in `sample_mod`) can leave the
     /// first placed k-mer a few bases in with nothing untemplated: the walk spells those bases
-    /// and the boundary is the consensus's first base, as before C6-007.
+    /// and the boundary is the consensus's first base.
     #[test]
     fn refine_boundary_reads_back_to_the_wall_when_the_first_kmers_are_unsampled() {
         let r = pseudo_dna(600, 13);
@@ -6233,8 +6228,8 @@ mod tests {
     /// right of the gene, reverse-complemented when left), `arm_wall` on the gene base at the
     /// wall, and `arm_junction` measured on the arm itself, from its wall and where the foreign
     /// locus spells it (`arm_foreign_from`), whatever the representative read's straddle says
-    /// (audit 7 C7-029: it was the straddle's junction, carried over only where the straddle sat
-    /// on the arm exactly, so a straddle carrying one read's error left it NA).
+    /// (the straddle's junction, carried over only where the straddle sits on the arm exactly,
+    /// would leave it NA for a straddle carrying one read's error).
     #[test]
     fn arm_columns_orientation_and_junction() {
         // Built gene-left: gene GGGGCCAT (8 bases), foreign TTAGACCGT; the foreign locus spells

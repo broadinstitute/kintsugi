@@ -746,7 +746,7 @@ fn a_legacy_index_whose_gene_chromosomes_the_bam_lacks_is_refused() {
 }
 
 /// A copy of `src` restamped as fingerprint schema 1 (names and lengths only, no per-contig
-/// digests): what an artifact built by v0.1.17 to v0.1.23 looks like. The digests are recomputed
+/// digests): what an artifact built under schema 1 looks like. The digests are recomputed
 /// with DuckDB's own `sha256`, over the schema-1 material.
 fn schema1_copy(src: &Path, dst: &Path, kind: &str) {
     std::fs::copy(src, dst).unwrap();
@@ -798,7 +798,7 @@ fn rewritten_reference(fx: &Fixture, name: &str, f: impl Fn(&str) -> String) -> 
     fa
 }
 
-/// External audit 2026-10-02 F3 (X-3): every base of the reference substituted, names, lengths
+/// Every base of the reference substituted, names, lengths
 /// and wrapping kept. The name/length identity of fingerprint schema 1 let this run complete
 /// under the strict flag; the per-contig digests refuse it.
 #[test]
@@ -1064,8 +1064,8 @@ fn meta_md5(db: &Path) -> String {
         .unwrap()
 }
 
-/// The positions sidecar's sampling stride decides which short foreign arms can place (audit 7
-/// C7-005), so the default configuration uses one stride: `build-reference-positions` builds at it by
+/// The positions sidecar's sampling stride decides which short foreign arms can place, so the
+/// default configuration uses one stride: `build-reference-positions` builds at it by
 /// default, provenance names the stride the run used, and `--require-artifact-fingerprints`
 /// refuses a sidecar built at any other (a run with the gate off warns and proceeds).
 #[test]

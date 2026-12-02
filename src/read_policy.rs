@@ -16,7 +16,7 @@
 //! BAM (`--reads-output`), whose records are sorted by alignment coordinate so it can be
 //! indexed; and qc.json's `n_hard_clipped_records`, a count of CIGARs with hard clips.
 //!
-//! **The duplicate flag is the one exception that is a choice** (C6-099-DUP). Upstream duplicate
+//! **The duplicate flag is the one exception that is a choice**. Upstream duplicate
 //! marking is derived from the aligner's placements of each read and its mate, so honouring it
 //! (the default, the default configuration) takes one alignment-derived fact into
 //! calling. On UMI-consensus input every record is already one molecule, so such input must not
@@ -122,7 +122,7 @@ fn mate_label(mate: u8) -> &'static str {
     }
 }
 
-/// Several PRIMARY records under one read name for one mate (audit 6 C6-047).
+/// Several PRIMARY records under one read name for one mate.
 ///
 /// The SAM specification requires exactly one primary line per read: a read's secondary (0x100)
 /// and supplementary (0x800) lines are the aligner's other placements of it, and they stay legal
@@ -206,7 +206,7 @@ impl DuplicatePrimaries {
 mod tests {
     use super::*;
 
-    /// C6-047: a key counts its records beyond the first, the larger of two checks' counts;
+    /// A key counts its records beyond the first, the larger of two checks' counts;
     /// the first offender is in read-name order; the check refuses unless allowed.
     #[test]
     fn duplicate_primaries_count_extra_records_and_refuse_by_default() {

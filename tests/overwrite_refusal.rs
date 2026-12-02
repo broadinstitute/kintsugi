@@ -1,10 +1,10 @@
-//! Every subcommand refuses an output path that is one of its inputs (audit 7 C7-027).
+//! Every subcommand refuses an output path that is one of its inputs.
 //!
 //! Outputs are written to a temporary file and renamed onto their paths, so an output flag that
-//! names an input replaces the input when the run finishes. Only `fusions` checked: `extract-gene`
-//! replaced its input BAM and `diagnose-fusion` its evidence BAM with a text report, exit 0. Each
-//! case below points one output at one input; the run must fail before reading anything, name
-//! both flags, and leave the input as it was.
+//! names an input replaces the input when the run finishes. Without the check, `extract-gene` would
+//! replace its input BAM and `diagnose-fusion` its evidence BAM with a text report, exit 0. Each
+//! case below points one output at one input; the run must fail before reading anything, name both
+//! flags, and leave the input as it was.
 
 #[allow(dead_code)]
 mod common;

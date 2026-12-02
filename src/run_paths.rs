@@ -1,7 +1,6 @@
 //! Output paths checked against the inputs and against each other, before a run of any
-//! subcommand reads or writes anything (`fusions` from the start; every other subcommand since
-//! audit 7 C7-027, when `extract-gene` replaced its input BAM and `diagnose-fusion` its evidence
-//! BAM with a text report, exit 0).
+//! subcommand reads or writes anything, in every subcommand (unchecked, `extract-gene` could
+//! replace its input BAM and `diagnose-fusion` its evidence BAM with a text report, exit 0).
 //!
 //! Every output is written to a temporary file and renamed onto its path (`out_file`), and the
 //! rename replaces whatever is there. So an output flag that names an input (the BAM, its index,
@@ -297,8 +296,8 @@ pub(crate) const CALLS_SUFFIX: &str = ".parquet";
 /// Refuse a `fusions --output` that does not end in `.parquet`, before anything is read or
 /// written: the files written beside it without flags of their own (the sidecars) are named by
 /// replacing that ending, so without it they would have no well-defined name (docs/OUTPUTS.md,
-/// "How output files are named"). *Change after v0.1.30:* the sidecars replaced whatever followed
-/// the last dot, so `--output S1.fusions` wrote `S1.provenance.json`.
+/// "How output files are named"): replacing whatever followed the last dot, `--output
+/// S1.fusions` would write `S1.provenance.json`.
 pub(crate) fn require_calls_suffix(output: &Path) -> Result<()> {
     let ok = output
         .file_name()
@@ -480,7 +479,7 @@ impl Target {
     /// Whether the two paths differ only in letter case. On a case-insensitive filesystem (the
     /// macOS and Windows defaults) they are one file; a run's paths that differ only in case are
     /// refused on every filesystem rather than by probing the disk before anything is written
-    /// (audit 7 C7-085: the check compared not-yet-written outputs as path strings).
+    /// (outputs not yet written can only be compared as path strings).
     fn case_only_differs(&self, other: &Target) -> bool {
         self.path != other.path
             && self.path.to_string_lossy().to_lowercase()
@@ -622,7 +621,7 @@ mod naming_tests {
         "--fusion-junction-calls",
     ];
 
-    /// Decision 4 (2026-11-04): every file `fusions` writes is named by one of three rules, and
+    /// Every file `fusions` writes is named by one of three rules, and
     /// each file's path is exactly what its rule gives.
     #[test]
     fn every_fusions_output_follows_one_of_the_three_naming_rules() {

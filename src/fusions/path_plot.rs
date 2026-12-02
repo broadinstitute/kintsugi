@@ -328,7 +328,7 @@ pub struct Derivative {
     /// read from: a contig's derivative, the junction the contig represents; one junction of a
     /// reciprocal contig, the call that join is (none when it is no call's), so the contig's two
     /// derivatives print their own junctions' counts, not the contig's own junction's twice
-    /// (RPT-7); an inversion read off two contigs, both junctions'. Pair calls only.
+    /// an inversion read off two contigs, both junctions'. Pair calls only.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub n_spanning: Vec<usize>,
     /// For an acentric or dicentric product: the end piece the inference rests on.
@@ -622,7 +622,7 @@ pub(crate) fn bridged_path(
     // The bracketed segment runs from x's boundary the way x's foreign sequence leaves it; its
     // signed length is the breakends TSV's `bridge_span`. At 0 the arms abut, below 0 their
     // boundaries cross: no reference base lies between them, and the segment is drawn as that,
-    // never as a stretch of reference read backwards (audit 7 C7-069).
+    // never as a stretch of reference read backwards.
     let span = if x.foreign_extends_right {
         y.boundary - x.boundary + 1
     } else {
@@ -745,7 +745,7 @@ pub(crate) fn named_path(
 
 /// Contig bases required either side of an edge for a read to count as crossing it: `k - 3`.
 /// Just under one seeding k-mer, so a read crossing the edge by about a k-mer each side counts.
-/// The 3 is a fixed allowance, not derived from a model (audit 7 C7-072). Its cost: the window
+/// The 3 is a fixed allowance, not derived from a model. Its cost: the window
 /// must match EXACTLY, so a crossing read with a sequencing error inside the 2(k - 3) bases does
 /// not count; at a per-base error rate `e` a crossing read counts with probability about
 /// `(1 - e)^(2(k - 3))` (0.67 at 1% and k = 23), and the page's count runs below the molecules
@@ -806,7 +806,7 @@ pub(crate) fn edge_molecules(
         carrying[ri] = true;
         // The read's extent on the contig as the caller takes it: its projected,
         // indel-corrected placement, not its start plus its length, which two copies of one
-        // molecule differing by an indel would not share (audit 7 C7-070). Anchored where it
+        // molecule differing by an indel would not share. Anchored where it
         // carries the window when the k-mer placement does not resolve.
         let (s0, e0) = match place_detailed(r.seq, &kpos, k) {
             Some(p) if p.votes >= crate::fusion_junctions::MIN_SPANNING_ANCHOR_KMERS => {
@@ -1459,11 +1459,11 @@ pub(crate) fn derivatives(
             .find(|j| j.a == x.u[0] && j.b == x.u[1])
             .map_or(0, |j| j.shared as i64)
     };
-    // Both junctions of an inversion observed (RPT-3): a head (pter side, its breaks `b1` and
+    // Both junctions of an inversion observed: a head (pter side, its breaks `b1` and
     // `c2`) and a tail (qter side, `c1` and `d`) on one chromosome with b1 < c1 <= c2 < d are
     // one derivative, the chromosome with [c1, c2] turned round; each two-piece unit pairs once.
     //
-    // Microhomology (FIXREP-1). Each piece runs through the bases both references spell at its
+    // Microhomology. Each piece runs through the bases both references spell at its
     // join, so a break pair read off the pieces is moved by up to the join's shared bases `s`
     // toward its partner: with `s` at the head and `s'` at the tail, b1 and c2 can each read up
     // to `s` high (together exactly `s`), c1 and d up to `s'` low. A balanced inversion's
@@ -1501,8 +1501,7 @@ pub(crate) fn derivatives(
     }
     // A unit with a piece on a chromosome --reference's .fai does not list cannot be drawn to
     // scale: it alone is withheld, with a note naming the chromosome, and an inversion partner
-    // is drawn alone. *Change after v0.1.27 (audit 7 C7-071):* one such unit made this function
-    // return None, so the whole panel vanished without a word.
+    // is drawn alone; the rest of the panel is still drawn.
     let mut unscaled: Vec<Option<String>> = vec![None; units.len()];
     for (i, x) in units.iter().enumerate() {
         let missing =
@@ -2167,7 +2166,7 @@ mod tests {
         }
     }
 
-    /// Audit 7 C7-069: arms whose foreign boundaries cross (x's segment would start at 1000 and
+    /// Arms whose foreign boundaries cross (x's segment would start at 1000 and
     /// run right, y's end at 996) bracket no reference base: the bridge span is -3, the arms
     /// overlap by 3 bases. The segment is drawn as that overlap, never as a 5-base reverse-strand
     /// stretch of reference from 1000 down to 996.
@@ -2485,8 +2484,7 @@ mod tests {
     /// first chromosome before the break and of its second after it.
     #[test]
     fn a_chromosome_missing_from_the_reference_withholds_only_its_derivative() {
-        // Audit 7 C7-071: one unit on a chromosome absent from --reference's .fai made
-        // derivatives() return None for the whole panel, silently. Now only that derivative is
+        // One unit on a chromosome absent from --reference's .fai: only that derivative is
         // withheld, with a note naming the chromosome, and the others are drawn.
         let (lens, bands) = geometry();
         let mut j = path(
@@ -2809,7 +2807,7 @@ mod tests {
         }
     }
 
-    /// RPT-7: a reciprocal contig's two derivatives each carry their own junction's spanning
+    /// A reciprocal contig's two derivatives each carry their own junction's spanning
     /// fragments, not the contig's own junction's twice; a join that is no junction call has no
     /// count; and a second junction that is another call's own, drawn from that call's contig, is
     /// not drawn twice.
@@ -2942,12 +2940,12 @@ mod tests {
         );
     }
 
-    /// Both junctions of an inversion observed (RPT-3): each junction's contig alone joins two
+    /// Both junctions of an inversion observed: each junction's contig alone joins two
     /// pieces of one chromosome read in opposite directions, and together they are one
     /// derivative, the chromosome with the stretch between the cuts turned round: pter up to the
     /// first cut, the stretch read descending, the chromosome on from the second cut. Nothing is
     /// withheld for want of a second junction. The contig of either junction may be assembled
-    /// either way round. At f7d38ea both were withheld as "the second junction is not observed".
+    /// either way round.
     #[test]
     fn an_inversion_with_both_junctions_observed_is_one_derivative() {
         let (lens, bands) = geometry();
@@ -3021,7 +3019,7 @@ mod tests {
         assert_eq!(d.withheld.len(), 2);
     }
 
-    /// FIXREP-1: an inversion with one base of microhomology at its breaks. Each junction's
+    /// An inversion with one base of microhomology at its breaks. Each junction's
     /// pieces claim the shared base (the head's ascending piece ends at 301, the tail's ascending
     /// piece starts at 700), so the two break pairs coincide (301, 700) instead of nesting; read
     /// with the shared bases each join carries, they are one inversion. Without the shared bases
@@ -3135,7 +3133,7 @@ mod tests {
         );
     }
 
-    /// Audit 7 C7-070: a carrying read's footprint is its indel-corrected extent, as the
+    /// A carrying read's footprint is its indel-corrected extent, as the
     /// caller takes it. Two untagged copies of one molecule, one with a 4-base deletion in a
     /// homopolymer past the window, with anchor k-mers beyond it: by read length their ends
     /// differ by 4 (> DUP_WINDOW), by projected extent (the caller's `place_detailed`) they

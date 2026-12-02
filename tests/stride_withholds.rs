@@ -1,20 +1,21 @@
-//! Audit 7 C7-005 (Mark: C, v0.1.29): the positions sidecar's stride can WITHHOLD a foreign-arm
+//! The positions sidecar's stride can WITHHOLD a foreign-arm
 //! placement, never move one.
 //!
 //! An arm places by its sampled genome-unique k-mers (three on one diagonal, 80% of those
 //! seen), and the sidecar keeps one k-mer in `sample_mod`. So whether a short arm places depends
 //! on which of its k-mers the stride kept: at stride 8 a 40-base arm can fall short of three hits
 //! where stride 1 places it. That is a known limitation (docs/ALIGNMENT_FREE_BREAKENDS.md,
-//! docs/CONFIGURATION.md), and the default stride is pinned (C7-005 a). What the stride must never do
+//! "Known limitation: short arms"; docs/CONFIGURATION.md), and the default stride is pinned. What
+//! the stride must never do
 //! is put an arm somewhere else: every sampled hit is a subset of stride 1's, and a placement
 //! needs three of them on one diagonal. This file holds that on identical reads at strides 1, 4
-//! and 8, for arms 40 to 80 bases long past the wall (the audit's range):
+//! and 8, for arms 40 to 80 bases long past the wall:
 //!
 //! - every arm placed at stride 4 or 8 sits where stride 1 places it: same chromosome, boundary,
 //!   direction and untemplated bases;
 //! - every bridged call at stride 4 or 8 is a bridged call at stride 1.
 //!
-//! The audit's stronger form, "the bridged call is identical at strides 1, 4 and 8", does not hold
+//! The stronger form, "the bridged call is identical at strides 1, 4 and 8", does not hold
 //! while placement samples k-mers, and is not asserted: a short arm can lose its bridge at a
 //! sparser stride. The runs' outcomes are printed (`--nocapture`) for the record.
 //!

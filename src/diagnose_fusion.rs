@@ -126,7 +126,7 @@ pub fn diagnose_fusion(args: &DiagnoseFusionArgs) -> Result<()> {
     // blocks that are there as the whole file (`input_check`). Refused after the argument checks
     // and before any work.
     crate::input_check::require_complete(&args.reads, "--reads")?;
-    // A CRAM decodes against --reference only (`reads_input`, audit 6 C6-029).
+    // A CRAM decodes against --reference only (`reads_input`).
     crate::reads_input::require_reference(&args.reads, "--reads", args.reference.as_deref())?;
 
     let a_kmers = load_index_gene_kmers(&args.index, &args.gene_a, k)?;
@@ -511,7 +511,7 @@ fn write_read_row(w: &mut impl Write, e: &ReadEvidence, k: usize, min_anchor: us
 
 /// One-line heuristic interpretation of the coherence/anchor picture. Its cut-offs (10% and 50%
 /// coherent, over reads not molecules; a median anchor below 3 k-mers, fixed) are stated in the
-/// subcommand's help (C7-091); they are a developer's reading aid, not a verdict of record.
+/// subcommand's help; they are a developer's reading aid, not a verdict of record.
 fn verdict(
     n_spanning: usize,
     n_coherent: usize,

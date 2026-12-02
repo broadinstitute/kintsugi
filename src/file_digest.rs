@@ -1,4 +1,4 @@
-//! SHA-256 of whole files, for the run record (decisions 2, 7 and 10, v0.1.31): the input's
+//! SHA-256 of whole files, for the run record: the input's
 //! identity as Kintsugi measured it, and every output's in the record's manifest.
 //!
 //! A digest is of the file's bytes as stored (a BAM's compressed bytes, not its records), so it

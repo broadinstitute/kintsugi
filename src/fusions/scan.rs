@@ -90,7 +90,7 @@ fn log_scan_progress(
 /// 1's `log_scan_progress`, which doesn't always and has its own — deliberately separate —
 /// copy of this arithmetic). Returns `(percent_string, eta_secs, per_sec)`; callers still build
 /// their own `info!` line (each logs different extra fields alongside), so only the numeric
-/// computation — previously copy-pasted at each site — is shared here.
+/// computation is shared here.
 fn scan_progress_rate(
     scanned: u64,
     total: u64,
@@ -275,7 +275,7 @@ pub(super) struct ScanAccumulator {
     /// must fire even when every UMI-tagged record is flagged.
     pub(super) skipped_duplicate_umi: super::molecules::UmiCensus,
     /// Calling records whose CIGAR hard-clips bases (`H`): bases an aligner removed from `SEQ`,
-    /// which no k-mer scan sees (qc.json `n_hard_clipped_records`, audit 7 C7-097).
+    /// which no k-mer scan sees (qc.json `n_hard_clipped_records`).
     pub(super) hard_clipped: u64,
     /// The coverage census (qc.json `census` and `gene_coverage`, `coverage.rs`): every record
     /// pass 1 read, sorted into calling reads or the first reason it is not one.
@@ -754,10 +754,9 @@ fn enumerate_scan_regions(args: &FusionsArgs) -> Result<Vec<ScanRegion>> {
 /// serial). Each task builds a local per-label accumulator map; results merge by label.
 /// Accumulate breakpoint evidence in parallel, one task per PASS-1 EVIDENCE SHARD.
 ///
-/// Previously this re-scanned the source BAM by reference contig via an indexed
-/// fetch. The shards are already partitioned that way — one per scan task — so
-/// they map onto the same work units without touching the source again, and the
-/// pass no longer needs an index of its own.
+/// The shards are already partitioned by reference contig — one per scan task — so they map
+/// onto the work units without re-scanning the source BAM, and the pass needs no index of its
+/// own.
 ///
 /// The shards hold only records pass 1 found eligible, and `scan_eligible_read_hit`
 /// applies the same gate again here, so the two passes cannot disagree about which
@@ -836,21 +835,18 @@ fn parallel_breakpoint_scan<HS: std::hash::BuildHasher + Sync>(
 
 // ─── Output plan ────────────────────────────────────────────────────────────
 
-/// Consolidates the "does this run need output X" gates that used to be recomputed at each of
+/// Consolidates the "does this run need output X" gates in one place rather than at each of
 /// their call sites: `want_reads`/`want_frags` (whether the supporting-reads second BAM pass,
 /// which runs on every run, writes the evidence BAM and the per-fragment TSV) and
 /// `needs_breakpoint_stats` (whether the breakpoints/kmer-hits second BAM pass needs to run).
 /// Computed once via `from_args` and threaded to both passes, so the predicates cannot drift
 /// out of sync between where they gate a pass and where they gate an individual output inside it.
 ///
-/// `needs_breakpoint_stats` in particular has a real history of drifting when spelled out more
-/// than once: when `--min-breakpoint-concentration` was added to the breakpoint-consensus
-/// filter (both since removed), it was added to the filter but to neither copy of the "do we
-/// need breakpoint stats" predicate (the pass trigger and the accumulator guard), so a run
-/// configured with only that flag silently saw an EMPTY `breakpoint_stats` map — every call was
-/// tagged filter=chimera with no error, and `--fusion-vaf-output`, missing from the same
-/// condition, silently emitted a header-only file. It is now always true. The consumers of `BreakpointStats` are the breakpoints TSV, the junction TSV's
-/// `bp_*_modal_n`, `--fusion-vaf-output` and the HTML report's pileup; no verdict reads it.
+/// `needs_breakpoint_stats` is always true: spelled out as a condition in more than one place,
+/// a consumer missing from one copy would silently see an EMPTY `breakpoint_stats` map (a
+/// header-only VAF file, for one). The consumers of `BreakpointStats` are the breakpoints TSV,
+/// the junction TSV's `bp_*_modal_n`, `--fusion-vaf-output` and the HTML report's pileup; no
+/// verdict reads it.
 pub(super) struct OutputPlan {
     pub(super) want_reads: bool,
     pub(super) want_frags: bool,
@@ -929,7 +925,7 @@ pub(super) fn collect_supporting_reads<HS: std::hash::BuildHasher + Sync>(
     // Pass 1's UMI census: a read-name "UMI" its barcode decision rejects is no tag.
     umi: &super::molecules::UmiCensus,
     // Several primary records under one read name and mate among the candidate fragments'
-    // calling records (audit 6 C6-047), noted here for the caller to check.
+    // calling records, noted here for the caller to check.
     duplicate_primaries: &mut crate::read_policy::DuplicatePrimaries,
 ) -> Result<(
     HashMap<(u32, u32), Vec<AsmRead>>,
@@ -957,10 +953,10 @@ pub(super) fn collect_supporting_reads<HS: std::hash::BuildHasher + Sync>(
     // would not emit two entries under one name. Defensive only: the pool takes calling reads
     // (`ReadPolicy::is_calling_read`, below), so a supplementary record never reaches it, and
     // only an input holding two primary records of one mate could trigger it, which the run
-    // refuses unless --allow-duplicate-primary-records (C6-047).
+    // refuses unless --allow-duplicate-primary-records.
     let mut pool_seen: HashMap<(Vec<u8>, u8), usize> = HashMap::new();
     // (qname, mate) -> calling records seen, over every candidate fragment: more than one is
-    // several primary records of one read (C6-047; calling records are primary).
+    // several primary records of one read (calling records are primary).
     let mut primaries: HashMap<(Vec<u8>, u8), u64> = HashMap::new();
     // A SAMPLE BARCODE suffixed onto every read name has the same BASES+BASES shape as a UMI;
     // misread as one it collapses `independent()` to ~1 on every contig and fails every fusion
@@ -1090,7 +1086,7 @@ pub(super) fn collect_supporting_reads<HS: std::hash::BuildHasher + Sync>(
                     // `rx` (raw, as observed) and assembly's molecule grouping (normalised) must
                     // be the same observation. A read-name value the census decided is the
                     // sample barcode is no tag.
-                    // A non-empty `RX` only: an empty one is no tag (audit 7 D2-5).
+                    // A non-empty `RX` only: an empty one is no tag.
                     let rx = rx_umi(&record).or_else(|| {
                         qname_umi(record.qname()).filter(|u| name_barcode.as_ref() != Some(u))
                     });
@@ -1099,8 +1095,8 @@ pub(super) fn collect_supporting_reads<HS: std::hash::BuildHasher + Sync>(
                     // read of a supporting fragment contributes (both mates; never an aligner's
                     // supplementary copy, which would count one molecule's bases twice); assembly is
                     // coverage-driven, so repeated k-mers across DISTINCT molecules raise coverage.
-                    // Unconditional: assembly feeds the junctions that calling is now
-                    // keyed on, not just the contigs FASTA.
+                    // Unconditional: assembly feeds the junctions that calling is keyed
+                    // on, not just the contigs FASTA.
                     {
                         if let Some(pk) = pair.filter(|_| quantitative_ok) {
                             let mate = if record.is_first_in_template() {
@@ -1301,7 +1297,7 @@ pub(super) fn collect_supporting_reads<HS: std::hash::BuildHasher + Sync>(
             frag_rows = frag_rows.len(),
             "second BAM pass scan complete"
         );
-        // C6-047: several primary records of one read among the candidate fragments (pass 1
+        // Several primary records of one read among the candidate fragments (pass 1
         // checked the gene-assigned ones; this sees their mates too). Refused before any
         // buffered record is written; with the opt-in, noted for the caller's one warning.
         let mut seen_here = crate::read_policy::DuplicatePrimaries::default();
@@ -1523,14 +1519,11 @@ pub(super) fn write_breakpoints_tsv<HS: std::hash::BuildHasher + Sync>(
 /// `BreakpointStats` — the breakpoints TSV, the junction TSV's `bp_*_modal_n`,
 /// --fusion-vaf-output and the HTML report's pileup — shares this one BAM scan and reads the
 /// returned map, so none of them can silently see a different (or empty) set of stats. No
-/// verdict reads it: the breakpoint-consensus filters it once fed (`--max-breakpoint-std`,
-/// `--min-breakpoint-distance`, `--min-breakpoint-concentration`) were removed.
+/// verdict reads it.
 ///
 /// `needs_breakpoint_stats` is named once and reused for the pass trigger and the
-/// accumulators because it was previously spelled out twice: --min-breakpoint-concentration
-/// was added to the consensus filter but to neither copy, so setting it alone left
-/// `breakpoint_stats` empty and tagged EVERY call filter=chimera with no error
-/// (--fusion-vaf-output silently emitted a header-only file for the same reason).
+/// accumulators: spelled out twice, a consumer missing from one copy would leave
+/// `breakpoint_stats` empty with no error (a header-only `--fusion-vaf-output`, for one).
 pub(super) fn run_breakpoint_pass<HS: std::hash::BuildHasher + Sync>(
     args: &FusionsArgs,
     index: &FusionIndex<HS>,
@@ -1583,15 +1576,14 @@ pub(super) fn run_breakpoint_pass<HS: std::hash::BuildHasher + Sync>(
         };
 
         // Breakpoint accumulators: one per candidate pair slot. They feed the breakpoints
-        // TSV, the junction TSV's modal counts, the VAF and the report (no verdict; the
-        // --max-breakpoint-std / --min-breakpoint-distance filters they once fed were removed).
+        // TSV, the junction TSV's modal counts, the VAF and the report (no verdict).
         let mut accumulators: Option<HashMap<(String, usize), BreakpointAccumulator>> = None;
 
         // The k-mer-hits TSV needs a single ordered writer, so it forces the serial
         // detail pass. When only breakpoint accumulators are required and threads != 1,
         // scan reference contigs in parallel instead (the consensus stats are medians and counts
         // over the merged accumulators, order-independent; the one floating-point standard
-        // deviation, which can differ in its last bits when summed in shard order (C7-093), is
+        // deviation, which can differ in its last bits when summed in shard order, is
         // read by no output or verdict, only by unit tests).
         if accumulators_needed && args.kmer_hits_output.is_none() && args.threads != 1 {
             let n_threads = if args.threads == 0 {
@@ -1768,8 +1760,8 @@ pub(super) fn run_breakpoint_pass<HS: std::hash::BuildHasher + Sync>(
         // (breakpoints TSV, report breakpoints, VAF anchor), chosen once the junctions are
         // judged (`assemble::representative_junction`: the first by `assemble::rank_key`
         // among `assemble::breakpoint_junctions`, which are the own-PASS junctions not oriented
-        // against the pair, or every junction when none is own-PASS; D1-D3; for a gate-failed
-        // call whose representative does not decompose, the next of them that does, X-1); here its
+        // against the pair, or every junction when none is own-PASS; for a gate-failed call
+        // whose representative does not decompose, the next of them that does); here its
         // junctions' stats are only kept.
         //
         // A pair with no A->B contig has a single pooled slot and keeps its pooled

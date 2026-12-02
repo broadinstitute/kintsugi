@@ -37,7 +37,7 @@ use crate::fusions::FusionRecord;
 /// split its molecules by which contig each read assembled into, and most molecules land in both;
 /// two junctions share a molecule only by chance (a read placing on the wrong one), so the shared
 /// ones are the minority. Majority-shared is the line between "one junction's molecules" and
-/// "two junctions' molecules with some overlap" (audit 7 C7-044).
+/// "two junctions' molecules with some overlap".
 const MERGE_JACCARD: f64 = 0.5;
 
 /// The Jaccard of two contigs' spanning-molecule sets and how many they share, when it reaches
@@ -115,7 +115,7 @@ impl Walls {
     /// Some gene's wall is placed, with its side, by BOTH wall sets and the two disagree: more
     /// than [`MERGE_WALL_TOL`] apart, or on opposite sides. Two contigs that disagree on a wall
     /// both know are two junctions, however many molecules they share and whatever wall either
-    /// lacks (audit 6, C6-013). On two complete wall sets it is exactly `!same_junction`.
+    /// lacks. On two complete wall sets it is exactly `!same_junction`.
     pub(crate) fn disagrees(&self, other: &Walls) -> bool {
         let differ = |x: Option<(i64, bool)>, y: Option<(i64, bool)>| match (x, y) {
             (Some((p, s)), Some((q, t))) => (p - q).abs() > MERGE_WALL_TOL || s != t,
@@ -189,7 +189,7 @@ pub struct JunctionCall {
     /// ([`SpanTarget`]).
     pub n_spanning: usize,
     /// Of `n_spanning`, the straddling pairs: fragments counted although no read of them covers
-    /// the junction on its own (audit 7, D1-2). A disclosure; no gate reads it.
+    /// the junction on its own. A disclosure; no gate reads it.
     pub n_straddling: usize,
     /// The molecules themselves, not just how many. Breakpoint estimates are attributed
     /// to a junction by asking which molecules demonstrably cross it, so the identities
@@ -200,11 +200,11 @@ pub struct JunctionCall {
     pub n_contigs_merged: usize,
     /// The merged junction's other COMPLETE members (contig ordinals): contigs whose own junction
     /// it is and that place both its walls, besides the representative. Read only for the
-    /// `member_would_pass` disclosure (audit 7 fix review F2-3); no verdict reads it.
+    /// `member_would_pass` disclosure; no verdict reads it.
     pub complete_members: Vec<usize>,
     /// The representative contig's independent molecules, second-pass recruits included: the
     /// count its verdict's support floor reads (`ContigEvidence::independent`), and the count the
-    /// junction gate reads ([`junction_passes`], audit 7 C7-004).
+    /// junction gate reads ([`junction_passes`]).
     pub n_independent: usize,
     /// Whether each gene's arm on the representative contig is identified by panel-unique k-mers
     /// only ([`panel_unique_arms`]), in pair-key order: its gene is certain, its locus is not.
@@ -230,7 +230,7 @@ pub struct JunctionCall {
     pub overlap: Option<i64>,
     /// The representative contig's further boundaries that are ANOTHER call of the pair (the
     /// same walls on the same sides as that call's junction): the VCF writes such a join once,
-    /// as that call's, and not again as one of this contig's boundaries (audit 6, C6-024).
+    /// as that call's, and not again as one of this contig's boundaries.
     pub carried_elsewhere: Vec<CarriedElsewhere>,
     /// Each wall's indel-reading interval on the representative contig (pair-key order:
     /// `ContigGeometry::wall_readings`), reference-coordinate offsets from `bp_a`/`bp_b`: where
@@ -249,8 +249,8 @@ impl JunctionCall {
         std::iter::once(self.contig_idx).chain(self.complete_members.iter().copied())
     }
 
-    /// The representative contig's two walls as the anatomy and the VCF read them (audit 6,
-    /// C6-002): the junction TSV's `breakpoint_a`/`breakpoint_b` (pair-key order, 1-based) with
+    /// The representative contig's two walls as the anatomy and the VCF read them: the junction
+    /// TSV's `breakpoint_a`/`breakpoint_b` (pair-key order, 1-based) with
     /// their sides, and where on the contig each gene's reference stops spelling it. `None` unless
     /// both walls, both sides and the interval are known.
     ///
@@ -282,8 +282,8 @@ impl JunctionCall {
 
 /// Minimum k-mers a read must contribute to its chosen placement before it can testify to
 /// spanning. `place_detailed` returns the best offset even when a SINGLE k-mer produced it, and
-/// everything past that one k-mer is projection, not observation — so one incidental k-mer match
-/// used to be enough to enrol a read as a spanning molecule.
+/// everything past that one k-mer is projection, not observation — so without this floor one
+/// incidental k-mer match would be enough to enrol a read as a spanning molecule.
 pub(crate) const MIN_SPANNING_ANCHOR_KMERS: usize = 2;
 
 /// `--junction-straddle-max-insert`'s default: the longest molecule, in bases, a straddling pair
@@ -294,7 +294,7 @@ pub(crate) const MIN_SPANNING_ANCHOR_KMERS: usize = 2;
 pub(crate) const DEFAULT_STRADDLE_MAX_INSERT: u32 = 1_000;
 
 /// What a molecule's matched footprint must cover to span a junction: an inclusive interval of
-/// contig offsets (audit 6, C6-113). THE spanning rule, read by every spanning count: the
+/// contig offsets. THE spanning rule, read by every spanning count: the
 /// verdict's support (`measure::contig_evidence_from`), the junction rows' `n_spanning`
 /// ([`junction_calls`]), the second pass's pass-1 molecules (`second_pass::pass1_molecules`) and
 /// its recruits (`second_pass::run`, on each recruit's own footprint).
@@ -306,7 +306,7 @@ pub(crate) const DEFAULT_STRADDLE_MAX_INSERT: u32 = 1_000;
 /// A molecule's footprint is the union of its reads'. When no read covers the target on its own,
 /// the molecule is a straddling pair, its reads on either side, and spans only when they are one
 /// molecule's two ends: opposite strands, facing each other, the implied insert at most
-/// `--junction-straddle-max-insert` (audit 7, D1-2; `one_molecule`).
+/// `--junction-straddle-max-insert` (`one_molecule`).
 ///
 /// - **The wall interval** (`ContigGeometry::junction_interval`), when the walls were read: the
 ///   last base gene B's reference does not spell and the first base gene A's reference does not,
@@ -371,7 +371,7 @@ impl SpanTarget {
 /// thousands). Requiring matched contig sequence on both sides makes the count evidence-based.
 ///
 /// Returns the names, and which of them span only as a straddling pair: no read of the fragment
-/// covers the target on its own (`n_straddling`, audit 7 D1-2).
+/// covers the target on its own (`n_straddling`).
 pub(crate) fn spanning_names<'a>(
     seq: &[u8],
     target: SpanTarget,
@@ -433,7 +433,7 @@ pub(crate) struct MoleculeFootprint {
 /// UMIs. So: split on anything that is not a base character, sort, rejoin canonically.
 ///
 /// **A tag with fewer than two non-empty parts is returned exactly as given**, separators
-/// included, NOT rejoined (audit 6 C6-067): a simplex UMI `ACGT` stays `ACGT`; a one-sided tag
+/// included, NOT rejoined: a simplex UMI `ACGT` stays `ACGT`; a one-sided tag
 /// keeps its separator, so `ACGT-` and `-ACGT` are two different tags (fail-open: they count as
 /// two molecules even if they are the two strands of one); a bare separator `-` stays `-`, a
 /// non-empty tag; the empty string stays empty (untagged). No known `RX` source writes these
@@ -459,7 +459,7 @@ pub(crate) fn normalise_umi(rx: &str) -> String {
 ///
 /// Same membership test as [`spanning_names`]; this form keeps the footprint that one throws
 /// away.
-/// Takes an ITERATOR of reads, not a slice: a contig is now measured over the reads assigned to
+/// Takes an ITERATOR of reads, not a slice: a contig is measured over the reads assigned to
 /// it rather than over every read of the pair, and that subset is a set of borrows into the
 /// pair's read list. Requiring a slice would force a clone of every read per contig.
 pub(crate) fn spanning_molecules<'a>(
@@ -496,7 +496,7 @@ pub(crate) struct ReadPlacement<'a> {
     pub(crate) ext_lo: i64,
     pub(crate) ext_hi: i64,
     /// The placed read's length (0 with no placement): what `off` is mirrored with when the
-    /// contig is written reverse-complemented (audit 7 C7-062).
+    /// contig is written reverse-complemented.
     pub(crate) len: i64,
 }
 
@@ -516,7 +516,7 @@ pub(crate) fn spanning_molecules_detail<'a>(
 }
 
 /// Whether a fragment's placed reads, none of which covers the junction on its own, are the two
-/// ends of ONE molecule (audit 7, D1-2): exactly two reads, on opposite strands of the contig,
+/// ends of ONE molecule: exactly two reads, on opposite strands of the contig,
 /// the forward one not past the reverse one (each read faces its mate, as a sequencer reads a
 /// fragment from both ends), and the insert they imply (`[ext_lo, ext_hi)` of the pair, the
 /// indel-corrected extents) at most `max_insert` bases.
@@ -525,7 +525,7 @@ pub(crate) fn spanning_molecules_detail<'a>(
 /// on either side, so nothing but their being one fragment says the junction joins them. Two
 /// reads on the same strand, facing away from each other, or implying a molecule far longer
 /// than the library's are not the ends of one fragment of this contig: a chimera of two captured
-/// fragments, or reads placed by chance, which the union of their footprints used to count as a
+/// fragments, or reads placed by chance, which the union of their footprints would count as a
 /// molecule crossing the junction.
 fn one_molecule(ends: &[(char, i64, i64)], max_insert: i64) -> bool {
     let [a, b] = ends else {
@@ -670,14 +670,14 @@ fn spanning_detail<'a>(
 
 /// Half-width (bp) of the window that absorbs end jitter when grouping duplicates.
 ///
-/// It was set for the k-mer anchors (`anchor_lo`/`anchor_hi`), where a sequencing error in the
-/// terminal k-mer moves an edge by a base or two. The keys it is applied to now are the
+/// Two bases suit k-mer anchors (`anchor_lo`/`anchor_hi`), where a sequencing error in the
+/// terminal k-mer moves an edge by a base or two. The keys it is applied to are the
 /// PROJECTED extents (`plo`/`phi`: where the read's bases sit, indel-corrected), on which two
 /// copies of one molecule coincide unless their reads were trimmed differently (adapter or
 /// quality trimming, a soft-clipped base) or a terminal indel defeats the correction. So the 2 bp
-/// is no longer derived from a mechanism: it is a small allowance for that residual,
-/// unmeasured (audit 7 C7-063: a measured plo spread of copies sharing a UMI would set it). Its cost is the other direction: two independent molecules whose ends lie within 2 bp of
-/// each other count once in `footprint_diversity` (and so in `--min-contig-molecules`), which in
+/// is not derived from a mechanism: it is a small allowance for that residual, unmeasured (a
+/// measured plo spread of copies sharing a UMI would set it). Its cost is the other direction:
+/// two independent molecules whose ends lie within 2 bp of each other count once in `footprint_diversity` (and so in `--min-contig-molecules`), which in
 /// a capture panel, where endpoints concentrate by shearing and probe tiling, is not rare.
 pub(crate) const DUP_WINDOW: i64 = 2;
 
@@ -874,24 +874,23 @@ pub(crate) fn independent_count(
     }
 }
 
-/// Molecules among credited second-pass recruits (audit 7 C7-003, fix review F1-1, audit 8
-/// G3-1). A recruit's footprint is the one read that carries the junction, pinned by its partner
+/// Molecules among credited second-pass recruits. A recruit's footprint is the one read that carries the junction, pinned by its partner
 /// overhang (under k bases, or pass 1 would have seen it), so distinct recruits share footprints
 /// often and the tag has to separate them. Not the organic `min(footprints, tags)`
-/// ([`independent_count`]): its position term collapsed two tags at one footprint into one.
+/// ([`independent_count`]): its position term would collapse two tags at one footprint into one.
 ///
-/// Counted so that the order the recruits arrive in cannot matter (G3-1: the list comes from a
-/// hash map whose order changes from process to process, and a greedy walk over a relation that
-/// is not transitive let the first recruit decide the count at the floor):
+/// Counted so that the order the recruits arrive in cannot matter (the list comes from a hash map
+/// whose order changes from process to process, and a greedy walk over a relation that is not
+/// transitive would let the first recruit decide the count at the floor):
 /// - **tagged** recruits are one molecule per connected component of "the same exact tag,
-///   anywhere" (as the flood cap counts them; audit 8 G3-6) and "the same place (both footprint
+///   anywhere" (as the flood cap counts them) and "the same place (both footprint
 ///   ends within [`DUP_WINDOW`]) and the same tag ([`umi_same_molecule`], one base of misread
 ///   allowed)". A chain or star of one-base tag differences is one molecule seen through misreads;
 ///   distinct tags at one place are distinct molecules;
 /// - an **untagged** recruit at the place of a tagged one is that molecule's copy (its missing
 ///   tag can neither separate it nor join two others) and adds nothing;
 /// - the other **untagged** recruits are counted by place alone ([`footprint_groups`]), as
-///   untagged copies always were.
+///   untagged copies are everywhere.
 ///
 /// A lower bound, like every molecule count here, and conservative on tag chains, which is what
 /// the reproducibility floor (`--second-pass-min-recruit-molecules`) is for.
@@ -905,8 +904,8 @@ pub(crate) fn recruit_molecules(footprints: &[MoleculeFootprint]) -> usize {
     let mut order: Vec<usize> = (0..tagged.len()).collect();
     order.sort_by_key(|&i| (tagged[i].plo, tagged[i].phi));
     let mut parent: Vec<usize> = (0..tagged.len()).collect();
-    // One exact tag is one molecule wherever its records sit, as the flood cap counts it (audit 8
-    // G3-6), so the credited count never exceeds the cap's for any tag.
+    // One exact tag is one molecule wherever its records sit, as the flood cap counts it, so the
+    // credited count never exceeds the cap's for any tag.
     let mut first_of_tag: HashMap<&str, usize> = HashMap::new();
     for (i, t) in tagged.iter().enumerate() {
         if let Some(&j) = first_of_tag.get(t.umi.as_str()) {
@@ -955,18 +954,16 @@ pub(crate) fn dedup_molecules(footprints: &[MoleculeFootprint]) -> (usize, usize
     }
     // Single-linkage over "same molecule", NOT a hash of a rounded key.
     //
-    // The key used to be `lo / DUP_WINDOW`, which is BINNING, not a window: it splits at bin
-    // boundaries, so two footprints 1 bp apart landed in different bins whenever they straddled
-    // one — exactly the jitter the window exists to absorb. (The test that covered this used
-    // lo=10 and lo=11, which happen to share a bin; 11 and 12 do not.)
+    // A rounded key such as `lo / DUP_WINDOW` is BINNING, not a window: it splits at bin
+    // boundaries, so two footprints 1 bp apart land in different bins whenever they straddle
+    // one — exactly the jitter the window exists to absorb.
     //
     // Keyed on the PROJECTED extent, like `footprint_diversity` — see `MoleculeFootprint::plo`.
-    // The sort moved to `plo`/`phi` before this predicate did, which left two defects at once:
-    // grouping still ran on the error-sensitive matched footprint, and the `break` was an
-    // early exit off a key the array was no longer ordered by. `lo` is not monotone in `plo`
-    // (a mismatch moves the matched boundary by up to k against a +-2 window), so the scan
-    // could stop before reaching a genuine duplicate. Both directions under-merged, which
-    // UNDERSTATES dup_ratio — the direction that lets a duplicate stack through `highdup`.
+    // The sort and the predicate read the same key: the matched footprint is error-sensitive,
+    // and `lo` is not monotone in `plo` (a mismatch moves the matched boundary by up to k
+    // against a +-2 window), so a `break` off a key the array is not ordered by could stop
+    // before reaching a genuine duplicate. Under-merging UNDERSTATES dup_ratio — the direction
+    // that lets a duplicate stack through `highdup`.
     let mut order: Vec<usize> = (0..n).collect();
     order.sort_by_key(|&i| (footprints[i].plo, footprints[i].phi));
 
@@ -1002,7 +999,7 @@ fn uf_find(parent: &mut [usize], mut x: usize) -> usize {
     x
 }
 
-/// One of a junction contig's FURTHER boundaries (audit 6, C6-024): a gene-to-gene transition of
+/// One of a junction contig's FURTHER boundaries: a gene-to-gene transition of
 /// its k-mer label track other than its junction (`junction_pos`), such as the reciprocal
 /// junction an `A::B::A'` contig carries after its own. `pos` is the offset of the first k-mer to
 /// its right on the contig as stored (the `junction_pos` convention); `left_is_a` says whether
@@ -1022,7 +1019,7 @@ pub struct FurtherBoundary {
 }
 
 /// A further boundary of a call's representative contig that ANOTHER call of the pair is: the
-/// same walls on the same sides as that call's junction (C6-024). That call writes it.
+/// same walls on the same sides as that call's junction. That call writes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CarriedElsewhere {
     pub boundary: FurtherBoundary,
@@ -1098,27 +1095,26 @@ pub fn junction_calls(
     // isoforms), and different walls, or the same walls on opposite sides, are two junctions
     // however many molecules they share.
     //
-    // It used to be walls OR shared molecules, which let molecules overrule two walls that
-    // disagree: a second join of a complex derivative, carrying the first junction's sequence
-    // reverse-complemented a few dozen bases from its own, shares most of its spanning molecules
-    // with that junction's contig and was merged into it, though its own walls sit elsewhere and
-    // on the other strand. And without the side, a balanced reciprocal's two derivatives (walls
-    // a base apart) merged on position alone — see [`Walls`].
+    // Walls OR shared molecules would let molecules overrule two walls that disagree: a second
+    // join of a complex derivative, carrying the first junction's sequence reverse-complemented a
+    // few dozen bases from its own, shares most of its spanning molecules with that junction's
+    // contig, though its own walls sit elsewhere and on the other strand. And without the side, a
+    // balanced reciprocal's two derivatives (walls a base apart) would merge on position alone —
+    // see [`Walls`].
     //
-    // **A known wall always vetoes** (audit 6, C6-013). When either contig lacks a wall, a wall
-    // BOTH of them place, with its side, must still agree (within `MERGE_WALL_TOL`, same side), or
-    // they are two junctions; shared molecules (Jaccard >= `MERGE_JACCARD`) speak only for the
-    // wall one of them lacks. It used to be molecules alone whenever either contig was
-    // incomplete, so the rule above held only between two complete wall sets: the same second
-    // join, with its gene-A wall unplaced, was merged on molecules though its gene-B wall
-    // disagrees in position and side.
+    // **A known wall always vetoes.** When either contig lacks a wall, a wall BOTH of them place,
+    // with its side, must still agree (within `MERGE_WALL_TOL`, same side), or they are two
+    // junctions; shared molecules (Jaccard >= `MERGE_JACCARD`) speak only for the wall one of
+    // them lacks. Molecules alone whenever either contig is incomplete would hold the rule above
+    // only between two complete wall sets: the same second join, with its gene-A wall unplaced,
+    // would merge on molecules though its gene-B wall disagrees in position and side.
     //
-    // **A contig joins at most one cluster, by one comparison** (audit 6, C6-049). The key used
-    // to be applied to every pair and closed by union-find, and it is not transitive: a contig
-    // with no walls holding half the molecules of each of two junctions whose walls disagree
-    // joined both, and the two were reported as one, judged on the longer; complete contigs
-    // chained too (walls 1000, 1002, 1004: each within the tolerance of the next, the ends
-    // not). The rule, by what a contig places:
+    // **A contig joins at most one cluster, by one comparison.** The key is not transitive, so
+    // applied to every pair and closed by union-find, a contig with no walls holding half the
+    // molecules of each of two junctions whose walls disagree would join both, and the two would
+    // be reported as one, judged on the longer; complete contigs would chain too (walls 1000,
+    // 1002, 1004: each within the tolerance of the next, the ends not). The rule, by what a
+    // contig places:
     //
     // 1. A COMPLETE contig (both walls, both sides) is compared with the ANCHORS, the complete
     //    contigs that opened a cluster, and joins the first whose walls it shares
@@ -1133,9 +1129,9 @@ pub fn junction_calls(
     //    it shares the most spanning molecules with: Jaccard >= `MERGE_JACCARD`, no wall it
     //    places disagreeing with a complete contig of that cluster ([`Walls::disagrees`]); the
     //    highest Jaccard, then the most molecules shared, then the lower ordinal.
-    // 3. A contig no complete contig admits merges as before with the other incomplete contigs,
-    //    on shared molecules (Jaccard >= `MERGE_JACCARD`), closed over such pairs: wall-less
-    //    contigs chain among themselves as they always did, and may still join a complete
+    // 3. A contig no complete contig admits merges with the other incomplete contigs, on shared
+    //    molecules (Jaccard >= `MERGE_JACCARD`), closed over such pairs: wall-less contigs chain
+    //    among themselves, and may still join a complete
     //    contig's cluster through a contig it admitted. But a pair is refused when merging it
     //    would put two walls that disagree in one cluster (a wall placed by a contig of one
     //    against a wall placed by a contig of the other), so this closure never joins two
@@ -1143,8 +1139,8 @@ pub fn junction_calls(
     //    the lower ordinals): a contig between two such clusters joins the one it shares most
     //    with.
     //
-    // Every merge here is one the pairwise key allows, so these clusters only ever split what
-    // the union-find closure joined. Merging runs after second-pass crediting and reads nothing
+    // Every merge here is one the pairwise key allows, so these clusters only ever split what a
+    // union-find closure over the key would join. Merging runs after second-pass crediting and reads nothing
     // it decides, so it moves junction rows, representatives and VCF records, never the
     // evidence BAM.
     let mut parent: Vec<usize> = (0..bps.len()).collect();
@@ -1221,7 +1217,7 @@ pub fn junction_calls(
         }
     }
 
-    // **Every boundary is offered** (audit 6, C6-024). A further boundary of a junction contig
+    // **Every boundary is offered.** A further boundary of a junction contig
     // (the reciprocal junction of an `A::B::A'` contig: the assembler walks the fusion junction
     // into a stretch both derivatives carry and out through the other join) joins the junction
     // of another contig whose walls it shares, both complete and agreeing (`same_junction`), and
@@ -1232,9 +1228,9 @@ pub fn junction_calls(
     // any contig verdict: those are what the contigs' own junctions decide above. They do enlarge
     // the matched junction's `n_spanning` (the fragments crossing the further boundary join its
     // union, below), and the junction gate (`junction_passes`) reads that count, so a further
-    // boundary can move a junction's `junction_pass`. Merging used to key on each
-    // contig's first A->B transition alone, so a standalone contig of that other join was a
-    // junction of its own AND the `A::B::A'` contig's second VCF boundary: one join written twice.
+    // boundary can move a junction's `junction_pass`. Keyed on each contig's first A->B
+    // transition alone, a standalone contig of that other join would be a junction of its own
+    // AND the `A::B::A'` contig's second VCF boundary: one join written twice.
     // One that matches its own contig's junction is no further junction, and joins nothing.
     for f in n..bps.len() {
         let Some(fb) = boundary[f] else {
@@ -1266,7 +1262,7 @@ pub fn junction_calls(
     }
 
     // One call per cluster that holds a junction contig's own junction: a further boundary
-    // matched to no such junction is written by its own contig's call, as before. Its
+    // matched to no such junction is written by its own contig's call. Its
     // representative is one of those junction contigs, so the call's junction is its
     // representative's own A->B transition, as every per-junction output reads it.
     let mut calls: Vec<(usize, usize, JunctionCall)> = clusters
@@ -1283,17 +1279,17 @@ pub fn junction_calls(
             }
             // Representative = the cluster's COMPLETE junction contig with the most independent
             // molecules, the longest on a tie (then the later ordinal); the longest junction
-            // contig when none is complete (audit 6 SPAN-2, audit 7 D1-1). It supplies the call's
-            // walls, interval and `contig_idx`, and the junction is judged on its verdict, so it
-            // must be a contig that placed the junction, and the one its evidence rests on:
-            // - a longer member admitted on shared molecules without gene A's (or B's) wall used
-            //   to represent, the call then reporting that wall NA, writing no wall record and
-            //   taking that contig's verdict (`shortarm` on a two-k-mer arm) though a complete
-            //   contig placed both walls;
+            // contig when none is complete. It supplies the call's walls, interval and
+            // `contig_idx`, and the junction is judged on its verdict, so it must be a contig
+            // that placed the junction, and the one its evidence rests on:
+            // - a longer member admitted on shared molecules without gene A's (or B's) wall, as
+            //   representative, would report that wall NA, write no wall record and take that
+            //   contig's verdict (`shortarm` on a two-k-mer arm) though a complete contig placed
+            //   both walls;
             // - of two complete contigs of one junction (the repool rebuilding a second allele
-            //   that shares the join), the LONGER used to represent, so the call was judged on
-            //   the read-to-contig competition's share of the longer one (2 molecules,
-            //   `lowfrag`) while the other carried 5.
+            //   that shares the join), the LONGER as representative would judge the call on the
+            //   read-to-contig competition's share of the longer one (say 2 molecules, `lowfrag`)
+            //   while the other carried 5.
             // The molecules RANK the members; they never decide which passes: the verdict is
             // still the chosen contig's own. Only which member represents changes, never the
             // membership or `n_spanning`, and nothing here feeds the evidence BAM.
@@ -1390,20 +1386,20 @@ pub fn junction_calls(
 /// The per-junction gate behind `junction_pass`: the junction's OWN contig verdict is PASS and
 /// its representative contig's independent molecules, second-pass recruits included
 /// (`JunctionCall::n_independent`, the count that verdict's support floor reads), reach
-/// `min_span` (audit 7 C7-004).
+/// `min_span`.
 ///
-/// It used to read `n_spanning` (pass-1 fragment names, copies not collapsed), waived when the
-/// PAIR had fewer supporting fragments than `min_span`. The waiver's trigger and the floor's
-/// subject were two populations, so one more fragment of the pair that did not span this
-/// junction could turn the waiver off and fail a junction that had passed: its VCF record went
-/// from PASS to `junction_span`. One count makes the gate monotone in the evidence.
+/// One count makes the gate monotone in the evidence. Reading `n_spanning` (pass-1 fragment
+/// names, copies not collapsed), waived when the PAIR had fewer supporting fragments than
+/// `min_span`, would make the waiver's trigger and the floor's subject two populations, so one
+/// more fragment of the pair that did not span this junction could turn the waiver off and fail
+/// a junction that had passed.
 ///
 /// `own_pass` is the junction's own verdict: every caller passes it (`fusions::own_pass` /
 /// `own_verdicts`), never the pair's, so a junction does not inherit the pair's PASS. Shared with
 /// `fusion_report`, so the junction TSV and the HTML report apply one rule.
 ///
-/// `min_span` is `--min-junction-spanning-molecules` as given (u32). The comparison is made in 64 bits so
-/// no value is cast: a floor above 2^31 used to wrap negative through `as i32`.
+/// `min_span` is `--min-junction-spanning-molecules` as given (u32). The comparison is made in 64
+/// bits so no value is cast: through `as i32`, a floor above 2^31 would wrap negative.
 pub(crate) fn junction_passes(own_pass: bool, n_independent: usize, min_span: u32) -> bool {
     own_pass && n_independent as u64 >= u64::from(min_span)
 }
@@ -1411,16 +1407,15 @@ pub(crate) fn junction_passes(own_pass: bool, n_independent: usize, min_span: u3
 /// Whether `calls` are those of a PASS call none of whose junctions passes the spanning gate.
 /// Such a call is written to the VCF through its representative junction
 /// (`assemble::representative_junction`, chosen once for every view of the call; when it does
-/// not decompose, the next eligible junction that does, critic X-1), with
-/// `FILTER=junction_span`, instead of vanishing from it. The gate and the verdict read the same
-/// molecules (audit 7 C7-004), so this happens when `--min-junction-spanning-molecules` is set above
+/// not decompose, the next eligible junction that does), with `FILTER=junction_span`, instead of
+/// vanishing from it. The gate and the verdict read the same molecules, so this happens when `--min-junction-spanning-molecules` is set above
 /// `--min-contig-molecules` (at the defaults, both 3, a PASS call always has a gated junction).
 /// `self_pass[i]` is junction `i`'s own verdict (`fusions::own_verdicts`); a junction with none
 /// was never judged and does not pass.
 ///
-/// This used to pick the junction too, the first whose own verdict passes, while the call's
-/// card, breakpoints TSV and VAF took the strongest that orients the pair: two junctions under
-/// one call. It now answers only whether the call is gate-failed.
+/// It answers only whether the call is gate-failed, and does not pick the junction: picking the
+/// first whose own verdict passes, while the call's card, breakpoints TSV and VAF take the
+/// strongest that orients the pair, would put two junctions under one call.
 pub(crate) fn gate_failed(
     call_is_pass: bool,
     calls: &[JunctionCall],
@@ -1451,8 +1446,7 @@ pub(crate) fn fmt_interval(iv: Option<(usize, usize)>) -> String {
 /// anatomy. The boundary that IS the junction's A->B transition reads them off the junction's
 /// walls (`walls`, [`JunctionCall::contig_walls`]), as its breakpoints are; every other boundary
 /// off the segments' overlap (`Anatomy::boundary_shared`, the ranges the VCF writes as `HOMLEN`),
-/// which where the anatomy's wall walk placed the boundary is the bases both its walls claim
-/// (audit 6 DEC-7 (c), NF-1).
+/// which where the anatomy's wall walk placed the boundary is the bases both its walls claim.
 pub(crate) fn fmt_homology(
     anatomy: Option<&crate::fusions::anatomy::Anatomy>,
     contig: Option<&[u8]>,
@@ -1479,7 +1473,7 @@ pub(crate) fn fmt_homology(
             (r.len().to_string(), seq)
         })
         .collect();
-    // In the written contig's order (audit 7 C7-062): reversed when it is reverse-complemented.
+    // In the written contig's order: reversed when it is reverse-complemented.
     if frame.flipped() {
         cols.reverse();
     }
@@ -1496,15 +1490,14 @@ pub(crate) fn write_fusion_junction_calls(
     path: &std::path::Path,
     records: &[FusionRecord],
     // Junction calls computed once in PAIR_KEY gene order and shared with breakpoint
-    // attribution, so both agree on which side is A. This module used to assemble and
-    // re-derive them for itself, in the REORIENTED order, so the two disagreed.
+    // attribution, so both agree on which side is A (re-derived here in the REORIENTED order,
+    // the two would disagree).
     junctions: &HashMap<(u32, u32), Vec<JunctionCall>>,
     // Each junction's own verdict, in the same order.
     verdicts: &HashMap<(u32, u32), Vec<crate::fusions::JunctionVerdict>>,
     // Each junction's own breakpoint statistics, same order. Computed per CONTIG over the
-    // molecules that claimed it — emit-only; nothing filters on them. They are here because
-    // they were being computed and discarded, and they are the one per-contig signal the
-    // benchmark has never been able to look at.
+    // molecules that claimed it — emit-only; nothing filters on them. Emitted so a
+    // benchmark can look at a per-contig signal it otherwise could not.
     junction_stats: &HashMap<String, Vec<crate::fusion_breakpoints::BreakpointStats>>,
     fusion_label: &HashMap<(u32, u32), String>,
     min_junction_spanning_molecules: u32,
@@ -1519,7 +1512,7 @@ pub(crate) fn write_fusion_junction_calls(
     contigs: &HashMap<(u32, u32), Vec<crate::fusion_assembly::FusionContig>>,
     // Each junction's own 5'->3' reading: the order every row names its genes in.
     orientations: &crate::fusions::Orientations,
-    // The junction contigs' walls, for the extension disclosure (EVB-4).
+    // The junction contigs' walls, for the extension disclosure.
     geometry: &crate::fusions::Geometry,
 ) -> Result<()> {
     use std::io::Write;
@@ -1562,9 +1555,8 @@ pub(crate) fn write_fusion_junction_calls(
         // Fractions need finer resolution than the bp columns: at one decimal a threshold
         // sweep could not separate 0.55 from 0.64.
         for (ji, c) in calls.iter().enumerate() {
-            // The junction's OWN verdict, then the per-junction spanning gate. This used to
-            // inherit the pair's verdict, which cannot tell a real isoform from the
-            // artifact beside it.
+            // The junction's OWN verdict, then the per-junction spanning gate. Not the pair's
+            // verdict, which cannot tell a real isoform from the artifact beside it.
             let v = vs.get(ji);
             let rec_ev = contig_ev.get(&pk).and_then(|evs| evs.get(c.contig_idx));
             let jfilter = v.map(|v| v.filter()).unwrap_or_else(|| "NA".to_string());
@@ -1575,7 +1567,7 @@ pub(crate) fn write_fusion_junction_calls(
             }
             let fr = orientations.frame(pk, ji);
             // The representative contig as written: 5'->3' in this row's own gene order
-            // (audit 7 C7-062). Every contig-frame column below reads it.
+            // Every contig-frame column below reads it.
             let cf = fr.contig_frame(c.contig_len);
             let (gene_a, gene_b) = fr.order(gene0, gene1);
             let (chrom_a, chrom_b) = fr.order(chrom0, chrom1);
@@ -1653,15 +1645,15 @@ pub(crate) fn write_fusion_junction_calls(
                 fr.contig_strand(),
                 c.n_straddling,
                 // The walls and interval above are the representative contig's as assembled; 1
-                // when its recruits' extension would have moved them (EVB-4).
+                // when its recruits' extension would have moved them.
                 u8::from(geometry.moved_by_extension(pk, c.contig_idx)),
-                // A `wall_na` junction v0.1.26 passed through the shortarm reference-window
-                // rescue (audit 7, D4-1): a disclosure for review, never a verdict.
+                // A `wall_na` junction the shortarm reference-window rescue would pass: a
+                // disclosure for review, never a verdict.
                 v.map_or("NA", |v| if v.rescue_would_pass { "1" } else { "0" }),
-                // The representative fails while another complete member passes (F2-3): a
+                // The representative fails while another complete member passes: a
                 // disclosure measuring the representative rule's cost, never a verdict.
                 v.map_or("NA", |v| if v.member_would_pass { "1" } else { "0" }),
-                // The count the junction gate reads (audit 7 C7-004): the representative
+                // The count the junction gate reads: the representative
                 // contig's independent molecules, second-pass recruits included.
                 c.n_independent,
                 // An arm identified by panel-unique k-mers only: the gene is certain, the locus
@@ -1673,7 +1665,7 @@ pub(crate) fn write_fusion_junction_calls(
                     }),
                     [gene_a, gene_b],
                 ),
-                // The frame the contig columns are in (audit 7 C7-062), and the gene on its left
+                // The frame the contig columns are in, and the gene on its left
                 // when that is 5'->3' (the row's first gene).
                 cf.orientation(),
                 if cf.five_prime_gene().is_some() {
@@ -1698,10 +1690,10 @@ pub(crate) fn write_fusion_junction_calls(
 
 #[cfg(test)]
 mod tests {
-    /// Fix review F1-1: credited recruits are molecules by place AND tag. A recruit's footprint
+    /// Credited recruits are molecules by place AND tag. A recruit's footprint
     /// is one read pinned by its < k partner overhang, so distinct recruits share footprints;
     /// unrelated tags are distinct molecules, while untagged copies, a tag one base off and the
-    /// same tag at one place stay one (audit 7 C7-003).
+    /// same tag at one place stay one.
     #[test]
     fn recruits_are_molecules_by_place_and_tag() {
         let fp = |plo: i64, umi: &str| MoleculeFootprint {
@@ -1724,10 +1716,9 @@ mod tests {
         assert_eq!(recruit_molecules(&[fp(0, a), fp(3, b)]), 2);
     }
 
-    /// Audit 8 G3-6: one exact tag is one molecule wherever its records sit, as the flood cap
-    /// counts it (distinct exact tags plus untagged records), so the credited count can never
-    /// exceed the cap's for any tag. Before, one tag at two places more than the copy window
-    /// apart counted two, and only a clamp on the totals kept the sum within the cap's.
+    /// One exact tag is one molecule wherever its records sit, as the flood cap counts it
+    /// (distinct exact tags plus untagged records), so the credited count can never exceed the
+    /// cap's for any tag, even for one tag at two places more than the copy window apart.
     #[test]
     fn one_exact_tag_is_one_recruit_molecule_wherever_it_sits() {
         let fp = |plo: i64, umi: &str| MoleculeFootprint {
@@ -1761,11 +1752,11 @@ mod tests {
         out
     }
 
-    /// Audit 8 G3-1 (Mark: A): the recruit count does not depend on the order the recruits
-    /// arrive in. The list comes from a hash map, so its order changes from process to process;
-    /// a tag-blind recruit (which matches every tag) or the middle of a one-mismatch chain of tags
-    /// processed first used to absorb what others left apart, and the verdict at the floor
-    /// followed the hash seed. Pinned per set: tagged recruits connected by place and tag are one
+    /// The recruit count does not depend on the order the recruits arrive in. The list comes
+    /// from a hash map, so its order changes from process to process; under a greedy walk, a
+    /// tag-blind recruit (which matches every tag) or the middle of a one-mismatch chain of tags
+    /// processed first would absorb what others left apart, and the verdict at the floor would
+    /// follow the hash seed. Pinned per set: tagged recruits connected by place and tag are one
     /// molecule (a chain or star of one-base tag differences is one molecule seen through
     /// misreads); an untagged recruit beside a tagged one is that molecule's copy, not one more.
     #[test]
@@ -1875,7 +1866,7 @@ mod tests {
             super::fmt_homology(None, Some(contig), None, &stored),
             ("NA".to_string(), "NA".to_string())
         );
-        // Audit 7 C7-062: written 5'->3' from a reverse-stored contig, the boundaries come in the
+        // Written 5'->3' from a reverse-stored contig, the boundaries come in the
         // written contig's order and each shared stretch is spelled as written.
         let flipped = crate::fusions::frame::ContigFrame::new(Some(false), contig.len());
         assert_eq!(
@@ -1976,9 +1967,9 @@ mod tests {
         };
         let (d, _) = dedup_molecules(&[f("ACGT", 10, 200), f("ACGT", 11, 201)]);
         assert_eq!(d, 1, "a 1 bp shift is jitter, not a second molecule");
-        // The window must hold at EVERY offset. The key used to be `lo / DUP_WINDOW`, which is
-        // binning: 10 and 11 share a bin (this test passed), but 11 and 12 do not (it did not
-        // catch that). A tolerance that works only at even offsets is not a tolerance.
+        // The window must hold at EVERY offset. A key of `lo / DUP_WINDOW` is binning: 10 and
+        // 11 share a bin, but 11 and 12 do not. A tolerance that works only at even offsets is
+        // not a tolerance.
         for lo in 0..12i64 {
             let (d, _) = dedup_molecules(&[f("ACGT", lo, 200), f("ACGT", lo + 1, 201)]);
             assert_eq!(d, 1, "a 1 bp shift at lo={lo} must still group");
@@ -2123,9 +2114,9 @@ mod tests {
     /// A sequencing error near a read's end must not read as a second molecule OR a second
     /// start position.
     ///
-    /// Grouping used to key on the MATCHED k-mer footprint, which is bounded by where k-mers
+    /// Grouping does not key on the MATCHED k-mer footprint, which is bounded by where k-mers
     /// agree — so one mismatch two bases into a read destroys every k-mer covering it and moves
-    /// `anchor_lo` by up to k (23), against a ±2 bp window. It fails both ways round: copies of
+    /// `anchor_lo` by up to k (23), against a ±2 bp window. That key fails both ways round: copies of
     /// one molecule that fail to collapse, and a contig reporting two distinct starts where
     /// every read visibly begins at the same column — the one read with an early mismatch forms
     /// its own group.
@@ -2377,7 +2368,7 @@ mod tests {
         assert_eq!(normalise_umi("ACGT"), "ACGT");
     }
 
-    /// C6-067, today's behaviour pinned (documented on `normalise_umi`): a tag with fewer than
+    /// The current behaviour pinned (documented on `normalise_umi`): a tag with fewer than
     /// two non-empty parts is returned exactly as given. A one-sided tag keeps its separator, so
     /// its two orders stay two tags; a bare separator stays a non-empty tag; the empty string
     /// stays empty. Changing this changes second-pass credit and so the evidence BAM: a change
@@ -2436,7 +2427,7 @@ mod tests {
         assert!((0.0..=1.0).contains(&MERGE_JACCARD));
     }
 
-    /// Audit 7 C7-107: a junction contig needs a located A->B transition AND both genes' k-mers
+    /// A junction contig needs a located A->B transition AND both genes' k-mers
     /// (`junction_calls`' admission, an `&&`). A contig carrying both genes in alternating blocks
     /// with no transition located, and one with a transition but only one gene's k-mers, are
     /// not junctions: no row either way (the predicate loosened to `||` admits both).
@@ -2499,7 +2490,7 @@ mod tests {
         assert_eq!(rows(junction), 1, "the control: a junction contig is a row");
     }
 
-    /// Audit 7 C7-044: the merge reads a MAJORITY of shared molecules. Two contigs of 10 spanning
+    /// The merge reads a MAJORITY of shared molecules. Two contigs of 10 spanning
     /// molecules each: sharing 1 or 6 is two junctions' overlap (Jaccard 1/19, 6/14), sharing 7
     /// is one junction's (7/13 >= 1/2); nothing shared, or an empty set, never merges.
     #[test]
@@ -2551,10 +2542,10 @@ mod tests {
         }
     }
 
-    /// A molecule counts as spanning only when its MATCHED k-mers straddle the junction. Reads
-    /// used to be enrolled on their projected extent `[off, off + len)`, so a read whose matching
-    /// sequence stopped well short of `jx` was counted anyway if it was merely long enough to
-    /// reach past it — and `place` will project from as little as ONE k-mer.
+    /// A molecule counts as spanning only when its MATCHED k-mers straddle the junction. Enrolled
+    /// on its projected extent `[off, off + len)`, a read whose matching sequence stopped well
+    /// short of `jx` would count anyway if it were merely long enough to reach past it — and
+    /// `place` will project from as little as ONE k-mer.
     #[test]
     fn spanning_names_requires_matched_kmers_on_both_sides() {
         const K: usize = 15;
@@ -2603,7 +2594,7 @@ mod tests {
         assert_eq!(names.len(), 1);
     }
 
-    // ── audit 7, D1-2: a straddling pair counts only as one molecule's two ends ──
+    // ── a straddling pair counts only as one molecule's two ends ──
 
     fn revcomp(s: &[u8]) -> Vec<u8> {
         s.iter()
@@ -2637,9 +2628,10 @@ mod tests {
 
     /// A 1,400-bp contig whose junction interval is `(699, 700)`, and each fragment's name: does
     /// it span? R1 matches only bases before the junction, R2 only bases after it, so no read of
-    /// these pairs covers the junction on its own; the union of the two did, whatever the mates'
-    /// strands, order or distance. The D1-2 counter-example is `same_strand`: a pair whose reads
-    /// are not the two ends of one molecule counted as a molecule crossing the junction.
+    /// these pairs covers the junction on its own; the union of the two does, whatever the mates'
+    /// strands, order or distance. The counter-example is `same_strand`: a pair whose reads are
+    /// not the two ends of one molecule, which the union alone would count as a molecule crossing
+    /// the junction.
     fn straddle_cases() -> (Vec<u8>, SpanTarget, Vec<ReadMeta>) {
         let contig = synth(71, 1_400);
         let target = SpanTarget::of(700, Some((699, 700)));
@@ -2756,7 +2748,7 @@ mod tests {
     // ── the junction gate ────────────────────────────────────────────────────
 
     /// The gate that `junction_pass` reports: the junction's own verdict, and its representative
-    /// contig's independent molecules (recruits included) at the floor (audit 7 C7-004).
+    /// contig's independent molecules (recruits included) at the floor.
     #[test]
     fn junction_gate_requires_independent_molecules_at_the_floor() {
         assert!(junction_passes(true, 9, 5));
@@ -2767,11 +2759,10 @@ mod tests {
         assert!(!junction_passes(false, 99, 5));
     }
 
-    /// Audit 7 C7-004 (D5-1): the gate is monotone in the evidence. It reads the junction's own
-    /// molecules, so a fragment of the pair that does not reach the junction cannot move it
-    /// (the waiver keyed on the pair's fragments failed a passing junction at 2 -> 3 supporting
-    /// fragments, its VCF record going from PASS to `junction_span`), and one more molecule never
-    /// fails a passing junction.
+    /// The gate is monotone in the evidence. It reads the junction's own molecules, so a fragment
+    /// of the pair that does not reach the junction cannot move it (a waiver keyed on the pair's
+    /// fragments would fail a passing junction at 2 -> 3 supporting fragments), and one more
+    /// molecule never fails a passing junction.
     #[test]
     fn more_molecules_never_fail_a_passing_junction() {
         for floor in 0..6u32 {
@@ -2794,7 +2785,7 @@ mod tests {
         assert!(junction_passes(true, 0, 0));
     }
 
-    /// F-014: two junction contigs are one junction when both have both walls and those agree
+    /// Two junction contigs are one junction when both have both walls and those agree
     /// within `MERGE_WALL_TOL`, EACH ON THE SAME SIDE; shared molecules decide only when a wall is
     /// missing. Illustrative coordinates.
     ///
@@ -2873,7 +2864,7 @@ mod tests {
             2
         );
         // A wall missing on one contig: shared molecules decide (Jaccard 1 here → one junction)
-        // for the wall neither knows, once the wall both know agrees (audit 6, C6-013).
+        // for the wall neither knows, once the wall both know agrees.
         let missing = |a: i64| Walls {
             b: None,
             fwd_b: None,
@@ -2888,7 +2879,7 @@ mod tests {
             n_calls(&shared, &reads, [w(1000, true, 5000, true), missing(1070)]),
             2
         );
-        // C7-044: two contigs with no wall at all merge on their molecules alone (step 3).
+        // Two contigs with no wall at all merge on their molecules alone (step 3).
         let none = Walls {
             a: None,
             fwd_a: None,
@@ -2912,7 +2903,7 @@ mod tests {
         );
     }
 
-    // ── audit 6, C6-013 (reviewer T, T-1): a known wall vetoes a molecule merge ──
+    // ── a known wall vetoes a molecule merge ──
 
     /// The two-copy, four-molecule fixture of
     /// `junction_contigs_merge_on_walls_with_their_sides_and_on_molecules_only_without_a_wall`:
@@ -3009,8 +3000,8 @@ mod tests {
         };
         assert_eq!(n_calls_on_shared_molecules([FULL, no_a]), 1);
         // The two contigs are the same length, and the merged call is the complete one's, in
-        // either order: it carries gene A's wall (SPAN-2; the longest member, the last on a tie,
-        // used to represent, so `[FULL, no_a]` reported gene A's wall NA).
+        // either order: it carries gene A's wall (the longest member, the last on a tie, as
+        // representative would report gene A's wall NA for `[FULL, no_a]`).
         for ws in [[FULL, no_a], [no_a, FULL]] {
             let calls = calls_on_shared_molecules(ws);
             assert_eq!(calls[0].bp_a, Some(1000), "{ws:?}");
@@ -3021,11 +3012,10 @@ mod tests {
         assert_eq!(n_calls_on_shared_molecules([FULL, Walls::default()]), 1);
     }
 
-    /// C6-013. F-014's rule, "different walls ... are two junctions however many molecules they
-    /// share", used to be applied only when BOTH contigs had both walls. With one wall unplaced
-    /// the merge was decided on molecules alone, so a contig whose one known wall disagrees with
-    /// the other contig's, in position or in side, was merged into it. A wall both contigs know
-    /// vetoes the merge; the molecules speak only for the wall one of them lacks.
+    /// The rule "different walls ... are two junctions however many molecules they share" holds
+    /// when a wall is unplaced too: a contig whose one known wall disagrees with the other
+    /// contig's, in position or in side, is not merged into it on molecules. A wall both contigs
+    /// know vetoes the merge; the molecules speak only for the wall one of them lacks.
     #[test]
     fn a_known_wall_that_disagrees_vetoes_a_molecule_merge() {
         let unplaced_a = |b: i64, fwd_b: bool| Walls {
@@ -3034,7 +3024,7 @@ mod tests {
             b: Some(b),
             fwd_b: Some(fwd_b),
         };
-        // Position and side (the T-1 shape: a second join of a complex derivative).
+        // Position and side (a second join of a complex derivative).
         assert_eq!(
             n_calls_on_shared_molecules([FULL, unplaced_a(7000, false)]),
             2
@@ -3083,7 +3073,7 @@ mod tests {
         );
     }
 
-    // ── audit 6, C6-024: a contig offers each of its boundaries to merging ──
+    // ── a contig offers each of its boundaries to merging ──
 
     /// An `A::B::A'`-shaped contig X (its own junction at 40, a further boundary at 80 where gene
     /// B's block meets gene A's again) and standalone contigs (S, ...), each read by four
@@ -3159,7 +3149,7 @@ mod tests {
         )
     }
 
-    /// C6-024. A further boundary whose walls are another contig's junction's, on the same sides,
+    /// A further boundary whose walls are another contig's junction's, on the same sides,
     /// is that junction: one call holding both contigs and the molecules of both (the standalone
     /// contig's and those crossing the further boundary), represented by the contig whose own
     /// junction it is; the other contig's call says which of its boundaries that call carries.
@@ -3205,7 +3195,7 @@ mod tests {
         assert!(s.carried_elsewhere.is_empty());
 
         // No match: the walls on the other side, beyond the tolerance, or a wall unplaced. Two
-        // calls as before, nothing carried, no call for the further boundary on its own.
+        // calls, nothing carried, no call for the further boundary on its own.
         for wf in [
             w(3501, true, 3090, true),
             w(3501, false, 3094, false),
@@ -3239,7 +3229,7 @@ mod tests {
             && c.carried_elsewhere.is_empty()));
     }
 
-    // ── audit 6, C6-049: a contig joins at most one cluster; nothing merges by closure ──
+    // ── a contig joins at most one cluster; nothing merges by closure ──
 
     /// Contigs cut from one synthetic sequence `g`, so a molecule spans every contig whose
     /// junction its read crosses. A contig window `(start, len)` is `g[start..start + len]` with
@@ -3353,11 +3343,10 @@ mod tests {
             .collect()
     }
 
-    /// C6-049. X and Z place both walls, 70 bases apart on gene A and the same on gene B: two
-    /// junctions. Y places none and holds at least half of each one's molecules. The merge was
-    /// union-find over pairs, so Y joined X, Y joined Z, and the closure reported X and Z as ONE
-    /// junction, judged on the longer, although their walls say two. A contig without walls now
-    /// joins at most one cluster: that of the one complete contig it shares the most molecules
+    /// X and Z place both walls, 70 bases apart on gene A and the same on gene B: two junctions.
+    /// Y places none and holds at least half of each one's molecules. Union-find over pairs would
+    /// join Y to X and Y to Z, and the closure would report X and Z as ONE junction, judged on the
+    /// longer, although their walls say two. A contig without walls joins at most one cluster: that of the one complete contig it shares the most molecules
     /// with (Jaccard, then shared molecules, then the lower ordinal).
     #[test]
     fn a_wall_less_contig_does_not_bridge_two_junctions_the_walls_keep_apart() {
@@ -3419,10 +3408,9 @@ mod tests {
     }
 
     /// Three complete contigs whose walls step 2 bases at a time on gene A (1000, 1002, 1004):
-    /// each is within `MERGE_WALL_TOL` of the next, the ends are 4 apart. Union-find chained all
-    /// three into one junction. Each complete contig is now compared with the cluster's
-    /// representative only (the longest complete contig: the anchor), never with its other
-    /// members, so the result is set by which contig is longest, not by the input order.
+    /// each is within `MERGE_WALL_TOL` of the next, the ends are 4 apart. Union-find would chain
+    /// all three into one junction. Each complete contig is compared with the cluster's anchor
+    /// only (its longest complete contig), never with its other members, so the result is set by which contig is longest, not by the input order.
     fn chain_calls(lens: [usize; 3], order: [usize; 3]) -> Vec<(usize, usize, Option<i64>)> {
         let contigs: Vec<FusionContig> = lens
             .iter()
@@ -3476,8 +3464,8 @@ mod tests {
         }
     }
 
-    /// Contigs that no complete contig admits merge on shared molecules among themselves as
-    /// before (single linkage), and may still join a complete contig's cluster through a member
+    /// Contigs that no complete contig admits merge on shared molecules among themselves (single
+    /// linkage), and may still join a complete contig's cluster through a member
     /// that wall-less contig shares with; but a merge never puts two walls that disagree into one
     /// cluster. The windows of `xyz_fixture`: U = p+r, V = p+q+r, W = q+r with p = 3, q = 2,
     /// r = 2, so U and W share 2/7 (no merge) and V shares 5/7 with U and 4/7 with W.
@@ -3494,11 +3482,10 @@ mod tests {
     #[test]
     fn contigs_no_walled_contig_admits_merge_as_before_without_bridging() {
         let none = Walls::default();
-        // No walls at all: the chain U - V - W is one junction, as it always was.
+        // No walls at all: the chain U - V - W is one junction.
         assert_eq!(leftover_calls([none, none, none]), [(2, 3)]);
         // A complete U admits V (5/7), not W (2/7); W joins U's cluster through V. U, the one
-        // complete contig, represents it, though W (84 bp) is longer than U (80 bp): SPAN-2
-        // moved this pin from W, which the longest-member rule chose.
+        // complete contig, represents it, though W (84 bp) is longer than U (80 bp).
         assert_eq!(leftover_calls([walls(1000, 5000), none, none]), [(0, 3)]);
         // U and W each place only gene B's wall, 70 bases apart: V joins U (5/7 beats 4/7), and
         // W stays a junction of its own.
@@ -3512,19 +3499,19 @@ mod tests {
             leftover_calls([walls(1000, 5000), none, b_only(5070)]),
             [(0, 2), (2, 1)]
         );
-        // ... and agreeing, it can (represented by complete U, as above; SPAN-2 moved it from W).
+        // ... and agreeing, it can (represented by complete U, as above).
         assert_eq!(
             leftover_calls([walls(1000, 5000), none, b_only(5001)]),
             [(0, 3)]
         );
     }
 
-    /// SPAN-2 (audit 6) / D1-1 (audit 7). A complete contig U (250 bp, both walls) and a LONGER
+    /// A complete contig U (250 bp, both walls) and a LONGER
     /// contig I (300 bp) of the same junction whose gene-A run is not placed (gene B's wall only,
     /// agreeing with U's) share every spanning molecule, so step 2 admits I into U's cluster. The
-    /// representative used to be the longest member whatever its walls, so the call was I's:
-    /// `breakpoint_a`, `junction_interval` NA, I's own verdict judged, and no wall-derived VCF
-    /// record. It is now chosen among the cluster's complete contigs, whatever the input order.
+    /// representative is chosen among the cluster's complete contigs, whatever the input order:
+    /// with I as representative, `breakpoint_a` and `junction_interval` would be NA, I's own
+    /// verdict judged, and no wall-derived VCF record written.
     #[test]
     fn a_longer_wall_less_member_does_not_represent_a_complete_contigs_junction() {
         let g = synth(53, 400);
@@ -3572,7 +3559,7 @@ mod tests {
         }
     }
 
-    /// SPAN-2 refinement (audit 7 `v3_complete`). Two COMPLETE contigs of one junction, the same
+    /// Two COMPLETE contigs of one junction, the same
     /// walls: S (250 bp) and the longer L (300 bp), plus an incomplete I (350 bp, gene B's wall
     /// only), all sharing every spanning molecule, so one cluster. The representative is the
     /// complete contig with the most independent molecules (S on 5 against L's 2), the longest
@@ -3635,7 +3622,7 @@ mod tests {
         }
     }
 
-    /// The clusters do not depend on the order the assembler lists the contigs in: the C6-049
+    /// The clusters do not depend on the order the assembler lists the contigs in: the wall-less
     /// bridge, the wall chain and the one-wall bridge together, under shuffled input orders,
     /// give the same calls (each named by its representative, with its contig count and
     /// molecules).

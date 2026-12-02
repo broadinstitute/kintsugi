@@ -47,7 +47,7 @@ use std::collections::{HashMap, HashSet};
 /// both mates of one. Not a tuned specificity knob — a floor against singleton error k-mers,
 /// below which "assembly" is just transcription of one noisy read.
 ///
-/// # Coverage is counted per observation (C6-010)
+/// # Coverage is counted per observation
 ///
 /// Every coverage value the walk reads — this floor, the seed order, the strict-winner and tie
 /// rules at a branch, `min_coverage`, the seam degrees — is the number of distinct observations
@@ -61,14 +61,13 @@ use std::collections::{HashMap, HashSet};
 /// The two mates of one fragment are TWO observations, overlapping or not — even a fragment
 /// shorter than the read length, whose mates (once the adapter read-through is clipped) cover
 /// exactly the same bases. They read the molecule from its two ends: two independent
-/// sequencing reads of the same bases, which is what "both mates of one" has always meant
-/// here. So one molecule read from both ends can carry its own overlap to coverage 2; the copies
+/// sequencing reads of the same bases, which is what "both mates of one" means here. So one molecule read from both ends can carry its own overlap to coverage 2; the copies
 /// of one read cannot.
 ///
-/// It used to count READS. An unflagged copy of a read then lifted that read's private k-mers
-/// to coverage 2, so one read alone extended a contig arm — and cleared `shortarm`, moved the
-/// junction offset and the anatomy — while every molecule count stayed the same: the verdict
-/// depended on whether a duplicate was flagged.
+/// Not READS: counted per read, an unflagged copy of a read would lift that read's private
+/// k-mers to coverage 2, so one read alone would extend a contig arm — and clear `shortarm`,
+/// move the junction offset and the anatomy — while every molecule count stayed the same: the
+/// verdict would depend on whether a duplicate was flagged.
 const MIN_KMER_COVERAGE: u32 = 2;
 
 /// A gene assigned to one k-mer of the contig, or neither.
@@ -102,13 +101,12 @@ pub struct FusionContig {
     /// counts observations, see [`MIN_KMER_COVERAGE`]) and sequence carried by extension reads.
     /// `None` while the contig is pure assembly. Disclosed as `len_core` on the FASTA.
     ///
-    /// (Single-read ORGANIC tail extension was prototyped and abandoned: measured, it
-    /// added a median of about a dozen bases — the cov>=2 contig already sits at the
-    /// read-evidence envelope — while inflating the second pass's C table enough to trip
-    /// the flood cap on real recruit sets. Aligner-style contig width is reference
+    /// (There is no single-read ORGANIC tail extension: measured internally, it adds few
+    /// bases — the cov>=2 contig already sits at the read-evidence envelope — while inflating
+    /// the second pass's C table enough to trip the flood cap on real recruit sets. Aligner-style contig width is reference
     /// padding, which is presentation, not evidence.)
     pub core_len: Option<usize>,
-    /// The pair's contig (its ordinal) this one is the RECIPROCAL TWIN of (audit 7 C7-008): the
+    /// The pair's contig (its ordinal) this one is the RECIPROCAL TWIN of: the
     /// same sequence reverse-complemented, so that its other join reads A->B and is its junction.
     /// A contig through both joins of a reciprocal translocation (`X | Y | X`, the `A::B::A'`
     /// shape) carries two DNA junctions; a contig has one junction, so it is emitted twice, once
@@ -116,7 +114,7 @@ pub struct FusionContig {
     /// `None` on every other contig.
     pub twin_of: Option<usize>,
     /// The contig's ordinal in its pair's contig list AS ASSEMBLED, which the assembly seams
-    /// (`Seam::left`/`right`) name it by (audit 8 G3-5). Set once, when the pair is assembled
+    /// (`Seam::left`/`right`) name it by. Set once, when the pair is assembled
     /// (`fusions::assemble::assemble_all`), and carried with the contig through every later
     /// change to the list: a reciprocal twin inserted beside it shifts its position, not its ID;
     /// second-pass extension grows it in place. `None` on a contig made after assembly: a twin,
@@ -301,11 +299,11 @@ fn assemble_inner<S: AsRef<[u8]>>(
     //    the walk can emit real bases. (Every occurrence of a canonical k-mer has the same two
     //    spellings — itself and its revcomp — so any witnessed forward form reconstructs correctly.)
     //
-    //    THE RULE (C6-010): coverage is the number of distinct OBSERVATIONS carrying the k-mer
+    //    THE RULE: coverage is the number of distinct OBSERVATIONS carrying the k-mer
     //    (one molecule read from one end; see MIN_KMER_COVERAGE). An observation's k-mers are
     //    the union of its reads' k-mers, and it adds one to each, once — whether one read
-    //    carries the k-mer twice or a copy of the read does. Reads are still visited in input
-    //    order, so the spelling witnessed for each k-mer is the one it always was.
+    //    carries the k-mer twice or a copy of the read does. Reads are visited in input order,
+    //    and the spelling witnessed for each k-mer is the first read's to carry it.
     let mut cov: HashMap<u64, u32> = HashMap::new();
     let mut fwd_spelling: HashMap<u64, u64> = HashMap::new();
     // (k-mer, observation) pairs already counted. The key keeps named observations (`true`)
@@ -755,13 +753,13 @@ fn steps_to_gene(
 ///
 /// **Order matters here, and getting it wrong fabricates sequence.** Ambiguity is a property of
 /// the de Bruijn node, not of what this particular walk has already consumed, so `used`/`local`
-/// must be applied only AFTER the branch is resolved. This function used to `continue` past
-/// used/local candidates while collecting them, which removed them before the branch test could
-/// see them: at a node with two out-edges whose dominant edge had been taken by an earlier,
-/// higher-coverage contig, the surviving minority edge became the lone candidate and was
-/// returned as "unambiguous". The walk then joined two arms that co-occur in no read, and
-/// `find_junction` happily reported a junction in the fabricated contig because its A/B blocks
-/// are disjoint. Now a consumed dominant edge ENDS the walk instead of demoting it to a sibling.
+/// must be applied only AFTER the branch is resolved. Skipping used/local candidates while
+/// collecting them would remove them before the branch test could see them: at a node with two
+/// out-edges whose dominant edge had been taken by an earlier, higher-coverage contig, the
+/// surviving minority edge would become the lone candidate and be returned as "unambiguous".
+/// The walk would then join two arms that co-occur in no read, and `find_junction` would report
+/// a junction in the fabricated contig because its A/B blocks are disjoint. So a consumed
+/// dominant edge ENDS the walk instead of demoting it to a sibling.
 ///
 /// Note the deliberate `top > second` rule: a strictly-higher-coverage edge is taken, so only an
 /// exact tie stops the walk. That is weaker than "stop at the first branch" — it is a coverage
@@ -1047,7 +1045,7 @@ pub fn boundaries(genes: &[KmerGene]) -> Vec<Boundary> {
 
 /// The rank of a candidate boundary. Every key is the same on either strand of the contig, so
 /// the boundary a contig reports does not depend on the strand its seed's first read was
-/// sequenced on (audit 7 C7-008):
+/// sequenced on:
 ///
 /// 1. the SMALLER of the two arms' longest runs, then the smaller of their totals, for the reason
 ///    `--min-arm-kmer-run` uses them: a fusion needs both genes genuinely present, and a strong
@@ -1108,7 +1106,7 @@ fn best_boundary(genes: &[KmerGene], left: KmerGene, right: KmerGene) -> Option<
     best_boundary_in(genes, None, 0, left, right)
 }
 
-/// The reciprocal twin of contig `c` (audit 7 C7-008): when its gene blocks read `X | Y | X` (gene
+/// The reciprocal twin of contig `c`: when its gene blocks read `X | Y | X` (gene
 /// A, gene B, gene A, or the mirror), the same sequence reverse-complemented, labelled again, with
 /// its one A->B transition (the join `c` carries as a further boundary) as its junction. `None`
 /// for any other contig. `twin_of` is left for the caller, which knows the ordinals.
@@ -1116,8 +1114,8 @@ fn best_boundary(genes: &[KmerGene], left: KmerGene, right: KmerGene) -> Option<
 /// Why a twin rather than a second junction on one contig: everything a junction is judged on
 /// (its spanning molecules, recruits, extension, walls, verdict) is measured per contig at its
 /// `junction_pos`, and a further boundary has none of it. Without the twin, the join a sandwich
-/// contig did not elect had no row, no count and no verdict unless another contig carried it,
-/// and which join was elected followed the strand of the seed's first read. Twins share their
+/// contig did not elect would have no row, no count and no verdict unless another contig carried
+/// it, and which join was elected would follow the strand of the seed's first read. Twins share their
 /// reads (the read competition awards an exact tie to both), so neither takes evidence from the
 /// other.
 pub(crate) fn reciprocal_twin(
@@ -1301,7 +1299,7 @@ mod tests {
         }
     }
 
-    /// C6-010: coverage counts observations. Two reads of ONE observation carry every k-mer
+    /// Coverage counts observations. Two reads of ONE observation carry every k-mer
     /// once between them, so they assemble nothing, exactly as one read does; the same two reads
     /// as two observations assemble the junction. An observation's k-mers are the union of its
     /// reads', so a third read adds nothing either.
@@ -1330,7 +1328,7 @@ mod tests {
         }
     }
 
-    /// C6-010, end to end through `assembly_observations`: two reads of one molecule from the
+    /// End to end through `assembly_observations`: two reads of one molecule from the
     /// SAME end (an unflagged copy, same UMI) are coverage 1 and assemble nothing; the two mates
     /// of one fragment, which read it from OPPOSITE ends, are coverage 2 and assemble the
     /// junction, even when they cover exactly the same bases. Adding the copy to the pair adds
@@ -1459,9 +1457,9 @@ mod tests {
     #[test]
     fn find_junction_rejects_interleaved_blocks() {
         use KmerGene::{Neither as N, A, B};
-        // Interleaved A/B — homology, not a clean cut. Regression: the old guard tested
-        // `genes[first_b_after..].contains(&A)`, which can never fire (first_b_after is past
-        // the LAST A), so every one of these wrongly reported a junction.
+        // Interleaved A/B — homology, not a clean cut. A guard testing
+        // `genes[first_b_after..].contains(&A)` can never fire (first_b_after is past the LAST
+        // A), and would report a junction for every one of these.
         assert_eq!(find_junction(&[A, A, B, B, A, A, B, B]), None);
         assert_eq!(find_junction(&[A, B, A, B]), None);
         // A single stray B inside the A block still means the blocks are not separable.
@@ -1497,8 +1495,8 @@ mod tests {
         assert_eq!(bs[0].right_run, 3);
     }
 
-    /// The preservation claim the flag rests on: wherever the old rule finds a junction, the
-    /// new one finds the SAME one. A globally disjoint track has exactly one block-to-block
+    /// The preservation claim the flag rests on: wherever the legacy rule
+    /// (`--junction-boundaries false`) finds a junction, the boundary rule finds the SAME one. A globally disjoint track has exactly one block-to-block
     /// transition, and its position is the first k-mer of the right-hand block — which is
     /// precisely "the first B after the last A".
     #[test]
@@ -1614,10 +1612,10 @@ mod tests {
 
     /// A consumed dominant edge must END the walk, not demote it to a minority sibling.
     ///
-    /// This is the fabrication path: the `used`/`local` filter used to run while candidates were
-    /// being collected, so the dominant edge vanished before the branch test and the minority
-    /// edge was returned as the lone — hence "unambiguous" — candidate. The resulting contig
-    /// joins two arms that co-occur in no read, and nothing downstream can tell: `find_junction`
+    /// This is the fabrication path: were the `used`/`local` filter to run while candidates are
+    /// collected, the dominant edge would vanish before the branch test and the minority edge
+    /// would be returned as the lone — hence "unambiguous" — candidate. The resulting contig
+    /// would join two arms that co-occur in no read, and nothing downstream can tell: `find_junction`
     /// only rejects interleaved A/B blocks, and reads matching either half align mismatch-free.
     #[test]
     fn consumed_dominant_edge_stops_the_walk_instead_of_taking_the_minority_edge() {
@@ -1698,11 +1696,11 @@ mod tests {
         (dna(300, 7), dna(300, 8))
     }
 
-    /// Audit 7 C7-008: a sandwich contig `X1 | M | X2` (outer blocks one gene, the middle block
+    /// A sandwich contig `X1 | M | X2` (outer blocks one gene, the middle block
     /// the other and the weaker arm on both sides) reports the same join whichever strand it was
     /// assembled on. The two joins tie on the weaker arm's run and total by construction, and
-    /// the leftmost-in-the-witnessed-frame tie-break made the reported join follow the strand of
-    /// the seed's first read.
+    /// a leftmost-in-the-witnessed-frame tie-break would make the reported join follow the strand
+    /// of the seed's first read.
     #[test]
     fn a_sandwich_contigs_junction_does_not_depend_on_its_strand() {
         let (a, b) = genes();
@@ -1775,8 +1773,8 @@ mod tests {
         contigs.iter().find(|c| c.junction_pos.is_some())
     }
 
-    /// The finding's case: a tie within k - 1 bases of the junction, on either side, in either
-    /// seeding order, used to leave arms and no junction contig. The tie-break takes the branch
+    /// A tie within k - 1 bases of the junction, on either side, in either seeding order, can
+    /// leave arms and no junction contig. The tie-break takes the branch
     /// that reaches a full partner k-mer first and the junction contig carries a real arm.
     #[test]
     fn a_coverage_tie_next_to_the_junction_keeps_the_junction_contig() {
@@ -1869,7 +1867,7 @@ mod tests {
 
     /// The guard against fabricating a join: when one tied edge leads back into the gene the
     /// walk came from (a molecule carrying the same few partner bases and then gene A again, the
-    /// shape of sequence shared between the genes), the walk stops as before. The tie-break
+    /// shape of sequence shared between the genes), the walk stops. The tie-break
     /// chooses between partner continuations, never whether to cross.
     #[test]
     fn a_tie_with_a_way_back_into_the_same_gene_still_stops() {
@@ -2051,7 +2049,7 @@ mod tests {
 
     /// Outside a straddle the rule does not apply: a tie at a gene-labelled k-mer (an allelic
     /// difference inside one gene) and a tie more than k - 1 unlabelled k-mers past the last gene
-    /// k-mer both stop as before.
+    /// k-mer both stop.
     #[test]
     fn a_tie_outside_the_junction_straddle_still_stops() {
         let (a, b) = genes();

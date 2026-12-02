@@ -1,9 +1,8 @@
-//! `extract-gene` tests unmapped reads for target k-mers like any other read (audit 7 C7-090).
+//! `extract-gene` tests unmapped reads for target k-mers like any other read.
 //!
-//! *Change after v0.1.27:* it skipped every unmapped record (0x4) before the k-mer test, so an
-//! unaligned BAM (uBAM) produced an empty extract and exit 0. Unmapped reads now reach the k-mer
-//! test, as in `fusions`; `--min-mapq` applies to mapped reads only (an unmapped read's MAPQ means
-//! nothing).
+//! Skipping every unmapped record (0x4) before the k-mer test would give an unaligned BAM (uBAM) an
+//! empty extract and exit 0. Unmapped reads reach the k-mer test, as in `fusions`; `--min-mapq`
+//! applies to mapped reads only (an unmapped read's MAPQ means nothing).
 
 #[allow(dead_code)]
 mod common;

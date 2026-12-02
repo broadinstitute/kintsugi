@@ -56,10 +56,8 @@ use std::path::Path;
 //     breakpoint and found nowhere in the reference, which is a junction-specific
 //     statement STRONGER than an SA. Without this tier, exactly the fragments the second
 //     pass exists to find (junction reads whose partner stub earns no SA and, without
-//     --reference, no anchor) were dropped from `alt` as unconfirmed, biasing VAF down
+//     --reference, no anchor) would be dropped from `alt` as unconfirmed, biasing VAF down
 //     most at low allele fraction — where the recruits are the margin.
-// An earlier design counted partner-gene k-mers in the clip against a
-// `VAF_MIN_PARTNER_KMERS` floor; that constant no longer exists anywhere in the tree.
 //
 // A gap-inclusive coverage figure at the retained flank (`sanity_depth`, the max over
 // bp±VAF_FLANK_OFFSET) is emitted ALONGSIDE, clearly labelled, purely as a cross-check —
@@ -118,7 +116,7 @@ struct SideJunctionVaf {
     sanity_depth: u64,
 }
 
-/// One junction's VAF (audit 6 C6-023): the breakpoints TSV row it was anchored on, by that
+/// One junction's VAF: the breakpoints TSV row it was anchored on, by that
 /// row's (`isoform`, `contig_idx`) (`None` for a pair's pooled row), and its estimate.
 #[derive(Clone, Copy)]
 pub(crate) struct JunctionVaf {
@@ -513,7 +511,7 @@ fn vaf_for_call<HS: std::hash::BuildHasher + Sync>(
 }
 
 /// Compute VAF for every call at every one of its breakpoints TSV rows (aligned with `records`):
-/// one VAF per passing junction (audit 6 C6-023), the first row's standing for the call. Each
+/// one VAF per passing junction, the first row's standing for the call. Each
 /// junction is anchored at its own breakpoints, so a pair with two passing junctions costs one
 /// more pair of indexed fetches around its second junction's breakpoints.
 fn compute_fusion_vaf<HS: std::hash::BuildHasher + Sync>(
@@ -565,7 +563,7 @@ fn compute_fusion_vaf<HS: std::hash::BuildHasher + Sync>(
     out
 }
 
-/// Rich VAF TSV, one row per measured junction (per breakpoints TSV row; audit 6 C6-023), in
+/// Rich VAF TSV, one row per measured junction (per breakpoints TSV row), in
 /// record order then the rows' order, so a call's representative junction comes first. `vaf*` =
 /// principled junction VAF (alt / (alt+ref), option 3); `sanity_*` = the option-1 coverage
 /// cross-check, NOT the estimate.
@@ -661,8 +659,7 @@ pub(super) fn write_fusion_vaf_tsv(
 /// research-only, not a calling output, so no other output runs the pass on its own: without
 /// the flag the calls TSV's `vaf`/`vaf_ci_*` columns are NA and the VCF carries no VAF field
 /// (`KS_VAF`/`KS_VAF_CI`, `VF`/`AF`) and no definition of one. With it, all three carry the same
-/// values from this one pass. (v0.1.21 also ran it for `--vcf-output`; v0.1.22 restores the
-/// earlier rule.) `--fastq` refuses `--fusion-vaf-output` up front, so a FASTQ run never gets here.
+/// values from this one pass. `--fastq` refuses `--fusion-vaf-output` up front, so a FASTQ run never gets here.
 pub(super) fn vaf_requested(args: &FusionsArgs) -> bool {
     args.fusion_vaf_output.is_some()
 }

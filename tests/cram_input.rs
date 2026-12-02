@@ -1,4 +1,4 @@
-//! Audit 6 C6-029: CRAM input is decoded with the run's own `--reference`, at every place a
+//! CRAM input is decoded with the run's own `--reference`, at every place a
 //! command reads it, and a CRAM the run could not decode that way is refused before any work.
 //!
 //! A CRAM stores most bases as differences from a reference, so whoever decodes it supplies one.

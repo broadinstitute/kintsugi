@@ -1,14 +1,15 @@
-//! Second-pass recruits are counted as MOLECULES by the rule pass-1 molecules are (audit 7,
-//! C7-003): one definition of a molecule.
+//! Second-pass recruits are counted as MOLECULES by the rule pass-1 molecules are: one
+//! definition of a molecule.
 //!
 //! A contig's pass-1 support is `min(footprint diversity, distinct tags + untagged)`
 //! (`ContigEvidence::independent`): copies of one molecule at one contig footprint count once,
-//! whatever their tags say. Credited recruits were deduplicated among themselves by exact
-//! normalised tag only, an untagged recruit counting as itself, so ONE recruit molecule present as
-//! two records (two untagged copies, or two consensus records whose UMIs differ by one base)
-//! cleared `--second-pass-min-recruit-molecules 2` and turned a two-molecule contig into a PASS call. And a
-//! pass-1 molecule's second record arriving under another name was a recount only on an exact
-//! tag, so with its UMI one base off it was a fresh recruit.
+//! whatever their tags say. Deduplicating credited recruits among
+//! themselves by exact normalised tag only, an untagged recruit counting as itself, would let ONE
+//! recruit molecule present as two records (two untagged copies, or two consensus records whose
+//! UMIs differ by one base) clear `--second-pass-min-recruit-molecules 2` and turn a two-molecule
+//! contig into a PASS call; and a pass-1 molecule's second record arriving under another name
+//! would be a recount only on an exact tag, so with its UMI one base off it would be a fresh
+//! recruit.
 //!
 //! The fixture: two random chromosomes, GENEA (chr1 2001-5000) and GENEB (chr2 2001-5000), one
 //! clean junction GENEA[..1500) :: GENEB[1000..). Paired 150-base reads:
@@ -182,7 +183,7 @@ fn recruit(
     );
 }
 
-/// The audit's datasets, and a positive control.
+/// The datasets, and a positive control.
 fn dataset(name: &str, cs: &[(String, Vec<u8>)]) -> Vec<Read> {
     let mut r = Vec::new();
     let tagged = !name.starts_with('a') && !name.starts_with('d');
@@ -462,21 +463,20 @@ fn outcome(filter: &str, n_recruited: usize, n_recruit_raw: usize, n_recounts: u
 ///   differ by one base) and c2 (each pass-1 molecule's second record, recruit-shaped, its RX one
 ///   base off): the copies are one molecule, so the contig keeps its two organic molecules and
 ///   one recruit molecule, under `--second-pass-min-recruit-molecules 2`: nothing is credited and the call
-///   is lowfrag. c2's two records are recounts, like c1's. Before (audit 7 C7-003), a2 and b2
-///   credited 2 recruits and c2 2 fresh recruits, and each call PASSed.
-/// - controls, unchanged: a1 (one copy), a3 (the second copy duplicate-flagged, so not a
+///   is lowfrag. c2's two records are recounts, like c1's.
+/// - controls: a1 (one copy), a3 (the second copy duplicate-flagged, so not a
 ///   calling read), b1 (two copies, the same RX), c1 (exact-RX second records: 2 recounts), d
 ///   (an organic molecule as two copies: counted once by the organic rule).
 /// - e, the positive control: two recruits at different footprints with distinct tags are two
 ///   molecules, credited 2, and the call PASSes.
-/// - g1, g2, g7 (fix review F1-1): distinct recruits (unrelated tags) whose single crossing reads
+/// - g1, g2, g7: distinct recruits (unrelated tags) whose single crossing reads
 ///   sit at one footprint, 2 bases apart, or at 0/1/2 bases are 2, 2 and 3 molecules: a recruit's
 ///   footprint is one read pinned by its < k partner overhang, so position alone cannot tell two
-///   recruits apart, and the tag must be heard. Before, they collapsed to one and the call was
-///   lowfrag (the organic min(footprints, tags) over single-read footprints).
+///   recruits apart, and the tag must be heard. The organic min(footprints, tags) over single-read
+///   footprints would collapse them to one and the call would be lowfrag.
 ///
 /// `n_recruit_raw` is the flood cap's count, which deduplicates by exact tag (untagged records
-/// count as themselves): a superset of what is credited, unchanged by this fix.
+/// count as themselves): a superset of what is credited.
 #[test]
 fn a_recruit_molecule_present_as_two_records_counts_once() {
     let tmp = TempDir::new().unwrap();

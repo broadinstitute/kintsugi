@@ -299,7 +299,7 @@ pub(crate) fn scan(
     idx: &SvIndex,
     stride: usize,
 ) -> Result<(Vec<Jump>, Stats)> {
-    // A CRAM decodes with --reference (`reads_input`, audit 6 C6-029).
+    // A CRAM decodes with --reference (`reads_input`).
     let mut bam = crate::reads_input::open(bam_path, Some(reference))?;
     let mut st = Stats::default();
     let mut jumps = Vec::new();

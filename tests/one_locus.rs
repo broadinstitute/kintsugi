@@ -1,4 +1,4 @@
-//! One locus against a junction, end to end (audit 6, C6-014).
+//! One locus against a junction, end to end.
 //!
 //! `--require-breakpoint` rejects a junction contig whose own sequence is ONE locus: one gene's
 //! reference spells it straight across the junction, the other gene's k-mers spelled inside it
@@ -10,15 +10,16 @@
 //!   gene A's alleles there: a run of gene A k-mers inside gene B, no junction in the genome.
 //!   The two molecules at each end of the contig carry one base the reference does not (a
 //!   sequencing error near the read end), or 15 (adapter read-through). Gene B's reference
-//!   spells the contig across the run either way: `nobreakpoint`. The rule used to ask whether
-//!   the reference spelled the contig to its very last base, so the non-reference end left the
-//!   gate silent (one base) or read as a second wall (15 bases), and the paralog contig passed.
+//!   spells the contig across the run either way: `nobreakpoint`. A rule that asked only whether
+//!   the reference spells the contig to its very last base would leave the gate silent at the
+//!   non-reference end (one base) or read it as a second wall (15 bases), and pass the paralog
+//!   contig.
 //! - **A fusion to a close paralog.** A true gene A::gene B fusion whose gene B part is gene A's
 //!   continuation with a substitution every `period` bases (90% and 80% identical). Gene B's
 //!   reference spells the partner part exactly and gene A's only with mismatches, so the
 //!   two-reference comparison reads a junction; but gene A's reference reaches the contig's last
-//!   base, and that says one locus too (the rule is either-or since the review of the C6-014
-//!   fix, SPAN-1). Known limitation: called one locus, `nobreakpoint` (docs/FUSION_FILTER.md).
+//!   base, and that says one locus too (the rule is either-or). Known limitation: called one locus,
+//!   `nobreakpoint` (docs/FUSION_FILTER.md).
 
 #[allow(dead_code)]
 mod common;
@@ -294,11 +295,10 @@ fn a_paralog_contig_is_one_locus_whatever_its_ends_read() {
     }
 }
 
-/// Known limitation (the SPAN-1 trade-off): a fusion to a close paralog is called one locus,
-/// `nobreakpoint`, because gene A's reference spells the contig to its last base; see
-/// docs/FUSION_FILTER.md, "Known limitation". This asserted `("no", "PASS")` from f5395e9 until
-/// one locus became either rule; flipped, not dropped, so a change to either side is seen (and
-/// renamed from `a_fusion_to_a_close_paralog_is_a_junction`, which its assertion contradicted).
+/// Known limitation (the either-or rule's trade-off): a fusion to a close paralog is called one
+/// locus, `nobreakpoint`, because gene A's reference spells the contig to its last base; see
+/// docs/FUSION_FILTER.md, "Known limitation: a fusion to a close paralog is called one locus".
+/// Asserted, not dropped, so a change to either side is seen.
 #[test]
 fn a_fusion_to_a_close_paralog_is_called_one_locus() {
     for period in [10, 5] {
@@ -316,11 +316,11 @@ fn a_fusion_to_a_close_paralog_is_called_one_locus() {
     }
 }
 
-// ---- The binary's own defaults (audit 6 review of f5395e9, SPAN-1) ------------------------
+// ---- The binary's own defaults ------------------------------------------------------------
 //
 // The two-reference comparison alone charges gene B's reading of a paralog contig about 4.1
 // gene-B-only bases per gene-A-allele PSV on the contig's decisive side. Fixtures with a short
-// decisive side read `one_locus = no` there, and passed as a call with no VCF record. Each is
+// decisive side read `one_locus = no` there, and would pass as a call with no VCF record. Each is
 // run as a default run is: `--reference`, `--reference-kmers`, `--reference-positions`, every
 // verdict flag at its default, one molecule per read (distinct `RX`).
 
@@ -524,7 +524,7 @@ fn run_defaults_tagged(chroms: &[Vec<u8>], reads: &[Vec<u8>], tags: &[String]) -
     }
 }
 
-/// The audit's paralog genome (as `paralog`): gene B's [x - shared, x + 60 + shared) is gene A's
+/// The paralog genome (as `paralog`): gene B's [x - shared, x + 60 + shared) is gene A's
 /// [y - shared, y + 60 + shared) but for PSVs at stretch offsets 15, 30 and 45, where gene B's
 /// reference carries its own alleles; the sample's gene B locus carries gene A's at `psvs`. One
 /// 150-base molecule from each of `starts`, relative to the stretch's first base `x`.
@@ -672,17 +672,17 @@ impl Defaults {
     }
 }
 
-/// The missing-wall guard (`wall_na`, audit 6 WALLNA: End::Short): a junction contig with
+/// The missing-wall guard (`wall_na`, End::Short): a junction contig with
 /// either wall NA cannot pass, whatever `one_locus` reads.
 ///
 /// A paralog contig whose decisive end lies 1 to 3 bases from a gene-A-allele PSV (molecules
 /// starting 12, 13 or 14 bases into the stretch, the first PSV at 15). Gene B's walk toward the
 /// junction meets the PSV with too few bases past it for a wall (`End::Short`): not a wall, so
-/// `breakpoint_b` is NA, and not the contig's end, so v0.1.25's rule does not say one locus.
+/// `breakpoint_b` is NA, and not the contig's end, so the last-base rule does not say one locus.
 /// The two-reference comparison reads a junction (the two other PSVs, no gene-B-only bases),
-/// so `one_locus = no`, and the call passed (in the calls TSV and as two PASS VCF records)
-/// until the guard. v0.1.25's rule alone read the same contig `one_locus = NA` and passed it
-/// too: the either-or rule does not cause this and does not cure it; the guard does.
+/// so `one_locus = no`, and without the guard the call would pass (in the calls TSV and as two
+/// PASS VCF records). The last-base rule alone reads the same contig `one_locus = NA` and would
+/// pass it too: the either-or rule does not cause this and does not cure it; the guard does.
 #[test]
 fn one_locus_no_does_not_pass_without_both_walls() {
     for start in [12i64, 13, 14] {
@@ -704,10 +704,10 @@ fn one_locus_no_does_not_pass_without_both_walls() {
     }
 }
 
-/// The audit 6 review's `sw3_13` (REV-1): three PSVs, the decisive end 2 bases before PSV 15,
-/// and its twin 2 bases before PSV 30 (the second End::Short window of the same sweep). Both
-/// passed with `breakpoint_b` NA and wrote two PASS BND records to the VCF, which nothing
-/// counted or warned on; the guard makes them `wall_na`.
+/// Three PSVs, the decisive end 2 bases before PSV 15,
+/// and its twin 2 bases before PSV 30 (the second End::Short window of the same sweep). Without
+/// the guard both would pass with `breakpoint_b` NA and write two PASS BND records to the VCF;
+/// the guard makes them `wall_na`.
 #[test]
 fn a_paralog_contig_ending_beside_a_psv_is_wall_na_not_two_pass_records() {
     for start in [13i64, 28] {
@@ -728,7 +728,7 @@ fn a_paralog_contig_ending_beside_a_psv_is_wall_na_not_two_pass_records() {
     }
 }
 
-/// FIXC14-1 (audit 6): the assembled core keeps k-mers at least two OBSERVATIONS carry, so a
+/// The assembled core keeps k-mers at least two OBSERVATIONS carry, so a
 /// molecule read twice (two copies, one tag, one stored strand) is one observation and its
 /// prefix is trimmed off the contig. Molecule 0 starts `a` bases into the stretch and is read
 /// twice; the others start at a+3, a+6 and a+9, two distinct molecules each. The contig starts
@@ -746,10 +746,10 @@ fn a_trimmed_prefix_that_lands_beside_a_psv_is_wall_na() {
     }
 }
 
-/// FIXC14-2 (audit 6): the 12-gene-B-only-base geometry (SPAN-1), with one non-reference base
-/// at offset `e` of both molecules starting 12 bases before the stretch: an error two
-/// observations share, which the assembled core keeps. Within the decisive end's last 3 bases it
-/// stops gene B's walk short of the end with no wall; the call passed with no VCF record.
+/// The 12-gene-B-only-base geometry, with one non-reference base at offset `e` of both molecules
+/// starting 12 bases before the stretch: an error two observations share, which the assembled core
+/// keeps. Within the decisive end's last 3 bases it stops gene B's walk short of the end with no
+/// wall; without the guard the call would pass with no VCF record.
 #[test]
 fn a_shared_error_at_the_decisive_end_is_wall_na() {
     for e in [0usize, 1, 2] {

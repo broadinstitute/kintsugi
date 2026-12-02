@@ -10,9 +10,9 @@ use common::*;
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
-/// A non-finite or negative ceiling is refused at parse time, naming the flag: `NaN` used to be
-/// accepted and disabled the gate (every comparison with NaN is false) while provenance said
-/// `NaN`, not `off`.
+/// A non-finite or negative ceiling is refused at parse time, naming the flag: an accepted `NaN`
+/// would disable the gate (every comparison with NaN is false) while provenance said `NaN`, not
+/// `off`.
 #[test]
 fn a_ceiling_that_is_not_a_finite_non_negative_number_is_refused() {
     for flag in ["--max-contig-mm-rate", "--max-contig-dup-ratio"] {
@@ -222,8 +222,8 @@ fn parquet_kv(path: &Path, key: &str) -> String {
 // ─── Sample identity ──────────────────────────────────────────────────────────────────────────
 
 /// The sample id is the first column of every TSV and the VCF's sample column: an empty one, or
-/// one holding a tab or a line break, used to be written as given (ragged TSV rows, a VCF with
-/// two sample columns), exit 0. Refused at parse time, naming the flag; nothing is written.
+/// one holding a tab or a line break, written as given would make ragged TSV rows or a VCF with
+/// two sample columns. Refused at parse time, naming the flag; nothing is written.
 #[test]
 fn a_sample_id_that_would_break_the_outputs_is_refused_before_anything_is_read() {
     let fx = fixture();
@@ -247,9 +247,9 @@ fn a_sample_id_that_would_break_the_outputs_is_refused_before_anything_is_read()
     }
 }
 
-/// Decision 4 (2026-11-04): `--output` must end in `.parquet`, because the files written beside it
-/// are named by replacing that ending. Before, `--output S1.fusions` wrote `S1.provenance.json`
-/// (the extension after the last dot replaced), so two runs differing only there collided.
+/// `--output` must end in `.parquet`, because the files written beside it are named by replacing
+/// that ending. Otherwise `--output S1.fusions` would write `S1.provenance.json` (the extension
+/// after the last dot replaced), and two runs differing only there would collide.
 /// Refused before anything is read or written, with the rule in the message.
 #[test]
 fn an_output_without_the_parquet_ending_is_refused_before_anything_is_read() {
@@ -294,9 +294,9 @@ fn fastq_input_needs_a_sample_id() {
     assert!(err.contains("--sample-id"), "{err}");
 }
 
-/// A misconfigured `--fastq` run is refused before the FASTQ is imported (audit 7 C7-088): the
-/// argument checks used to run after the import, so a whole-library FASTQ was copied into a
-/// temporary uBAM before a refusal that needs no reads.
+/// A misconfigured `--fastq` run is refused before the FASTQ is imported: run after
+/// the import, the argument checks would copy a whole-library FASTQ into a temporary uBAM before
+/// a refusal that needs no reads.
 #[test]
 fn a_misconfigured_fastq_run_is_refused_before_the_import() {
     let fx = fixture();
@@ -330,9 +330,9 @@ fn a_misconfigured_fastq_run_is_refused_before_the_import() {
     assert!(!out.with_extension("fastq_import.tmp.bam").exists());
 }
 
-/// Two outputs whose paths differ only in letter case are refused on every filesystem (audit 7
-/// C7-085): on a case-insensitive one (the macOS and Windows defaults) they are one file, and the
-/// check compared not-yet-written outputs as path strings, so one replaced the other.
+/// Two outputs whose paths differ only in letter case are refused on every filesystem:
+/// on a case-insensitive one (the macOS and Windows defaults) they are one file, and a check
+/// comparing not-yet-written outputs as path strings would let one replace the other.
 #[test]
 fn outputs_that_differ_only_in_case_are_refused() {
     let fx = fixture();
@@ -363,8 +363,8 @@ fn outputs_that_differ_only_in_case_are_refused() {
     assert!(!out.exists(), "nothing written");
 }
 
-/// Two `@RG SM` values used to resolve silently to the first: every output named SAMPLE_ONE and
-/// SAMPLE_TWO appeared nowhere. Without --sample-id the run is refused before the scan, naming
+/// Two `@RG SM` values must not resolve silently to the first (every output naming SAMPLE_ONE,
+/// SAMPLE_TWO nowhere). Without --sample-id the run is refused before the scan, naming
 /// both; with it the run goes ahead under that name and provenance records the header's names.
 #[test]
 fn two_read_group_samples_are_refused_unless_sample_id_names_the_sample() {
@@ -395,8 +395,8 @@ fn two_read_group_samples_are_refused_unless_sample_id_names_the_sample() {
 }
 
 /// A run with no calls (here an empty BAM) still names its sample in the deliverable of record:
-/// the parquet's metadata, the provenance sidecar and the QC JSON. Before, the parquet rows were
-/// the only carrier, so a negative result named no sample, and qc.json's sample_id was "".
+/// the parquet's metadata, the provenance sidecar and the QC JSON, so a negative result, which has
+/// no parquet rows, still names its sample.
 #[test]
 fn a_run_with_no_calls_names_its_sample_in_every_output_of_record() {
     let fx = fixture();
@@ -425,10 +425,10 @@ fn bytes(p: &Path) -> Vec<u8> {
     std::fs::read(p).unwrap()
 }
 
-/// An output flag pointed at an input used to replace it when the run finished, exit 0 (the
-/// BAM became a TSV beside a stale .bai; the .bai or the reference's .fai became a FASTA or a
-/// breakends TSV). Refused before anything is read or written, naming both flags; the input is
-/// untouched and no output appears.
+/// An output flag pointed at an input would replace it when the run finished (the BAM becoming a
+/// TSV beside a stale .bai; the .bai or the reference's .fai a FASTA or a breakends TSV). Refused
+/// before anything is read or written, naming both flags; the input is untouched and no output
+/// appears.
 #[test]
 fn an_output_that_names_an_input_is_refused_and_the_input_is_untouched() {
     let fx = fixture();
@@ -491,8 +491,8 @@ fn an_output_that_names_an_input_is_refused_and_the_input_is_untouched() {
     );
 }
 
-/// Two output flags naming one file used to leave only the later output there (a TSV where the
-/// parquet should be), exit 0. Refused naming both flags, however the path is spelled. Outputs
+/// Two output flags naming one file would leave only the later output there (a TSV where the
+/// parquet should be). Refused naming both flags, however the path is spelled. Outputs
 /// sent to a device (`/dev/null`) are written in place and may share it.
 #[test]
 fn two_outputs_naming_one_file_are_refused() {
@@ -545,7 +545,7 @@ fn two_outputs_naming_one_file_are_refused() {
         !o.status.success() && err.contains("--output") && err.contains("--tsv-output"),
         "{err}"
     );
-    // Several outputs to /dev/null: allowed, as before.
+    // Several outputs to /dev/null: allowed.
     if Path::new("/dev/null").exists() {
         let o = fusions(
             &fx,
@@ -606,11 +606,10 @@ fn an_output_naming_the_vcfs_tabix_index_is_refused() {
 
 // ─── The evidence BAM's order ─────────────────────────────────────────────────────────────────
 
-/// `--reads-output` is coordinate-sorted and indexed whatever the input's order. It used to be
-/// written in scan order and then indexed, which htslib refuses for out-of-order records: an
-/// unsorted or name-sorted input failed the whole run after the scan ("failed to index output
-/// BAM"), with no output of record. The header says `SO:coordinate`; the calls are the sorted
-/// input's.
+/// `--reads-output` is coordinate-sorted and indexed whatever the input's order: written in scan
+/// order and then indexed, out-of-order records would make htslib refuse the index and fail the
+/// whole run after the scan, with no output of record. The header says `SO:coordinate`; the calls
+/// are the sorted input's.
 #[test]
 fn the_evidence_bam_is_coordinate_sorted_whatever_the_input_order() {
     use rust_htslib::bam::{self, Read};
@@ -698,8 +697,8 @@ fn report_json(html: &Path) -> serde_json::Value {
 }
 
 /// The report's Sample QC shows the QC JSON exactly: the UMI source (which decides every
-/// molecule count) and the library's fragment length included. It used to embed only the
-/// chimeric-noise summary, so a run without RX UMIs could not show it on the page.
+/// molecule count) and the library's fragment length included, so a run without RX UMIs
+/// shows its UMI source on the page too.
 #[test]
 fn the_reports_sample_qc_is_the_qc_json() {
     let fx = fixture();
@@ -740,11 +739,11 @@ fn the_reports_sample_qc_is_the_qc_json() {
         "n_records_rx",
         "read_name_barcode",
         "rx_constant",
-        // C6-099-DUP: what the input filter did with duplicate-flagged records.
+        // What the input filter did with duplicate-flagged records.
         "n_duplicate_flagged_skipped",
         "n_duplicate_flagged_kept",
         "keep_duplicate_flagged",
-        // C6-047: primary records merged under the opt-in; D2-5: empty RX records.
+        // Primary records merged under the opt-in; empty RX records.
         "n_duplicate_primary_records",
         "allow_duplicate_primary_records",
         "n_records_rx_empty",
@@ -753,14 +752,14 @@ fn the_reports_sample_qc_is_the_qc_json() {
     }
 }
 
-/// qc.json records what the run cost, in one block of its own (Mark 2026-10-24, option B):
+/// qc.json records what the run cost, in one block of its own:
 /// `run_resources` = the process's peak resident memory, the scan's thread count as resolved, and
 /// the wall time, measured once when the QC JSON is written. It is the only part of qc.json that
 /// varies between reruns of one input, so it is one labelled object, written last, that a
 /// determinism check can set aside whole; the report's Sample QC shows the same measurement.
 /// Peak memory is read from the OS (`/proc/self/status` `VmHWM`): a number on Linux (Terra, CI),
 /// null where the OS gives no reading.
-/// Decisions 5 and 5a (2026-11-04, 2026-11-09): qc.json measures what the input held. Every
+/// qc.json measures what the input held. Every
 /// record is a calling read or not one for its first reason (aligner copy, QC-fail, duplicate);
 /// the census counts source fragments with their family sizes; and every index gene gets the
 /// calling reads, fragments and raw fragments pass 1 assigned to it, by k-mers alone (every
@@ -934,7 +933,7 @@ fn qc_json_records_the_runs_resources_in_one_block() {
             "{file}"
         );
     }
-    // Written last, so the rest of the file reads as before and one block is set aside.
+    // Written last, so the rest of the file is unaffected and one block can be set aside.
     let text = std::fs::read_to_string(&qc).unwrap();
     let at = text.find("\"run_resources\"").unwrap();
     let after = &text[at..];

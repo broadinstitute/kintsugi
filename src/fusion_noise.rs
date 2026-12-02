@@ -19,11 +19,9 @@
 //! Poisson rate `support_score` scores that contig's `n_footprints` against.
 //! A fit on log counts gives a geometric mean, a TYPICAL count, not an expected one, and how
 //! much it explains varies by sample (`r_squared` in the QC JSON; it can be low). This is
-//! descriptive only — nothing is filtered on it, and since v0.1.29 none of it is in a calling
-//! output (audit 7 C7-015: the calls TSV's `expected_background`/`enrichment` and the contigs
-//! FASTA's `score` moved to the emit-only `--fusion-background-output`). A count model for
-//! overdispersed data (negative binomial) and a depth-based territory term are the follow-ups
-//! should anyone come to rely on it.
+//! descriptive only — nothing is filtered on it, and none of it is in a calling output (it is
+//! written to the emit-only `--fusion-background-output`). A count model for overdispersed data
+//! (negative binomial) and a depth-based territory term are not built.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -163,12 +161,10 @@ fn percentile_sorted(v: &[f64], p: f64) -> f64 {
 
 /// What counts as chimeric background: every call the contig filter did NOT admit.
 ///
-/// Defined ONCE because it has already drifted once. This used to be spelled
-/// `primary_filter() == "chimera"` in two places; when that verdict was removed the
-/// per-sample summary was updated and the model fit was not, so the fit trained on zero points
-/// and `expected_background` / `enrichment` were NA on every call of every run — silently,
-/// because "too few points to fit" is a legitimate outcome. Two copies of a class definition
-/// in one function is what made a half-applied change possible; there is now one.
+/// Defined ONCE: with two copies, a change applied to the per-sample summary and not to the
+/// model fit would leave the fit training on zero points and `expected_background` /
+/// `enrichment` NA on every call of every run — silently, because "too few points to fit" is a
+/// legitimate outcome.
 fn is_background(r: &FusionRecord) -> bool {
     !r.is_pass()
 }
@@ -501,13 +497,13 @@ struct FragmentLengthQc {
 /// The missing-wall guard's cost (`filters::contig_verdict`, `wall_na`), over the pair path's
 /// junction rows: how many fail `wall_na` (each would otherwise pass: the guard is the
 /// verdict's last check), and how many of those cleared `shortarm` only through the
-/// reference-window rescue (the junction TSV's `rescue_would_pass`, audit 7 D4-1).
+/// reference-window rescue (the junction TSV's `rescue_would_pass`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct JunctionVerdictQc {
     pub(crate) n_junctions_wall_na: usize,
     pub(crate) n_junctions_rescue_would_pass: usize,
     /// Junction rows whose representative fails while another complete member passes
-    /// (`member_would_pass`, audit 7 fix review F2-3): what the representative rule costs.
+    /// (`member_would_pass`): what the representative rule costs.
     pub(crate) n_junctions_member_would_pass: usize,
 }
 
@@ -540,7 +536,7 @@ struct QcJson<'a> {
     keep_duplicate_flagged: bool,
     /// Primary records beyond the first under one read name and mate, among the records the run
     /// collected (pass 1's gene-assigned reads, the candidate fragments' calling records): what
-    /// `--allow-duplicate-primary-records` merged (audit 6 C6-047). Always written, 0 included;
+    /// `--allow-duplicate-primary-records` merged. Always written, 0 included;
     /// without the flag a run that would count one stops instead, so it is 0.
     n_duplicate_primary_records: u64,
     /// `--allow-duplicate-primary-records`: several primary records of one read were merged
@@ -549,22 +545,21 @@ struct QcJson<'a> {
     /// Calling records whose CIGAR hard-clips bases (`H`): an aligner removed those bases from
     /// `SEQ`, so junction bases among them were never scanned and a call they carried can be
     /// missed. Always written, 0 included; standard aligners hard-clip only supplementary
-    /// records, which are not calling records (audit 7 C7-097).
+    /// records, which are not calling records.
     n_hard_clipped_records: u64,
     library_fragment_length: FragmentLengthQc,
     /// Pair-path PASS calls the VCF writes no call record for
-    /// (`vcf::pass_calls_without_vcf_record`; critic X1 of the audit 6 review): in the calls
-    /// parquet/TSV, absent from a VCF read for its PASS set. Written only when not 0, so a run
-    /// where it never happens has the same QC JSON as before the field existed.
+    /// (`vcf::pass_calls_without_vcf_record`): in the calls parquet/TSV, absent from a VCF read
+    /// for its PASS set. Written only when not 0.
     #[serde(skip_serializing_if = "Option::is_none")]
     n_pass_calls_without_vcf_record: Option<usize>,
     /// Junction contigs whose walls or junction interval the second pass's recruit extension
-    /// would have moved (`Geometry::pre_extension`, EVB-4): their verdict and breakpoints read the
+    /// would have moved (`Geometry::pre_extension`): their verdict and breakpoints read the
     /// contig as assembled. Written whenever the second pass ran, 0 included, so its absence means
     /// the comparison was not made rather than that nothing moved.
     #[serde(skip_serializing_if = "Option::is_none")]
     n_interval_moved_by_extension: Option<usize>,
-    /// Repool splits refused because neither side rebuilt a junction contig (audit A13): the
+    /// Repool splits refused because neither side rebuilt a junction contig: the
     /// original contig was kept. Written whenever repooling ran, 0 included, so its absence means the
     /// pass was off rather than that nothing was refused.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -585,7 +580,7 @@ struct QcJson<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     n_junctions_member_would_pass: Option<usize>,
     /// Breakend straddle-clusters at one gene wall merged only through the one-mismatch tolerance
-    /// (a read's sequencing error near its junction, audit 7 C7-014). Written when breakend
+    /// (a read's sequencing error near its junction). Written when breakend
     /// detection ran.
     #[serde(skip_serializing_if = "Option::is_none")]
     n_breakend_error_merges: Option<usize>,
@@ -598,7 +593,7 @@ struct QcJson<'a> {
     gene_coverage: &'a [crate::fusions::coverage::GeneCoverage],
     /// What the run cost ([`RunResources`]): the only part of the QC JSON that varies between
     /// reruns of one input, so it is one object, written last, that a determinism check sets
-    /// aside whole (Mark 2026-10-24).
+    /// aside whole.
     run_resources: RunResources,
 }
 
@@ -686,11 +681,11 @@ pub(crate) struct DuplicateFlagQc {
     pub(crate) n_skipped: u64,
     pub(crate) n_kept: u64,
     pub(crate) keep: bool,
-    /// Primary records merged under `--allow-duplicate-primary-records` (C6-047): beyond the
+    /// Primary records merged under `--allow-duplicate-primary-records`: beyond the
     /// first under one read name and mate (`read_policy::DuplicatePrimaries`).
     pub(crate) n_duplicate_primary: u64,
     pub(crate) allow_duplicate_primary: bool,
-    /// Calling records whose CIGAR hard-clips bases (C7-097).
+    /// Calling records whose CIGAR hard-clips bases.
     pub(crate) n_hard_clipped: u64,
 }
 

@@ -8,9 +8,7 @@
 //! `build-fusion-index --help` accepts.
 //!
 //! It guards VOCABULARY and ORDER, not semantics: a flag can keep its name while the quantity
-//! behind it moves, and no string check sees that. Until the documentation audit of 2026-10
-//! this file also guarded two animated HTML walkthroughs stamped v0.1.8; they were removed from
-//! the repository as stale, and the checks that read them went with them.
+//! behind it moves, and no string check sees that.
 
 use std::collections::HashSet;
 
@@ -106,7 +104,7 @@ fn extract_flags(text: &str) -> HashSet<String> {
 ///
 /// `FUSION_FILTER.md` draws `contig_verdict` as a flowchart, which makes it the one doc that
 /// states the whole chain in one place — and therefore the one that goes most visibly wrong when
-/// a stage is added. It was missing two.
+/// a stage is added.
 fn arrow_targets(md: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = md;

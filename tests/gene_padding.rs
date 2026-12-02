@@ -1,5 +1,5 @@
 //! `--gene-padding` widens a gene's k-mer extraction window into its own flanks, never into
-//! another gene's body (audit 7 C7-022).
+//! another gene's body.
 //!
 //! The fixture: chr1 with GENEA at [500, 800) and GENEB at [850, 1150) (0-based, half-open), 50 bp
 //! apart, built at `--gene-padding 150`. Unclipped, GENEA's window [350, 950) annexes 100 bp of

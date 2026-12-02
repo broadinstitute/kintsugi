@@ -1,4 +1,4 @@
-//! A balanced translocation whose two joins are each assembled twice (audit 6, C6-024).
+//! A balanced translocation whose two joins are each assembled twice.
 //!
 //! GENEA (chr1) and GENEB (chr2) swap arms: der1 = GENEA up to sense offset 1500, then GENEB from
 //! 1000; der2 = GENEB up to `1000 + D`, then GENEA from 1500. A stretch D of GENEB (80 or 90
@@ -8,10 +8,10 @@
 //! links the two joins and the A::B::A' anatomy is `undetermined`.
 //!
 //! Two DNA joins, so two junctions, each written once. The A::B::A' contig's junction is its
-//! first A->B transition; its other boundary is the join the standalone contig carries. Merging
-//! used to key on each contig's first transition only, so that join was one junction (the
+//! first A->B transition; its other boundary is the join the standalone contig carries. Keyed on
+//! each contig's first transition only, merging would make that join one junction (the
 //! standalone contig's) and also the A::B::A' contig's second VCF boundary: three BND pairs for
-//! two joins. A contig now offers each of its boundaries to merging: the A::B::A' contig's other
+//! two joins. A contig offers each of its boundaries to merging: the A::B::A' contig's other
 //! boundary has the standalone contig's walls, on the same sides, and joins that junction, which
 //! is written once (its own BND pair) and counts both contigs.
 //!
@@ -333,8 +333,8 @@ fn each_join_of_a_reciprocal_with_a_shared_stretch_is_one_junction_written_once(
             );
         }
         assert_eq!(pairs.len(), 2, "two BND pairs for two joins: {ctx}");
-        // The A::B::A' contig carries both joins and is written with its reciprocal twin (audit 7
-        // C7-008), so each join's junction holds one boundary of each, plus the join's standalone
+        // The A::B::A' contig carries both joins and is written with its reciprocal twin, so
+        // each join's junction holds one boundary of each, plus the join's standalone
         // contig where one assembles: der2's alone at D = 90, both joins' at D = 80. Every contig
         // that carries a join is merged into that join's ONE junction.
         let mut merged: Vec<(&str, &str)> = rows
@@ -382,17 +382,16 @@ fn bnd_pairs_with_filter(vcf: &str) -> Vec<(String, String, (i64, i64))> {
         .collect()
 }
 
-/// C6-024 composed with C6-026 (every judged junction is written, its verdict in `FILTER`). The
-/// junction gate (`--min-junction-spanning-molecules`, independent molecules) passes one join's junction and
-/// rejects the other's (`junction_spanning`) while the A::B::A' contig carries both joins:
+/// The doubly assembled translocation with every judged junction written, its verdict in `FILTER`.
+/// The junction gate (`--min-junction-spanning-molecules`, independent molecules) passes one join's
+/// junction and rejects the other's (`junction_spanning`) while the A::B::A' contig carries both
+/// joins:
 ///
 /// - der1 40 molecules, der2 35, gate 27: the A::B::A' contig's junction (der1's join, 29
 ///   independent molecules) is the call, and writes its own join. der2's join is the A::B::A'
-///   contig's reciprocal twin (audit 7 C7-008), its own junction (25, rejected): it is written
-///   once, by the twin, with the twin's verdict. *Change after v0.1.28 (audit 8 ACC-1; Mark: B):*
-///   a call's record never deferred to a rejected one, so the call kept der2's join as a PASS
-///   record carrying der1's count beside the twin's rejected record; a join the call's own twin
-///   is now goes to the twin whatever its verdict.
+///   contig's reciprocal twin, its own junction (25, rejected): it is written
+///   once, by the twin, with the twin's verdict. A join the call's own twin is goes to the twin
+///   whatever its verdict, so the call never keeps it as a PASS record carrying der1's count.
 /// - der1 30, der2 70, gate 33: the standalone junction (der2's join, 37) is the call; the
 ///   rejected A::B::A' junction (29) writes its own join only, and the call's join is written
 ///   once, as the call.
@@ -427,8 +426,8 @@ fn a_join_a_call_shares_with_a_rejected_junction_stays_with_the_call_unless_it_i
         let other: Vec<&(String, String, (i64, i64))> =
             pairs.iter().filter(|(_, f, _)| f != "PASS").collect();
         // The rejected junction is written at its own join, under its own row's ID, as ONE
-        // boundary from its walls: a rejected junction is never decomposed for the VCF (C6-026
-        // as revised), so even the A::B::A' contig's rejected junction is `J<n>`, not `J<n>.0`,
+        // boundary from its walls: a rejected junction is never decomposed for the VCF, so
+        // even the A::B::A' contig's rejected junction is `J<n>`, not `J<n>.0`,
         // and the join the call writes is not among its boundaries at all.
         assert_eq!(other.len(), 1, "{ctx}");
         assert_eq!(other[0].1, "junction_spanning", "{ctx}");
@@ -465,15 +464,15 @@ fn tsv_rows(path: &Path) -> Vec<HashMap<String, String>> {
         .collect()
 }
 
-/// FIXREP-2 (the second trigger of RPT-2 / N-1): only a junction positively oriented AGAINST the
-/// pair is left out of the call's representative (D3). The junction of der2's join (50 molecules,
+/// Only a junction positively oriented AGAINST the
+/// pair is left out of the call's representative. The junction of der2's join (50 molecules,
 /// 33 independent) clears the junction gate (`--min-junction-spanning-molecules 30`); the junction of der1's
 /// join (45 molecules, 26 independent, own verdict PASS) does not. The gated junction is the
-/// A::B::A' contig's reciprocal twin (audit 7 C7-008); its anatomy is `undetermined` (no fragment
+/// A::B::A' contig's reciprocal twin; its anatomy is `undetermined` (no fragment
 /// links the contig's two joins), so it names no order. It reads GENEB before GENEA, which is how
-/// the contig happened to be assembled, not an order. At 3d04848 that reading excluded it as
-/// "against the pair", so the ungated junction represented the call (card, breakpoints TSV, VAF
-/// anchor) while the VCF wrote the gated one as the call's PASS record. The gated junction
+/// the contig happened to be assembled, not an order. Excluding it as "against the pair"
+/// would let the ungated junction represent the call (card, breakpoints TSV, VAF anchor) while the
+/// VCF wrote the gated one as the call's PASS record. The gated junction
 /// represents the call in every view.
 #[test]
 fn a_gated_junction_whose_anatomy_names_no_order_represents_the_call() {
@@ -593,7 +592,7 @@ fn a_gated_junction_whose_anatomy_names_no_order_represents_the_call() {
     assert_eq!(pjs[0]["junction_pass"], true, "{card}");
 }
 
-/// Audit 7 C7-045, end to end: both joins' junctions are `undetermined` A::B::A' contigs (no
+/// End to end: both joins' junctions are `undetermined` A::B::A' contigs (no
 /// fragment links the joins, and these single-end reads give no library fragment length to say
 /// one could have), so neither names an order and the call falls back to index order. With the
 /// anatomy not applied (`Orientations::apply_anatomy` emptied), each junction's transition would
@@ -613,7 +612,7 @@ fn undetermined_junctions_give_the_call_no_order() {
     }
 }
 
-/// Audit 8 ACC-2 (Mark: B). One DNA molecule carrying both joins: 60 bases of GENEB inserted into
+/// One DNA molecule carrying both joins: 60 bases of GENEB inserted into
 /// GENEA, which loses `loss` bases there (A1 | B | A2). Single-end 150-base reads tile it, and
 /// most of them read through the whole insert, so they link the two joins: the contig's anatomy
 /// is `complex`. With `swap` GENEA is on chr2 and GENEB on chr1, so the inserted gene has the
@@ -690,10 +689,10 @@ fn write_insertion(dir: &Path, loss: usize, n: usize, swap: bool) {
     }
 }
 
-/// Audit 8 ACC-2 (Mark: B): a contig whose fragments show ONE molecule carrying both of its joins
+/// A contig whose fragments show ONE molecule carrying both of its joins
 /// (anatomy `complex`) is not a reciprocal translocation. Both joins are still junctions of their
-/// own (the reciprocal twin, C7-008), but the twin names no order: the call reads GENEA (the host)
-/// to GENEB 5'->3' as before the twin, not `reciprocal`, and gene_a stays GENEA when GENEB has the
+/// own (the reciprocal twin), but the twin names no order: the call reads GENEA (the host)
+/// to GENEB 5'->3', not `reciprocal`, and gene_a stays GENEA when GENEB has the
 /// lower gene index. Outer GENEA pieces 700 bases apart, and 62 (the reciprocal shape, made
 /// complex by the reads that link the joins).
 #[test]
@@ -720,12 +719,12 @@ fn a_complex_contigs_twin_does_not_make_the_call_reciprocal() {
     }
 }
 
-/// Audit 8 ACC-1 (Mark: B): every join is written once, with its own verdict. A balanced
+/// Every join is written once, with its own verdict. A balanced
 /// translocation whose A::B::A' contig carries both joins (der1 40 molecules, der2 35), the
 /// junction gate at 27 independent molecules: der1's join (29) passes, der2's (25, the A::B::A'
 /// contig's reciprocal twin) does not. The junction TSV says der2's join does not pass, and the
-/// VCF agrees. Before, the A::B::A' contig's call kept der2's join as one of its own PASS records
-/// (carrying der1's support count) beside the twin's own rejected record.
+/// VCF agrees: the A::B::A' contig's call does not keep der2's join as one of its own PASS records
+/// beside the twin's own rejected record.
 #[test]
 fn a_join_whose_twin_fails_is_not_a_pass_record_of_the_call() {
     let [(_, d1a, d1b), (_, d2a, d2b)] = joins(90);

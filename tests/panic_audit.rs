@@ -3,9 +3,8 @@
 //! there, and every row must name a site that exists. Matched by FILE and by the quoted CALL (the
 //! site's line as written, trimmed), not by line number, so an unrelated edit above a site does not
 //! fail it, while a new site, a removed one, or a site replaced by another in the same file does
-//! (docs audit A1-16, A1-17: the guard compared per-file counts, so one site swapped for another
-//! passed, and it ignored `assert!`). `debug_assert!` is not a release-build panic and is not
-//! counted.
+//! (a per-file count would pass one site swapped for another). `debug_assert!` is not a
+//! release-build panic and is not counted.
 
 use std::path::Path;
 

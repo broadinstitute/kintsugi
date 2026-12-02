@@ -1,11 +1,11 @@
-//! Breakend molecule counts read each fragment's WHOLE footprint (audit 6 RPT-5).
+//! Breakend molecule counts read each fragment's WHOLE footprint.
 //!
 //! A bridge arm's and a named breakend's independent molecules are min(distinct footprints,
 //! distinct tags), and a footprint is where the fragment sits relative to the junction. Taken
 //! from the junction-carrying read alone, fixed-length reads that start within the copy window
 //! (`DUP_WINDOW`, 2 bp) share one footprint whatever their mates say, so distinct molecules —
 //! distinct tags, mates ending at distinct places — collapse into one. The pair path's
-//! `ContigEvidence` takes the union of every read of the fragment that places; these counts now
+//! `ContigEvidence` takes the union of every read of the fragment that places; these counts
 //! do the same.
 //!
 //! The fixture: a bridged fusion GENEA -> S -> GENEB (S on another contig) and a named breakend

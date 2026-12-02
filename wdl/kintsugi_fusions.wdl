@@ -292,7 +292,7 @@ workflow KintsugiFusions {
         Int?     fusion_repool_flips
         Int?     fusion_repool_mismatches
         # Exclude marker-foreign fragments from each contig's metrics. Requires reference_kmers,
-        # and kintsugi now REFUSES the combination without it rather than doing nothing: markers are
+        # and kintsugi REFUSES the combination without it rather than doing nothing: markers are
         # contig k-mers the reference does not contain, so with no filter there are none.
         Boolean  marker_metrics         = true
         # Exclude marker-foreign spanning molecules from each contig's SUPPORT counts (and so
@@ -376,7 +376,7 @@ workflow KintsugiFusions {
         Int      breakend_max_per_gene       = 6
         Int      bridge_max_span             = 25000
         Int      bridge_min_arm_molecules    = 4
-        # No effect (partner corroboration from SA entries was removed); accepted so existing
+        # No effect (there is no partner corroboration from SA entries); accepted so existing
         # inputs still validate, passed through only when set, and the task then warns.
         Int?     bridge_min_partner_molecules
 
@@ -404,8 +404,8 @@ workflow KintsugiFusions {
         # reference_kmers): every breakend's foreign arm is placed by its assembled foreign
         # consensus's genome-unique k-mers, looked up here. CHANGES CALLS.
         #
-        # breakend_placement: "kmer" is the only route (and the default when unset). The former
-        # "sa" route (the aligner's split-read tags) was removed; asking for it stops the task.
+        # breakend_placement: "kmer" is the only route (and the default when unset). An
+        # "sa" route (the aligner's split-read tags) is not offered; asking for it stops the task.
         File?    reference_positions
         String?  breakend_placement
 

@@ -13,7 +13,7 @@
 //! **Scope: the nuclear primary contigs** (1-22, X, Y; `fusions::is_primary_contig`), the
 //! contigs the positions sidecar is built over. The mitochondrion, alts, decoys and unplaced
 //! contigs are not examined, so "genome-wide" means these contigs: a copy of `S` on chrM does not
-//! fail the certificate (audit 6 C6-064). The recipe's FASTA (`filter-primary-contigs`) keeps
+//! fail the certificate. The recipe's FASTA (`filter-primary-contigs`) keeps
 //! chrM; the certificate does not read it.
 //!
 //! The answer is exact and exhaustive, by pigeonhole. Cut `S` into `q` disjoint pieces; one edit
@@ -317,9 +317,9 @@ pub(crate) fn certify(
 ) -> Result<Vec<Verdict>> {
     let mut out: Vec<Option<Verdict>> = vec![None; queries.len()];
     // Route 2 scans the nuclear primary contigs; with none it would scan nothing, find no copy,
-    // and PASS every tail it had to search for. *Change after v0.1.26 (audit 7 D4-2):* that
-    // empty search passed silently; it is an error, as the positions sidecar's builder already
-    // refuses such a genome (`detect_fusions` refuses it at startup too, before any work).
+    // and PASS every tail it had to search for. That empty search is an error, as the positions
+    // sidecar's builder refuses such a genome (`detect_fusions` refuses it at startup too, before
+    // any work).
     if genome.primary_contigs().is_empty() {
         anyhow::bail!(
             "the reference has no primary contigs (chr1-22, X, Y or 1-22, X, Y); the named-tail \
@@ -684,9 +684,9 @@ mod tests {
         certify(g, &[q], 2).unwrap().remove(0)
     }
 
-    /// Audit 7 D4-2: a genome with no nuclear primary contig (every name outside chr1-22, X, Y
-    /// and 1-22, X, Y) gives the seed scan nothing to scan, and every route-2 tail used to PASS
-    /// on an empty search. The certificate refuses instead, with the sidecar builder's wording.
+    /// A genome with no nuclear primary contig (every name outside chr1-22, X, Y and 1-22, X, Y)
+    /// gives the seed scan nothing to scan, so every route-2 tail would PASS on an empty search.
+    /// The certificate refuses instead, with the sidecar builder's wording.
     #[test]
     fn a_genome_without_primary_contigs_is_refused_not_passed() {
         let (g, el, p) = repeat_genome(u32::MAX);

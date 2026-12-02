@@ -297,7 +297,7 @@ fn run_sv(fx: &Fixture, out: &Path, extra: &[&str]) -> Vec<HashMap<String, Strin
         String::from_utf8_lossy(&o.stderr)
     );
     assert!(o.status.success(), "kintsugi {args:?} failed:\n{log}");
-    // Research use only (audit 7 C7-112; wording: Mark, docs audit 7e): the run's log says so,
+    // Research use only: the run's log says so,
     // and so does the file's first line, which a TSV separated from its command line still
     // carries. The header follows it.
     assert!(log.contains(NOTICE), "{log}");
@@ -468,7 +468,7 @@ fn a_bam_without_its_end_of_file_block_is_refused() {
     assert!(!out.exists(), "no output");
 }
 
-/// Audit 6 C6-029: `experimental sv` reads its input twice (the scan and the allele-fraction
+/// `experimental sv` reads its input twice (the scan and the allele-fraction
 /// pass), and on a CRAM both decode with `--reference`. The fixture's records, placed on chr1 so a
 /// CRAM of them is reference-compressed (the scan reads sequence only, so the placement changes
 /// nothing), written as BAM and as a CRAM whose own `UR:` names a deleted file, with htslib's

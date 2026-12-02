@@ -2,9 +2,8 @@
 //! the second BAM pass (`BreakpointAccumulator`, `seed_breakpoint_accumulators`,
 //! `accumulate_breakpoint_record`) and reducing it to consensus breakpoint statistics
 //! (`BreakpointStats`, `compute_breakpoint_stats`) that drive the breakpoints TSV, the junction
-//! TSV's modal counts, the VAF estimator and the HTML report's pileup. No verdict reads them:
-//! the `--max-breakpoint-std` / `--min-breakpoint-concentration` / `--min-breakpoint-distance`
-//! filters they once fed were removed. The outputs it drives are specified in docs/OUTPUTS.md
+//! TSV's modal counts, the VAF estimator and the HTML report's pileup. No verdict reads them.
+//! The outputs it drives are specified in docs/OUTPUTS.md
 //! ("Breakpoints TSV", "Junction calls TSV", "HTML report").
 
 use std::collections::HashMap;
@@ -165,8 +164,8 @@ impl BreakpointAccumulator {
     /// concatenated and chromosome votes summed; `compute_breakpoint_stats` consumes the
     /// merged multisets via medians and counts, which do not depend on the order, and a
     /// floating-point standard deviation (`bp_*_std`), which can, in its last bits, when summed
-    /// in shard order (audit 7 C7-093). No output and no verdict reads `bp_*_std` (only unit
-    /// tests do, since its filter was removed), so no output depends on the shard order.
+    /// in shard order. No output and no verdict reads `bp_*_std` (only unit tests do), so no
+    /// output depends on the shard order.
     pub(crate) fn merge(&mut self, other: BreakpointAccumulator) {
         self.spanning_reads.extend(other.spanning_reads);
         self.gene_a_single_reads.extend(other.gene_a_single_reads);
@@ -187,7 +186,7 @@ impl BreakpointAccumulator {
 /// junction. Membership is decided by `fusion_junctions::spanning_names`, which tests the
 /// read's MATCHED k-mer footprint against the contig, so it is independent of where the
 /// breakpoint sits. That independence is the whole point: the statistics computed over a
-/// claimed set are no longer selected by the quantity they go on to measure.
+/// claimed set are not selected by the quantity they go on to measure.
 ///
 /// An empty vec (or an absent label) means the pair produced no A->B contig. Nothing can
 /// be claimed, so its evidence is pooled into a single accumulator — that pair still
@@ -482,9 +481,8 @@ fn modal_cluster_count(estimates: &[i64], half_width: i64) -> usize {
 
 /// Per-fusion breakpoint consensus, derived from the spanning reads collected in a
 /// `BreakpointAccumulator`. Drives the breakpoints TSV, the junction TSV's `bp_*_modal_n`, the
-/// VAF anchor and the report; no verdict. `bp_*_std` is `None` when fewer than two reads support that side (a standard
-/// deviation is undefined); it was the input of the removed `--max-breakpoint-std` filter and
-/// is now read only by the estimator's unit tests.
+/// VAF anchor and the report; no verdict. `bp_*_std` is `None` when fewer than two reads support
+/// that side (a standard deviation is undefined); it is read only by the estimator's unit tests.
 #[derive(Clone)]
 pub(crate) struct BreakpointStats {
     pub(crate) gene_a_idx: u32,
@@ -492,18 +490,17 @@ pub(crate) struct BreakpointStats {
     pub(crate) chrom_a: String,
     pub(crate) chrom_b: String,
     /// Consensus breakpoint on each side, **0-based** — the median over that side's estimates,
-    /// which now share one coordinate origin (see [`SpanningReadData::pos`]). The VAF path already
-    /// consumed these as 0-based (`derive_junction_anchor` fetches with them and compares against
-    /// `record.pos()`/`cigar().end_pos()`, both 0-based), so this is the origin the rest of the
-    /// caller was written against. NOTE the `--fusion-junction-calls` TSV reports its own,
+    /// which share one coordinate origin (see [`SpanningReadData::pos`]). The VAF path consumes
+    /// these as 0-based (`derive_junction_anchor` fetches with them and compares against
+    /// `record.pos()`/`cigar().end_pos()`, both 0-based), the origin the rest of the caller is
+    /// written against. NOTE the `--fusion-junction-calls` TSV reports its own,
     /// independently derived `breakpoint_a`/`breakpoint_b` as 1-BASED; the two columns are not
     /// directly comparable without accounting for that.
     pub(crate) bp_a: Option<f64>,
     pub(crate) bp_a_n: usize,
     /// Spread of a side's estimates (standard deviation, bp; `None` below two estimates). Not an
-    /// output and read by nothing outside the estimator's own unit tests: it used to choose the
-    /// junction that represents a pair (the tightest); a pair's junctions are now listed by
-    /// strength (`assemble::representative_junction`, audit 6 C6-023), without the alignment.
+    /// output and read by nothing outside the estimator's own unit tests: a pair's junctions are
+    /// listed by strength (`assemble::representative_junction`), without the alignment.
     #[cfg(test)]
     pub(crate) bp_a_std: Option<f64>,
     pub(crate) bp_b: Option<f64>,
@@ -585,19 +582,18 @@ pub(crate) fn compute_breakpoint_stats<HS: std::hash::BuildHasher + Sync>(
     let same_chrom = chrom_a == chrom_b;
     // Each estimate is tagged with whether it came from a SPANNING read (true) or a
     // single-gene concordant mate (false), so `strong_concordant_support` can count the
-    // independent (non-spanning) evidence on each side exactly. It previously subtracted
-    // `n_spanning` — a whole-call total, over both sides and before both the chromosome
-    // filter and clustering — from a per-side post-clustering count, which over-removed.
+    // independent (non-spanning) evidence on each side exactly. Subtracting `n_spanning` — a
+    // whole-call total, over both sides and before both the chromosome filter and clustering —
+    // from a per-side post-clustering count would over-remove.
     let mut bp_a_estimates: Vec<(i64, bool)> = Vec::new();
     let mut bp_b_estimates: Vec<(i64, bool)> = Vec::new();
     // `ref_a`/`ref_b` are already reference coordinates in the same 0-based origin as the
     // concordant-mate estimates appended below, which is what lets the two sources share
-    // these vectors. They were `sd.pos + <SEQ offset>` until the audit's §2.1: that added a
-    // read-space offset to a reference coordinate, so every estimate from a leading-clipped
-    // read — i.e. every junction read whose retained partner is the clipped-past one — landed
-    // `clip_start` bases downstream. Because shearing varies the clip length read to read,
-    // that displaced the median AND manufactured spread in `bp_*_std`, which the
-    // (since removed) `--max-breakpoint-std` and `asym_anchor_std` gates read.
+    // these vectors. Not `sd.pos + <SEQ offset>`: that adds a read-space offset to a reference
+    // coordinate, so every estimate from a leading-clipped read — i.e. every junction read
+    // whose retained partner is the clipped-past one — would land `clip_start` bases
+    // downstream. Because shearing varies the clip length read to read, that would displace the
+    // median AND manufacture spread in `bp_*_std`.
     for sd in &acc.spanning_reads {
         if sd.chrom == chrom_a && (!same_chrom || sd.a_matched) {
             if let Some(est) = sd.ref_a {
@@ -677,15 +673,13 @@ pub(crate) fn compute_breakpoint_stats<HS: std::hash::BuildHasher + Sync>(
     // reads (a gene's native locus, or paralogs) are excluded by the chrom filter;
     // deep-body mates kilobases away are trimmed by the clustering step below.
     //
-    // This used to key on the a/b LABEL (gene-A => aln_end, gene-B => aln_start), which is
-    // wrong twice over: the label is `gene_index` order (an index rebuild renumbers it, so
-    // the SAME gene's mates got handed the opposite edge), and the label carries no strand
-    // information, so a '-'-strand 3' partner was given aln_start when its junction is at
-    // aln_end. For a '+'-strand 5' partner and a '-'-strand 3' partner, the 3' partner's mates
-    // cluster on the breakpoint at aln_end but scatter at aln_start (by up to the read's
-    // reference span), so the std swings on byte-identical reads — enough to flip a
-    // borderline call across the consensus gate. The old code got the '-'-strand partner
-    // right only when it happened to draw the lower gene_index.
+    // Not keyed on the a/b LABEL (gene-A => aln_end, gene-B => aln_start), which is wrong
+    // twice over: the label is `gene_index` order (an index rebuild renumbers it, so the SAME
+    // gene's mates would get the opposite edge), and the label carries no strand information,
+    // so a '-'-strand 3' partner would get aln_start when its junction is at aln_end. For a
+    // '+'-strand 5' partner and a '-'-strand 3' partner, the 3' partner's mates cluster on the
+    // breakpoint at aln_end but scatter at aln_start (by up to the read's reference span), so
+    // the std would swing on byte-identical reads.
     // See the order-invariance test in tests/integration.rs.
     for sg in &acc.gene_a_single_reads {
         if sg.chrom == chrom_a {
@@ -716,7 +710,7 @@ pub(crate) fn compute_breakpoint_stats<HS: std::hash::BuildHasher + Sync>(
     // so a few distant reads (deep-body concordant mates, paralog hits) cannot move the
     // reported breakpoint of an otherwise tight, well-supported junction. A genuinely
     // scattered (non-consensus) signal has no dominant cluster; nothing fails on it (the
-    // std is read only by unit tests; the filter that once read it was removed).
+    // std is read only by unit tests).
     let bp_a_tagged = cluster_around_median_tagged(&bp_a_estimates, BREAKPOINT_CLUSTER_WINDOW);
     let bp_b_tagged = cluster_around_median_tagged(&bp_b_estimates, BREAKPOINT_CLUSTER_WINDOW);
     // Concordant (non-spanning) survivors per side — the independent evidence.
@@ -904,7 +898,7 @@ mod tests {
         spans_1.append(&mut spans_2);
         let acc = mk_acc(spans_1);
 
-        // Pooled, as the caller used to do it: one bimodal distribution.
+        // Pooled: one bimodal distribution.
         let pooled = compute_breakpoint_stats(&acc, &idx, None);
         let pooled_std = pooled.bp_b_std.expect("pooled side B should have a spread");
         assert!(
@@ -1177,12 +1171,10 @@ mod tests {
     /// instead would prove nothing: hand-built fixtures carry whatever origin the test
     /// chose, so the reduction agrees with itself either way.
     ///
-    /// This test used to compare the spanning and single-gene branches against each other,
-    /// because both fed the same `bp_*_estimates` vectors and `pos` was once 1-based while
-    /// `aln_start` was 0-based — putting every concordant estimate exactly 1 bp off. Under
-    /// the ownership rule concordant mates no longer accumulate at all, so there is no
-    /// second branch left to disagree with. If `concordant_targets` is ever made non-empty,
-    /// restore that comparison with it.
+    /// Under the ownership rule concordant mates do not accumulate at all, so there is no
+    /// single-gene branch to compare the spanning branch against. If `concordant_targets` is
+    /// ever made non-empty, compare the two: both feed the same `bp_*_estimates` vectors, so
+    /// an origin mismatch would put every concordant estimate exactly 1 bp off.
     #[test]
     fn spanning_read_votes_are_zero_based_reference_coordinates() {
         use rust_htslib::bam::record::{Cigar, CigarString};
@@ -1366,14 +1358,13 @@ mod tests {
         assert_eq!(read_offset_to_ref(&ins, 2_000, 60), Some(2_050));
     }
 
-    /// The canonical junction geometry, and the one §2.1 of the audit is about.
+    /// The canonical junction geometry for a leading soft clip.
     ///
     /// A fusion's junction reads are sheared at different points, so the partner-sequence
     /// prefix — and therefore the leading soft clip — differs read to read. Adding the raw
     /// SEQ offset to `record.pos()` makes every estimate land `clip_start` bases past the
     /// junction, which both DISPLACES the median and injects the clip-length spread into
-    /// `bp_*_std`, the quantity the (since removed) `--max-breakpoint-std` and `asym_anchor_std`
-    /// gates read.
+    /// `bp_*_std`.
     ///
     /// Asserting `std == 0` is the load-bearing half: these reads agree exactly on the
     /// junction, so any spread at all is manufactured by the arithmetic.
@@ -1487,13 +1478,13 @@ mod tests {
     }
 
     /// A k-mer that STARTS inside the aligned span but runs off into the trailing soft clip
-    /// has no reference coordinate for its far end, so that read now casts no vote for that
+    /// has no reference coordinate for its far end, so that read casts no vote for that
     /// side rather than voting a position up to `k - 1` bp past the junction.
     ///
-    /// This is a deliberate behaviour change and the one judgment call in the §2.1 fix. The
-    /// same reads were already excluded on the same-chromosome path (`fits` requires the
-    /// k-mer to fit ENTIRELY inside the matched span, and `a_matched`/`b_matched` gate on it);
-    /// inter-chromosomal calls previously kept them with the overshoot baked in. Note the
+    /// A deliberate judgment call. The same reads are excluded on the same-chromosome path
+    /// (`fits` requires the k-mer to fit ENTIRELY inside the matched span, and
+    /// `a_matched`/`b_matched` gate on it); inter-chromosomal calls exclude them too rather
+    /// than keep them with the overshoot baked in. Note the
     /// caveat at the `a_matched` consult site: applying the WHOLE-block requirement
     /// unconditionally costs a borderline call votes it needs. This is
     /// the narrower condition — only the single offset actually used must be placed — so a

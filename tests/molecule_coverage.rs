@@ -1,4 +1,4 @@
-//! Assembly coverage counts OBSERVATIONS, not reads (C6-010).
+//! Assembly coverage counts OBSERVATIONS, not reads.
 //!
 //! An observation is one molecule read from one of its two ends. Copies of one read (an
 //! unflagged duplicate, a same-UMI family member, an untagged copy at the same footprint, the
@@ -8,11 +8,11 @@
 //!
 //! A GENEA::GENEB fusion rests on three molecules whose GENEB parts are 24, 25 and 60 bases.
 //! Only one molecule reaches far into GENEB. Read once, it leaves a 3-k-mer GENEB arm in the
-//! assembled core (k-mers carried twice) and the contig is `shortarm`. The k-mer coverage the walk
-//! reads used to count READS, so an unflagged copy of that one read lifted its private k-mers to
-//! coverage 2, extended the arm past the floor and turned the contig `PASS`, while every molecule
-//! count stayed at 3. Copies now collapse, so the verdict cannot depend on whether a duplicate was
-//! flagged. A fragment read from both ends still carries its overlap twice, as it always did.
+//! assembled core (k-mers carried twice) and the contig is `shortarm`. Were the k-mer coverage
+//! the walk reads a count of READS, an unflagged copy of that one read would lift its private
+//! k-mers to coverage 2, extend the arm past the floor and turn the contig `PASS`, while every
+//! molecule count stays at 3. Copies collapse, so the verdict cannot depend on whether a duplicate
+//! was flagged. A fragment read from both ends carries its overlap twice.
 //!
 //! Tagged reads collapse only when they also start within `DUP_WINDOW` at the same molecule end:
 //! two fragments that share a UMI but start elsewhere are two observations (a UMI collision).

@@ -18,8 +18,7 @@ use super::AsmRead;
 pub(crate) struct PairContigMetrics {
     /// Longest assembled contig for the pair — the `contig_len` column.
     pub(crate) max_len: i64,
-    /// Read-vs-contig agreement on the call's contig: its representative junction's (audit 7
-    /// C7-013), else, with no representative junction, [`representative_contig`]'s. Not
+    /// Read-vs-contig agreement on the call's contig: its representative junction's, else, with no representative junction, [`representative_contig`]'s. Not
     /// necessarily the contig `max_len` measures: a pair that bridged a short junction and also
     /// assembled a long single-gene arm reports the junction's agreement and the arm's length.
     pub(crate) mm: crate::fusion_report::AlignStats,
@@ -27,8 +26,7 @@ pub(crate) struct PairContigMetrics {
 
 /// Index of a pair's fall-back contig: junction-bearing first, then longest, then lowest ordinal.
 /// Used only for a pair with no representative junction; a call is otherwise described by its
-/// representative junction's contig (audit 7 C7-013). `None` when nothing assembled above the
-/// k-mer floor.
+/// representative junction's contig. `None` when nothing assembled above the k-mer floor.
 pub(super) fn representative_contig(
     contigs: &[crate::fusion_assembly::FusionContig],
     k: usize,
@@ -46,27 +44,24 @@ pub(super) fn representative_contig(
         })
 }
 
-/// The junctions a pair's breakpoints may be read from (F-015), by index in the pair's
+/// The junctions a pair's breakpoints may be read from, by index in the pair's
 /// `JunctionCall` order: its PASS junctions not oriented AGAINST it, those whose own 5'->3' order
 /// (`own`) is the pair's (`pair`) and those with no order of their own (a contig reading one gene
-/// in sense and the other antisense, or an unplaced run: D3). `own` is what each junction says
+/// in sense and the other antisense, or an unplaced run). `own` is what each junction says
 /// about the pair's order (`Orientations::junction_order`), not its contig's raw first A->B
 /// transition: a junction whose anatomy is `undetermined` (it may carry either order) or
-/// `reciprocal` (both) names none (`None`), so it is never against the pair (FIXREP-2). Every
-/// PASS junction is eligible when the pair
-/// has no order (none of them oriented, or two that disagree, as on a balanced reciprocal
-/// translocation), or when no PASS junction carries the pair's order (D2); every junction when
-/// none passes, so a pair that is not a call still has a breakpoints row. A pair with a junction
-/// therefore always has one to be represented by. A junction that did not pass never sets a
-/// call's breakpoints, and neither does the reciprocal of the junction that sets the pair's
-/// order. (The pair's order is voted by its PASS junctions' own orders, so a pair whose order no
-/// PASS junction carries does not arise from a run; D2 keeps the rule total.) Chosen after the
-/// verdicts, from them; no verdict reads the result.
+/// `reciprocal` (both) names none (`None`), so it is never against the pair. Every PASS junction
+/// is eligible when the pair has no order (none of them oriented, or two that disagree, as on a
+/// balanced reciprocal translocation), or when no PASS junction carries the pair's order; every
+/// junction when none passes, so a pair that is not a call still has a breakpoints row. A pair
+/// with a junction therefore always has one to be represented by. A junction that did not pass
+/// never sets a call's breakpoints, and neither does the reciprocal of the junction that sets
+/// the pair's order. (The pair's order is voted by its PASS junctions' own orders, so a pair
+/// whose order no PASS junction carries does not arise from a run; the rule covers it to stay
+/// total.) Chosen after the verdicts, from them; no verdict reads the result.
 ///
-/// Until D2/D3 only the PASS junctions carrying the pair's order were eligible: a junction with
-/// no order of its own was left out however strong (so one below the spanning gate could
-/// represent a call one of whose junctions cleared it), and a pair whose order no PASS junction
-/// carried had no representative at all.
+/// A junction with no order of its own is eligible: leaving it out, however strong, would let
+/// one below the spanning gate represent a call one of whose junctions cleared it.
 pub(super) fn breakpoint_junctions(
     pass: &[bool],
     own: &[super::contig_geometry::FivePrime],
@@ -78,9 +73,9 @@ pub(super) fn breakpoint_junctions(
     }
     let order = |j: usize| own.get(j).copied().flatten();
     match pair {
-        // D2: no PASS junction carries the pair's order.
+        // No PASS junction carries the pair's order: every PASS junction.
         Some(o) if passing.iter().all(|&j| order(j) != Some(o)) => passing,
-        // D3: only a junction oriented against the pair is left out.
+        // Only a junction oriented against the pair is left out.
         Some(o) => passing
             .into_iter()
             .filter(|&j| order(j) != Some(!o))
@@ -90,7 +85,7 @@ pub(super) fn breakpoint_junctions(
 }
 
 /// How strong one junction's evidence is, for [`representative_junction`]. Ranked only by
-/// [`rank_key`], which puts the pair's order between the gate and the molecule counts (CRIT-1);
+/// [`rank_key`], which puts the pair's order between the gate and the molecule counts;
 /// deliberately not `Ord`, so nothing can rank junctions by these fields alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct JunctionStrength {
@@ -106,20 +101,21 @@ pub(super) struct JunctionStrength {
 
 /// The ONE junction that represents a pair in every pair-level view: the call card's
 /// breakpoints, the breakpoints TSV, the report's pair-level modal block, the VAF anchor
-/// (audit 6 C6-023) and, for a PASS call none of whose junctions clears the spanning gate, the
-/// VCF's call record (`FILTER=junction_span`) and the junction its anatomy is computed for (D1).
+/// and, for a PASS call none of whose junctions clears the spanning gate, the VCF's call record
+/// (`FILTER=junction_span`) and the junction its anatomy is computed for.
 /// Computed once, in `listed_junctions`, and handed to each; for a gate-failed call whose
 /// representative does not decompose, phase 2 hands on the next of [`ranked_junctions`] that
-/// does instead (critic X-1). Among the junctions [`breakpoint_junctions`] allows, the first by
+/// does instead. Among the junctions [`breakpoint_junctions`] allows, the first by
 /// [`rank_key`]: gated, then carrying the pair's order, then independent molecules, then
-/// spanning fragments (CRIT-1); a tie keeps the earlier junction (`JunctionCall` order,
-/// dominant first). Nothing it reads comes from an alignment, so the same reads aligned or not give the
-/// same junction. Chosen after the verdicts, from them; no verdict reads the result.
+/// spanning fragments; a tie keeps the earlier junction (`JunctionCall` order, dominant first).
+/// Nothing it reads comes from an alignment, so the same reads aligned or not give the same
+/// junction. Chosen after the verdicts, from them; no verdict reads the result.
 ///
-/// It used to be two rules: the card took the strongest passing junction, the other views the
-/// one whose alignment-derived breakpoint estimates spread least, so a strong junction with
-/// scattered concordant mates and a weak one with a few clean split reads put two junctions
-/// under one heading, and which one the breakpoints TSV described depended on the aligner.
+/// One rule for every view: were the card to take the strongest passing junction and the other
+/// views the one whose alignment-derived breakpoint estimates spread least, a strong junction
+/// with scattered concordant mates and a weak one with a few clean split reads would put two
+/// junctions under one heading, and which one the breakpoints TSV described would depend on the
+/// aligner.
 pub(super) fn representative_junction(
     pass: &[bool],
     own: &[super::contig_geometry::FivePrime],
@@ -133,7 +129,7 @@ pub(super) fn representative_junction(
 /// them: strongest first by [`rank_key`], a tie keeping the earlier junction. Its first is the
 /// representative. For a PASS call none of whose junctions clears the spanning gate the rest are
 /// the fall-backs, in order, when the representative does not decompose against the reference
-/// (critic X-1: `fusions::mod` phase 2).
+/// (`fusions::mod` phase 2).
 pub(super) fn ranked_junctions(
     pass: &[bool],
     own: &[super::contig_geometry::FivePrime],
@@ -148,25 +144,25 @@ pub(super) fn ranked_junctions(
     out
 }
 
-/// THE REPRESENTATIVE RANK (CRIT-1), one key for every place junctions of a pair are ranked (the
-/// representative and its X-1 fall-backs, [`ranked_junctions`]; the order the pair-level views
+/// THE REPRESENTATIVE RANK, one key for every place junctions of a pair are ranked (the
+/// representative and its fall-backs, [`ranked_junctions`]; the order the pair-level views
 /// list the gated junctions after it, `fusions::mod`), compared as a tuple, larger first:
 ///
 /// 1. `gated_pass`: the junction gate (its own verdict plus the spanning floor);
 /// 2. carries the pair's order: its own 5'->3' order (`own`, what its anatomy says,
 ///    `Orientations::junction_order`) is the pair's (`pair`). A junction with no order of its own
 ///    (an `undetermined` or `reciprocal` anatomy, a sense/antisense contig, an unplaced run) is
-///    eligible (D3, FIXREP-2) but ranks below a gated one that names the order the call is
+///    eligible but ranks below a gated one that names the order the call is
 ///    reported in; with no pair order, no junction carries it and this key ties;
 /// 3. `n_independent`, then 4. `n_spanning`.
 ///
-/// Why the order sits between the gate and the counts: FIXREP-2 let a gated junction whose
-/// anatomy names no order compete, so that a call whose only gated junction is `undetermined`
-/// is represented by it, not by an ungated one (the gate still ranks first). Ranked on counts
-/// alone, that also moved the representative of every reciprocal call whose junctions all clear
-/// the gate: the `A::B::A'` contig's `undetermined` junction, usually the larger, displaced the
-/// junction that carries the call's order from the card and the breakpoints TSV, while calls
-/// and VCF were unchanged (CRIT-1).
+/// Why the order sits between the gate and the counts: a gated junction whose anatomy names no
+/// order competes, so that a call whose only gated junction is `undetermined` is represented by
+/// it, not by an ungated one (the gate ranks first). Ranked on counts alone, that would also move
+/// the representative of every reciprocal call whose junctions all clear the gate: the
+/// `A::B::A'` contig's `undetermined` junction, usually the larger, would displace the junction
+/// that carries the call's order from the card and the breakpoints TSV, while calls and VCF
+/// stayed the same.
 pub(super) fn rank_key(
     j: usize,
     own: &[super::contig_geometry::FivePrime],
@@ -220,7 +216,7 @@ pub(super) fn build_junctions<S1: std::hash::BuildHasher>(
         };
         let walls = |ci: usize| geometry.contig(*pk, ci).walls();
         // Each contig's further boundaries (the reciprocal join of an `A::B::A'` contig), each
-        // with its own walls: a join is one junction however many contigs carry it (C6-024).
+        // with its own walls: a join is one junction however many contigs carry it.
         let further = |ci: usize| geometry.further(*pk, ci).to_vec();
         let interval = |ci: usize| {
             let g = geometry.contig(*pk, ci);
@@ -263,8 +259,7 @@ pub(super) fn build_junctions<S1: std::hash::BuildHasher>(
     out
 }
 
-/// Emit each reciprocal sandwich contig's twin beside it (audit 7 C7-008,
-/// `fusion_assembly::reciprocal_twin`): a contig through both joins of a reciprocal
+/// Emit each reciprocal sandwich contig's twin beside it (`fusion_assembly::reciprocal_twin`): a contig through both joins of a reciprocal
 /// translocation is a junction contig for each join, so every join gets its own junction, row,
 /// evidence and verdict, whichever strand the assembler stored the contig on. Runs once, after
 /// repool and before anything measures the contigs. The twin follows its original, with
@@ -328,11 +323,11 @@ pub(super) fn add_reciprocal_twins<HS: std::hash::BuildHasher + Sync>(
 
 /// The ownership map: per fusion label, which molecules claim each of its contigs.
 ///
-/// Only the spanning sets carry over. The junctions' `bp_a`/`bp_b` used to come with
-/// them, because concordant mates were attributed to whichever breakpoint they sat
-/// nearest — select by nearness to X, then measure spread about X, and the spread is
-/// small by construction. Claiming by k-mer membership needs no breakpoint at all, which
-/// is what makes the resulting statistics legitimate rather than circular.
+/// Only the spanning sets carry over, not the junctions' `bp_a`/`bp_b`: attributing
+/// concordant mates to whichever breakpoint they sit nearest would select by nearness to X,
+/// then measure spread about X, and the spread would be small by construction. Claiming by
+/// k-mer membership needs no breakpoint at all, which is what makes the resulting statistics
+/// legitimate rather than circular.
 pub(super) fn claim_map_from(
     junctions: &HashMap<(u32, u32), Vec<crate::fusion_junctions::JunctionCall>>,
     fusion_label: &HashMap<(u32, u32), String>,
@@ -559,10 +554,10 @@ const REPOOL_REFINE_ROUNDS: usize = 3;
 /// By FRAGMENT (A12): a molecule's reads move as one, to the side their combined fit favours
 /// (`fusion_report::assign_fragments_to_contigs`: the read competition the caller already uses to
 /// decide which contig owns a read, applied to the sum of the mates' fits). The seed splits whole
-/// fragments; assigning each read on its own let a molecule's mates end in different pools, and
-/// a mate that covers nothing the two contigs differ at could be pulled away from the mate that
-/// does. A fragment the competition awards both contigs (a fit that good on both is evidence for
-/// both) is in both pools, as such a read always was.
+/// fragments; assigning each read on its own would let a molecule's mates end in different
+/// pools, and a mate that covers nothing the two contigs differ at could be pulled away from the
+/// mate that does. A fragment the competition awards both contigs (a fit that good on both is
+/// evidence for both) is in both pools.
 fn refine_assign(
     ca: &[u8],
     cb: &[u8],
@@ -632,7 +627,7 @@ fn same_contig(a: &[u8], b: &[u8], k: usize) -> bool {
 }
 
 /// Whether a repool split may replace the junction contig it splits: only when at least one side
-/// rebuilt a contig that carries a junction (audit A13). Arms alone would remove the pair's
+/// rebuilt a contig that carries a junction. Arms alone would remove the pair's
 /// junction from the output.
 fn split_keeps_a_junction(sides: &[Vec<crate::fusion_assembly::FusionContig>]) -> bool {
     sides.iter().flatten().any(|c| c.junction_pos.is_some())
@@ -696,8 +691,8 @@ pub(super) struct RepoolCounts {
 ///
 /// The original is kept instead in three cases: when both sides rebuild the same sequence
 /// ([`same_contig`], counted as `splits_cancelled`), when neither side rebuilds a junction contig
-/// ([`split_keeps_a_junction`], counted as `splits_lost_junction`, audit A13), and when a contig
-/// would still split at `REPOOL_MAX_DEPTH` (counted as `hit_depth_cap`). The A13 case matters
+/// ([`split_keeps_a_junction`], counted as `splits_lost_junction`), and when a contig
+/// would still split at `REPOOL_MAX_DEPTH` (counted as `hit_depth_cap`). The second case matters
 /// because replacing a junction contig with arms alone removes the pair's junction from the
 /// output, and the call falls to `nocontig` with nothing to say a split caused it.
 ///
@@ -746,7 +741,7 @@ pub(super) fn repool_foreign_fragments<HS: std::hash::BuildHasher + Sync>(
             .iter()
             .map(|s| fusion_layout_track(s, k, &index.kmer_to_gene, pk.0, pk.1))
             .collect();
-        // Coverage counts observations here as in the first assembly (C6-010): a sub-pool keeps
+        // Coverage counts observations here as in the first assembly: a sub-pool keeps
         // each read's observation from the whole pair pool, so a split cannot count one
         // observation twice either.
         let observation = super::molecules::assembly_observations(reads, k);
@@ -1004,14 +999,12 @@ pub(super) fn repool_foreign_fragments<HS: std::hash::BuildHasher + Sync>(
 
 /// Assemble every candidate pair's contigs ONCE, up front.
 ///
-/// Three call sites used to do this independently — the contigs FASTA writer, the
-/// HTML report, and the junction caller — each rebuilding the same de Bruijn graph
-/// from the same reads with identical arguments, so a single run could assemble the
-/// same pair three times.
+/// The contigs FASTA writer, the HTML report and the junction caller all read this one
+/// assembly rather than each rebuilding the same de Bruijn graph from the same reads.
 ///
 /// Sharing one assembly is also the precondition for junction-level calling: the
 /// junctions have to exist before breakpoint estimates or filters can be attributed
-/// to them, which is exactly what running assembly last used to prevent.
+/// to them, which running assembly last would prevent.
 pub(super) fn assemble_all<HS: std::hash::BuildHasher + Sync>(
     contig_reads: &HashMap<(u32, u32), Vec<AsmRead>>,
     index: &FusionIndex<HS>,
@@ -1032,7 +1025,7 @@ pub(super) fn assemble_all<HS: std::hash::BuildHasher + Sync>(
         // is through `observation` below, which is decided on each read's insert.
         let seqs: Vec<&[u8]> = reads.iter().map(|r| r.seq.as_slice()).collect();
         // Which reads are one observation (one molecule read from one end), so a k-mer's
-        // coverage counts observations (C6-010): copies of a read collapse, a fragment's two
+        // coverage counts observations: copies of a read collapse, a fragment's two
         // mates stay two, even when both read through into one tail.
         let observation = super::molecules::assembly_observations(reads, k);
         let lookup = |kmer: u64| index.kmer_to_gene.get(&kmer).copied();
@@ -1080,8 +1073,7 @@ pub(super) fn assemble_all<HS: std::hash::BuildHasher + Sync>(
                 boundary_scan,
             )
         };
-        // Each contig's permanent ID: its ordinal as assembled, the seams' numbering (audit 8
-        // G3-5). Later passes reorder and rebuild the list; the ID stays with the contig.
+        // Each contig's permanent ID: its ordinal as assembled, the seams' numbering. Later passes reorder and rebuild the list; the ID stays with the contig.
         let mut contigs = contigs;
         for (i, c) in contigs.iter_mut().enumerate() {
             c.assembly_id = Some(i);
@@ -1284,12 +1276,11 @@ mod breakpoint_representative_tests {
 
     /// An oriented pair is represented by a PASS junction not oriented against it: one that
     /// orients it, or one with no order of its own (its contig reads one gene in sense and the
-    /// other antisense), which is eligible beside them (D3). Only a PASS junction oriented
-    /// AGAINST the pair is left out: the reciprocal never sets a call's breakpoints. (Until D3 a
-    /// PASS junction with no order of its own was left out too, however strong, so a weaker
-    /// junction below the spanning gate could represent a call one of whose junctions cleared
-    /// it.) Eligible is not equal: among gated junctions the one carrying the pair's order ranks
-    /// first (CRIT-1), so the unoriented junction represents the pair only when it alone clears
+    /// other antisense), which is eligible beside them. Only a PASS junction oriented AGAINST the
+    /// pair is left out: the reciprocal never sets a call's breakpoints. (Leaving out a PASS
+    /// junction with no order of its own would let a weaker junction below the spanning gate
+    /// represent a call one of whose junctions cleared it.) Eligible is not equal: among gated
+    /// junctions the one carrying the pair's order ranks first, so the unoriented junction represents the pair only when it alone clears
     /// the gate.
     #[test]
     fn an_oriented_pair_reads_every_junction_not_oriented_against_it() {
@@ -1328,11 +1319,11 @@ mod breakpoint_representative_tests {
         );
     }
 
-    /// D2. A pair with an order that none of its PASS junctions carries (each is oriented
+    /// A pair with an order that none of its PASS junctions carries (each is oriented
     /// against it) still has a representative: every PASS junction is eligible, as when the pair
     /// has no order. A PASS call with a junction never loses its representative, so it never
     /// vanishes from the views that read it (the card, the breakpoints TSV, the VCF's call
-    /// record). Until D2 the eligible set was empty and the representative `None`.
+    /// record).
     #[test]
     fn a_pair_whose_order_no_pass_junction_carries_keeps_a_representative() {
         let st = [s(false, 4, 12), s(false, 8, 8)];
@@ -1367,7 +1358,7 @@ mod breakpoint_representative_tests {
                         let st: Vec<JunctionStrength> = (0..n).map(|j| s(false, j, 1)).collect();
                         let rep = representative_junction(&pass, &own, pair, &st);
                         let what = format!("pass {pass:?} own {own:?} pair {pair:?}");
-                        // The fall-back order (X-1) leads with the representative and holds
+                        // The fall-back order leads with the representative and holds
                         // exactly the eligible junctions.
                         let ranked = ranked_junctions(&pass, &own, pair, &st);
                         assert_eq!(ranked.first().copied(), rep, "{what}");
@@ -1410,14 +1401,13 @@ mod breakpoint_representative_tests {
         assert_eq!(rep(&[s(true, 5, 6), s(true, 5, 6), s(true, 5, 6)]), Some(0));
     }
 
-    /// CRIT-1, the tiered rank: gated, then carrying the pair's order, then independent
+    /// The tiered rank: gated, then carrying the pair's order, then independent
     /// molecules, then spanning fragments. A reciprocal call whose junctions all clear the gate:
     /// the `A::B::A'` contig's junction (anatomy `undetermined`, so its own order is `None`) has
-    /// the most molecules, and the junction that carries the pair's order still represents it,
-    /// as it did before FIXREP-2 made the undetermined junction eligible. The reciprocal (oriented
-    /// against the pair) is never the representative while one carries the order (D3). A gated
-    /// undetermined junction still outranks an ungated one carrying the order (FIXREP-2). Among
-    /// junctions that tie on the first two keys the counts decide, as before.
+    /// the most molecules, and the junction that carries the pair's order represents it. The
+    /// reciprocal (oriented against the pair) is never the representative while one carries the
+    /// order. A gated undetermined junction outranks an ungated one carrying the order. Among
+    /// junctions that tie on the first two keys the counts decide.
     #[test]
     fn a_gated_junction_carrying_the_pairs_order_outranks_a_stronger_one_naming_none() {
         let own = [None, Some(true), Some(false)];
@@ -1432,7 +1422,7 @@ mod breakpoint_representative_tests {
             representative_junction(&pass, &own, Some(true), &st),
             Some(1)
         );
-        // FIXREP-2 kept: the gate ranks above the order.
+        // The gate ranks above the order.
         let st2 = [s(true, 90, 120), s(false, 30, 40), s(true, 60, 70)];
         assert_eq!(
             representative_junction(&pass, &own, Some(true), &st2),
@@ -1518,9 +1508,9 @@ mod repool_refine_tests {
     /// one site further on (220). Molecule `m`'s first mate reads B's five sites (so it places
     /// on B alone: no 23-mer of it is A's), and its second mate reads A's base at the lone site,
     /// so on its own it fits A better (B loses the 23 k-mers over that site). Read by read, the
-    /// mates were split: the first to B, the second to A. By fragment, the first mate's
+    /// mates would be split: the first to B, the second to A. By fragment, the first mate's
     /// evidence decides for the pair, and both go to B. A molecule placing on neither contig
-    /// stays with side A whole; a one-read fragment is assigned as its read always was.
+    /// stays with side A whole; a one-read fragment is assigned as its read is.
     #[test]
     fn a_molecules_mates_stay_in_one_pool() {
         let k = 23;
@@ -1532,7 +1522,7 @@ mod repool_refine_tests {
         let reads = vec![
             read("m", 1, cb[20..120].to_vec()),
             read("m", 2, crate::fusions::revcomp(&ca[180..280])),
-            // An unpaired read of A's lone site: A alone, as before.
+            // An unpaired read of A's lone site: A alone.
             read("u", 0, ca[180..280].to_vec()),
             // A molecule from neither contig.
             read("x", 1, gen_seq(100, 11)),

@@ -25,8 +25,7 @@
 //!    read is a candidate when a run of 8..3k genome-novel k-mers sits within 25 positions of
 //!    the gene block on a qualifying side (the longest such run wins; the first in the read on a
 //!    tie). The anchor and the block are the breakend path's: `--min-anchor-kmers` (3) and
-//!    `--breakend-min-straddle-block` (8) (`NameParams::min_anchor`, `min_block`; *change after
-//!    v0.1.29:* they were fixed here at those values, and the flags did not reach this path).
+//!    `--breakend-min-straddle-block` (8) (`NameParams::min_anchor`, `min_block`).
 //! 2. **Clusters.** Cross-gene technical novelty is struck (a novel k-mer in candidates of more
 //!    than `CROSS_GENE_MAX` genes; a candidate left with fewer than 8 is dropped) and candidates
 //!    are clustered by shared 8-windows of straddle k-mers per gene (B2's union, shared with the
@@ -34,24 +33,22 @@
 //!    lower median of its members' walls on the majority contig and side) lie within 2 bases,
 //!    and whose longest gene-left straddles overlap EXACTLY by >= 15 bases, are merged (the same
 //!    junction seen from both sides). The breakend path's B3b allows one mismatch in that
-//!    overlap (audit 7 C7-014); this merge does not.
+//!    overlap; this merge does not.
 //! 3. **Tail.** A cluster whose members carry fewer distinct tags plus untagged fragments than
 //!    `--breakend-name-min-molecules` cannot reach the support floor and is dropped first, with
 //!    no row (the log's `n_kept` counts the clusters kept). Members at the cluster's modal wall
-//!    (the wall the most molecules hold), oriented gene-left, are piled up from the first foreign base while >= 2 molecules vote and one base
-//!    has the most votes (a molecule votes its reads' strict-majority base; a tie for the most
-//!    stops the pileup, audit 7 C7-056; audit 8 G1-5; *change after v0.1.28, audit 8 G5-1:* reads
-//!    voted, so two copies of one molecule could seed a base); the tail is then walked
-//!    outward over every read of the member fragments (a base is appended when its k-mer is in at
-//!    least 2 molecules and in more molecules than the other three bases together). When the modal
-//!    wall's members cannot seed it (no two at one exact wall), or the tail they seed is shorter
-//!    than the placement floor, the members on the side most of them leave the gene by are re-cut
-//!    at the wall that keeps the most of them (ties: nearest the gene) and piled up there, the
-//!    longer of the two tails is kept (ties: the modal one), and the junction's wall span (step
-//!    5) reaches the farthest wall piled from (`modal_seed`, `recut_seed`; *change after v0.1.27,
-//!    audit 7 C7-006:* such a cluster was skipped with no row, count or reason; the too-short
-//!    case is fix review F5-4). A cluster that still yields no seed is a `no_seed`
-//!    row (TSV only; `n_no_seed` in the log).
+//!    (the wall the most molecules hold), oriented gene-left, are piled up from the first foreign
+//!    base while >= 2 molecules vote and one base has the most votes (a molecule votes its reads'
+//!    strict-majority base, so two copies of one molecule cannot seed a base alone; a tie for the
+//!    most stops the pileup); the tail is then walked outward over every read of the member
+//!    fragments (a base is appended when its k-mer is in at least 2 molecules and in more molecules
+//!    than the other three bases together). When the modal wall's members cannot seed it (no two at
+//!    one exact wall), or the tail they seed is shorter than the placement floor, the members on
+//!    the side most of them leave the gene by are re-cut at the wall that keeps the most of them
+//!    (ties: nearest the gene) and piled up there, the longer of the two tails is kept (ties: the
+//!    modal one), and the junction's wall span (step 5) reaches the farthest wall piled from
+//!    (`modal_seed`, `recut_seed`). A cluster that still yields no seed is a `no_seed` row (TSV
+//!    only; `n_no_seed` in the log).
 //! 4. **Placement and partner.** The tail is placed by the modal diagonal of its k-mers, the
 //!    rule the breakend route places foreign arms by (`breakends::modal_diagonal`): its
 //!    sampled genome-unique k-mers first, else the occurrences of all its k-mers in the
@@ -61,8 +58,8 @@
 //!    panel gene's genome-unique k-mers puts two genes in its read, which the pair path claims.
 //!    A tail neither route places is an `unplaced` row when it could hold the placement
 //!    floor's k-mers (`breakends::placement_min_len`, `k + 3 - 1` bases); a shorter one can
-//!    never be placed: it is counted (`ShortTails`, log and QC JSON) and is a `short_tail` row
-//!    (*change after v0.1.27, fix review F5-4:* counted only). Along the diagonal, the maximum-likelihood change point from
+//!    never be placed: it is counted (`ShortTails`, log and QC JSON) and is a `short_tail` row.
+//!    Along the diagonal, the maximum-likelihood change point from
 //!    "untemplated" to "the partner's reference" (`segment`) gives the partner's first base
 //!    `P` and `untemplated_len`. Kept when `P` is not within 2 kb of the wall (a local event)
 //!    and not inside the own gene's body padded by `BODY_PAD`; the partner GENE is the one whose
@@ -81,11 +78,11 @@
 //!    and the certificate are taken.
 //! 5. **Junction-consistent support.** The records that stand for the junction are those of the
 //!    member fragments whose one-sided wall lies in the junction's wall span — from the
-//!    two-reference interval to the farthest member one-sided wall on the seed's side (*change
-//!    after v0.1.27:* to the modal wall, so one more molecule sharing a short read's wall could
-//!    leave the others outside and remove the call), ends included, so a read that ends
+//!    two-reference interval to the farthest member one-sided wall on the seed's side (not only to
+//!    the modal wall: one more molecule sharing a short read's wall could then leave the others
+//!    outside and remove the call), ends included, so a read that ends
 //!    inside partner homology (its own wall short of the modal one) counts — each re-cut at the
-//!    reported wall (`recut_at_named_wall`, C6-012) and kept only with >= `min_block` (8) bases
+//!    reported wall (`recut_at_named_wall`) and kept only with >= `min_block` (8) bases
 //!    past it, then extended by a mate that starts with its last >= `MATE_OVERLAP` (30) bases
 //!    exactly (`extend_by_mates`; bases only, molecule counts unchanged). They are piled up again
 //!    from that wall, and a fragment carries the named junction when one of these records agrees
@@ -127,7 +124,7 @@ const MAX_STRADDLE_FACTOR: usize = 3;
 const CROSS_GENE_MAX: usize = 2;
 /// Collinear gene k-mers share a diagonal within this slop.
 const DIAG_SLOP: i64 = 8;
-/// Molecules that must vote for a pileup base (audit 8 G5-1: reads), and that must show one.
+/// Molecules (not reads) that must vote for a pileup base, and that must show one.
 const DEPTH: usize = 2;
 /// Shortest tail matched exactly at the partner locus (two disjoint 12-mer seeds): the margin-2
 /// floor. A margin `m` certificate cuts the tail into `m` disjoint 12-mer seeds, so the floor in
@@ -135,9 +132,9 @@ const DEPTH: usize = 2;
 pub(crate) const ELL_MIN: usize = 24;
 
 /// The shortest tail the certificate at `margin` can scan: `max(ELL_MIN, 12 x margin)` (24 at
-/// margin 2, 36 at margin 3). A shorter tail is `short`, never scanned (audit 7 C7-057: at margin
-/// 3 a 24-35-base tail was reported `cert-fail`, whose FILTER says another locus lies within
-/// that many edits, though no locus was looked for).
+/// margin 2, 36 at margin 3). A shorter tail is `short`, never scanned: reported `cert-fail`,
+/// its FILTER would say another locus lies within that many edits, though no locus was looked
+/// for.
 pub(crate) fn ell_min(margin: usize) -> usize {
     ELL_MIN.max(12 * margin)
 }
@@ -193,7 +190,7 @@ pub(crate) struct NamedBreakend {
     pub p_pos: i64,
     /// Bases from `p_pos` to the named partner's annotated body (`tx_start`..`tx_end`): 0 inside
     /// it, more when the partner was named by the body padded by `BODY_PAD` because no
-    /// annotated body holds the position; `None` unplaced (audit 7 C7-051: undisclosed).
+    /// annotated body holds the position; `None` unplaced.
     pub partner_dist_to_tx: Option<i64>,
     pub p_strand: char,
     /// Tail bases between the gene wall and the partner's first base that neither explains
@@ -201,7 +198,7 @@ pub(crate) struct NamedBreakend {
     pub untemplated_len: usize,
     /// The untemplated stretch's bases (`untemplated_len` of them), read from the gene wall
     /// toward the partner as the tail is; empty when there are none or the tail is unplaced. The
-    /// VCF writes them into both records' `ALT` (C6-009).
+    /// VCF writes them into both records' `ALT`.
     pub untemplated: String,
     /// How the tail was placed: `unique_kmers` or `panel_kmers` (`TailPlace::by`); empty when
     /// unplaced.
@@ -367,8 +364,7 @@ pub(crate) struct NameReport {
     pub short_tails: ShortTails,
     /// Placed tails rejected before a row is built: the partner's first base within
     /// `LOCAL_MAX_DIST` of the wall or inside the gene's own padded body (`local_or_own`), or in
-    /// no panel gene's padded body (`not_panel`). No row; counted (log and QC JSON, audit 7
-    /// C7-050: log only, though CONFIGURATION.md said every placed tail is written).
+    /// no panel gene's padded body (`not_panel`). No row; counted (log and QC JSON).
     pub placed_local_or_own: usize,
     pub placed_not_panel: usize,
 }
@@ -792,11 +788,11 @@ fn top_genes(hits: &[(usize, u64, bool, u32)]) -> Option<(u32, usize, usize)> {
 /// 0..=ADJ before it (left). Returns `(start offset, novel k-mers, right side)` of the longest
 /// qualifying run (first on ties), given which sides may qualify.
 ///
-/// Runs are collected over the whole read, so the 3k cap reads a run's own length (audit 7
-/// C7-054): a longer run is a long novel insertion on either side, as the breakend route's
-/// `choose_straddle` reads it. Runs used to be collected inside a window one position wider on
-/// the left, and the cap read the cut length: a long run at the full gap was taken on the right
-/// and refused on the left, so a read's candidacy depended on its sequenced strand.
+/// Runs are collected over the whole read, so the 3k cap reads a run's own length: a longer run
+/// is a long novel insertion on either side, as the breakend route's `choose_straddle` reads it.
+/// Collected inside a window one position wider on the left, the cap would read the cut length:
+/// a long run at the full gap would be taken on the right and refused on the left, so a read's
+/// candidacy would depend on its sequenced strand.
 fn best_straddle(
     kmers: &[(u64, usize)],
     novel: &dyn Fn(u64) -> bool,
@@ -1176,7 +1172,7 @@ fn build_clusters(cands: &mut Vec<Cand>, recs: &[Rec], min_block: usize) -> Vec<
 // Tail: pileup, walk, partner locus
 
 /// A member's molecule for the named pileups: its record's tag, else its fragment (read name),
-/// the walk's key (`mol_of`; audit 8 G5-1).
+/// the walk's key (`mol_of`).
 fn named_molecule<'r>(c: &Cand, recs: &'r [Rec]) -> (bool, &'r [u8]) {
     let r = &recs[c.rec];
     if r.umi.is_empty() {
@@ -1203,13 +1199,13 @@ fn molecule_votes<'m>(per_molecule: impl Iterator<Item = &'m [u32; 4]>) -> [u32;
 /// Pileup of the members at their modal wall: (wall, members at it, seed, the k-1 gene bases
 /// before the first foreign base of the first member that has them).
 ///
-/// Counted in molecules, as the walk counts (audit 8 G5-1): a member's molecule is its record's
+/// Counted in molecules, as the walk counts: a member's molecule is its record's
 /// tag, else its fragment (read name), the walk's key (`mol_of`). The modal wall is the one the
 /// most molecules hold (ties: more members, then first seen). Per position from the first foreign
 /// base, each molecule votes the base a strict majority of its reads there carry (a split
 /// molecule votes for nothing); the seed runs while >= DEPTH molecules vote and one base has the
-/// most votes (a tie stops it, audit 7 C7-056). Before, each read was a vote, so two copies of one
-/// molecule could seed a base alone and could make a wall modal.
+/// most votes (a tie stops it). Counted per read, two copies of one molecule could seed a base
+/// alone and could make a wall modal.
 fn pileup<'a>(
     members: &[&'a Cand],
     recs: &[Rec],
@@ -1268,7 +1264,7 @@ fn pileup<'a>(
         if (v.iter().sum::<u32>() as usize) < DEPTH {
             break;
         }
-        // A tie for the most votes is no majority: stop, as the walk does (audit 7 C7-056).
+        // A tie for the most votes is no majority: stop, as the walk does.
         let Some(bi) = sole_top(&v) else {
             break;
         };
@@ -1284,14 +1280,13 @@ fn pileup<'a>(
 /// DEPTH of them: typically each wall held by one member, as where reads end inside partner
 /// homology and each walls one-sidedly where its own gene score peaks), the members on the side
 /// most of them leave the gene by are re-cut at one of their walls (`recut_at_named_wall` over
-/// the span of their walls) and piled up there (audit 7 C7-006): the wall whose re-cut keeps the
+/// the span of their walls) and piled up there: the wall whose re-cut keeps the
 /// most members, ties to the one nearest the gene. The re-cut seed is meant to stand for as many
 /// members as can share one junction, and that is the criterion itself; a one-sided wall drifts
 /// only past the junction, into sequence both references spell, so the bases between the chosen
 /// wall and a member's own are the partner's as much as the gene's, and stage 2 finds the junction
-/// by both references and re-cuts the members at it (C6-012) whichever wall seeded the tail.
-/// Before, such a cluster was skipped with no row, no count and no reason. `None` when no wall
-/// keeps two members with a base past it (the cluster's `no_seed` row).
+/// by both references and re-cuts the members at it whichever wall seeded the tail. `None` when no
+/// wall keeps two members with a base past it (the cluster's `no_seed` row).
 #[cfg(test)]
 fn stage1_seed(
     members: &[&Cand],
@@ -1305,9 +1300,9 @@ fn stage1_seed(
 /// The modal exact wall's pileup (`stage1_seed`), when it seeds a tail.
 ///
 /// Its reach is the farthest member wall on the modal wall's contig and side, as a re-cut seed's
-/// is (Mark 2026-10-15, option A): at a few molecules the modal wall can be two short reads'
-/// wall inside partner homology, and a span stopping there left out the members walled beyond it
-/// (the reads that pass the homology), so one more supporting molecule could remove a call. The
+/// is: at a few molecules the modal wall can be two short reads' wall inside partner homology,
+/// and a span stopping there would leave out the members walled beyond it (the reads that pass
+/// the homology), so one more supporting molecule could remove a call. The
 /// junction test decides each record the span admits.
 fn modal_seed(members: &[&Cand], recs: &[Rec], k: usize) -> Option<(Wall, i64, Vec<u8>, Vec<u8>)> {
     let (wall, _, seed, ctx) = pileup(members, recs, k)?;
@@ -1376,21 +1371,20 @@ fn recut_seed(
     (!seed.is_empty()).then(|| (best.clone(), reach, seed, ctx))
 }
 
-/// The row of a kept cluster that yields no stage-1 seed (`stage1_seed` is `None`; audit 7
-/// C7-006: such a cluster was dropped with no row, count or reason); also the base of a
-/// `short_tail` row (a tail under the placement floor), with its seed wall and tail. Verdict `no_seed`; the modal
-/// wall (`pileup`'s); the member fragments and their independent molecules over the junction
-/// reads alone (`molecules::independent_molecules`: no tail, so no junction test and no arm to
-/// widen a footprint on); no partner, no tail.
+/// The row of a kept cluster that yields no stage-1 seed (`stage1_seed` is `None`); also the base
+/// of a `short_tail` row (a tail under the placement floor), with its seed wall and tail. Verdict
+/// `no_seed`; the modal wall (`pileup`'s); the member fragments and their independent molecules
+/// over the junction reads alone (`molecules::independent_molecules`: no tail, so no junction test
+/// and no arm to widen a footprint on); no partner, no tail.
 ///
-/// Counted at the row's wall, as a named row is (audit 8 G2-1): the members re-cut there
+/// Counted at the row's wall, as a named row is: the members re-cut there
 /// (`recut_at_named_wall`, over the span from the wall to `reach`, the farthest member wall on its
 /// side), so `n_molecules` reads each molecule's place relative to that one wall and `n_at_wall`
 /// is the records re-cut at it. Counted at each member's OWN wall, distinct molecules walled a few
-/// bases apart could share a footprint and collapse, and `n_at_wall` counted the modal wall's
+/// bases apart could share a footprint and collapse, and `n_at_wall` would count the modal wall's
 /// members whatever wall the row named. A member that cannot be re-cut there (another side, or
-/// outside the span) is counted at its own wall, as before, so none drops out of the count; when
-/// none can be, `n_at_wall` is the modal wall's count, as before.
+/// outside the span) is counted at its own wall, so none drops out of the count; when none can
+/// be, `n_at_wall` is the modal wall's count.
 fn no_seed_row(members: &[&Cand], recs: &[Rec], k: usize, min_block: usize) -> NamedBreakend {
     let wall = pileup(members, recs, k)
         .map(|(w, _, _, _)| w.clone())
@@ -1719,9 +1713,9 @@ fn complement(b: u8) -> u8 {
 
 /// How many leading bases of the emitted pileup `seed` are each shown by at least `DEPTH`
 /// molecules whose own base agrees with it. `votes`: each carrying record's molecule, its tail,
-/// and how far into the tail it reaches. *Change after v0.1.27 (audit 7 C7-053):* agreement was
-/// with the stage-1 tail, so where the stage-2 pileup wrote another base, molecules showing the
-/// stage-1 base covered it.
+/// and how far into the tail it reaches. Agreement is with the emitted base, not the stage-1
+/// tail's: where the stage-2 pileup wrote another base, molecules showing the stage-1 base do
+/// not cover it.
 fn covered_len(seed: &[u8], votes: &[(String, &[u8], usize)]) -> usize {
     for j in 0..seed.len() {
         let n: HashSet<&str> = votes
@@ -1737,7 +1731,7 @@ fn covered_len(seed: &[u8], votes: &[(String, &[u8], usize)]) -> usize {
 }
 
 /// The base with strictly the most votes, `None` on a tie for the most (no majority to write;
-/// never the base that comes first in A, C, G, T order, audit 7 C7-056).
+/// never the base that comes first in A, C, G, T order).
 fn sole_top<T: Copy + Ord>(v: &[T; 4]) -> Option<usize> {
     let top = *v.iter().max()?;
     let mut at_top = (0..4).filter(|&b| v[b] == top);
@@ -1748,7 +1742,7 @@ fn sole_top<T: Copy + Ord>(v: &[T; 4]) -> Option<usize> {
 /// The gene-side consensus of the members at one wall, in read order, ending at the wall: the
 /// bases from each member's `gstart` (its outermost collinear gene k-mer) to its wall, piled up
 /// backwards from the wall while >= DEPTH molecules vote and one base has the most votes, in
-/// molecules as `pileup` (audit 8 G5-1: it counted reads).
+/// molecules as `pileup`.
 fn gene_side(members: &[&Cand], recs: &[Rec]) -> Vec<u8> {
     let mut out = Vec::new();
     for r in 1.. {
@@ -1772,7 +1766,7 @@ fn gene_side(members: &[&Cand], recs: &[Rec]) -> Vec<u8> {
         if (v.iter().sum::<u32>() as usize) < DEPTH {
             break;
         }
-        // A tie for the most votes is no majority: stop, as the walk does (audit 7 C7-056).
+        // A tie for the most votes is no majority: stop, as the walk does.
         let Some(bi) = sole_top(&v) else {
             break;
         };
@@ -1786,7 +1780,7 @@ fn gene_side(members: &[&Cand], recs: &[Rec]) -> Vec<u8> {
 /// wall span; `None` when it does not, or when fewer than min_block bases lie past the named wall
 /// (B1's own rule for a qualifying side).
 ///
-/// The rule (C6-012). B1's wall compares a read with the gene's continuation only, so where the
+/// The rule. B1's wall compares a read with the gene's continuation only, so where the
 /// partner's sequence resembles that continuation each read's wall lands where its OWN gene score
 /// peaks: at the cluster's modal wall for the reads that pass the homology, short of it for a read
 /// that ends inside the homology (or carries an error there) — between the two-reference wall
@@ -1881,7 +1875,7 @@ struct Seg {
 /// (exact microhomology) leave the wall ambiguous: `w` is the gene-side end of the optimal
 /// walls (the homology goes to the gene, the convention of `kmer_wall`), `w_lo..=w` the
 /// contiguous run of optimal walls ending there, `v` the shortest untemplated stretch with it.
-/// An optimal wall cut off from `w` by a worse one is not in the interval (C7-020).
+/// An optimal wall cut off from `w` by a worse one is not in the interval.
 fn segment(read: &[u8], gene: &[Option<u8>], partner: &[Option<u8>]) -> Seg {
     let (s_m, s_x) = wall_scores();
     let sc = |b: u8, r: Option<u8>| {
@@ -1916,9 +1910,9 @@ fn segment(read: &[u8], gene: &[Option<u8>], partner: &[Option<u8>]) -> Seg {
     let tie = |x: f64| x >= best - 1e-9;
     let opt: Vec<usize> = (0..=n).filter(|&a| tie(g[a] + suf[a])).collect();
     // The chosen split is the last optimal one; the interval is the contiguous run of optimal
-    // splits ending there. The optimal set can skip splits (C7-020: one mismatch on each side
-    // of a homologous stretch), and its first member then lay beyond worse splits, overstating
-    // the microhomology and CIPOS.
+    // splits ending there. The optimal set can skip splits (one mismatch on each side of a
+    // homologous stretch), and its first member then lies beyond worse splits: taking it would
+    // overstate the microhomology and CIPOS.
     let a = opt[opt.len() - 1];
     let run = opt
         .iter()
@@ -1936,7 +1930,7 @@ fn segment(read: &[u8], gene: &[Option<u8>], partner: &[Option<u8>]) -> Seg {
 }
 
 /// Bases from 0-based `pos0` to gene `g`'s annotated body (`tx_start`..`tx_end`, half-open): 0
-/// inside it (C7-051).
+/// inside it.
 pub(crate) fn dist_to_body<HS: std::hash::BuildHasher + Sync>(
     index: &FusionIndex<HS>,
     g: u32,
@@ -2269,7 +2263,7 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
         let reads = member_reads(mem, &all, &recs, &frag_reads, &mut mol_of);
         let rr: Vec<(usize, &[u8])> = reads.iter().map(|(m, s)| (*m, s.as_slice())).collect();
         // The modal seed's tail; when there is none, or it is too short to place, the re-cut
-        // seed's too (fix review F5-4), the longer kept (ties: the modal one).
+        // seed's too, the longer kept (ties: the modal one).
         let walked = |s: Option<(Wall, i64, Vec<u8>, Vec<u8>)>| {
             s.map(|(wall, reach, seed, ctx)| (wall, reach, walk(&ctx, &seed, &rr, k)))
         };
@@ -2293,7 +2287,7 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
         });
     }
 
-    // ---- placement (F-021): the modal diagonal of the tail's k-mers ----
+    // ---- placement: the modal diagonal of the tail's k-mers ----
     // First by the breakend route's own rule: the tail's sampled genome-unique k-mers
     // (`--reference-positions`), one batched lookup for every tail. A tail that rule cannot
     // place (a repeat-derived tail has no genome-unique k-mer) is placed by the same rule over
@@ -2354,9 +2348,8 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
         let (mut wall_lo, mut wall_hi) = (wall.pos, wall.pos);
         let geo: Option<Geo> = match place {
             // A tail shorter than the placement floor could not have been placed whatever it
-            // is: counted, and a `short_tail` row (fix review F5-4; Mark 2026-10-15: no kept
-            // cluster is silent). A tail that could hold the floor's k-mers and still was not
-            // placed is an `unplaced` row.
+            // is: counted, and a `short_tail` row (no kept cluster is silent). A tail that could
+            // hold the floor's k-mers and still was not placed is an `unplaced` row.
             None if s1.tail.len() < short.floor => {
                 if s1.tail.len() < k {
                     short.below_k += 1;
@@ -2375,21 +2368,20 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
                 None
             }
             Some(pl) => {
-                // F-022, step 1: with the partner placed, the wall is where the partner's
-                // reference explains the bases better than the gene's continuation — both
+                // Two-reference wall, step 1: with the partner placed, the wall is where the
+                // partner's reference explains the bases better than the gene's continuation — both
                 // references compared base by base over the gene-side bases the wall model read
                 // (`gene_side`) and the placed stretch of the tail, not the gene's alone.
                 let body = &refs.bodies[gene as usize];
                 // The gene side is read from the seed's members re-cut at its wall, over the span
                 // from the seed wall to its reach (`s1.reach`, the farthest member wall on its
-                // side): the wall span that admits the other members to the support below (C6-012)
-                // is what this segmentation finds. With a re-cut seed (C7-006) one member's own
-                // wall is the seed wall, and one member cannot vote a gene side, so the wall was
-                // never refined (fix review F5-3). For a modal seed the reach also runs past the
-                // modal wall (C6-012 monotonicity, Mark 2026-10-15: A), so members walled beyond
+                // side): the wall span that admits the other members to the support below is what
+                // this segmentation finds. With a re-cut seed one member's own wall is the seed
+                // wall, and one member cannot vote a gene side, so read from it alone the wall
+                // would never be refined. For a modal seed the reach also runs past the modal wall
+                // (so one more supporting molecule cannot remove a call), so members walled beyond
                 // it vote too, re-cut back to it; their bases before the modal wall are gene bases
-                // by their own wall (audit 8 G2-2: this said a modal seed's span was the wall
-                // itself).
+                // by their own wall.
                 let seed_span = (s1.wall.pos.min(s1.reach), s1.wall.pos.max(s1.reach));
                 let recut: Vec<Cand> = s1
                     .members
@@ -2415,8 +2407,8 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
                 wall.pos = g_at(w);
                 (wall_lo, wall_hi) = (g_at(w_lo).min(g_at(w)), g_at(w_lo).max(g_at(w)));
                 let delta = w + 1;
-                // F-022, step 2: the tail from the refined wall, which naming, the junction
-                // test and the certificate below all read.
+                // Two-reference wall, step 2: the tail from the refined wall, which naming, the
+                // junction test and the certificate below all read.
                 if delta != 0 {
                     let full: Vec<u8> = [&gside[..], &s1.tail[..]].concat();
                     tt = full[(gs + delta) as usize..].to_vec();
@@ -2432,7 +2424,7 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
                     n_local += 1;
                     continue;
                 }
-                // F-017: the partner is the gene whose annotated body holds the partner's first
+                // The partner is the gene whose annotated body holds the partner's first
                 // base, a tie named A/B.
                 let partners = partners_at(index, &pl.chrom, pstart0);
                 if partners.is_empty() {
@@ -2470,10 +2462,10 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
         member_sorted.sort_unstable();
         // Records of the member fragments (pre-strike candidates) of the cluster's gene whose
         // one-sided wall lies in the junction's wall span — the named interval and the stretch
-        // up to the modal one-sided wall, not only the modal point (C6-012) — in fragment order,
+        // up to the modal one-sided wall, not only the modal point — in fragment order,
         // re-cut at the refined wall (`recut_at_named_wall`). The pileup, the junction test, the
         // support and the named tail below all read these records.
-        // With a re-cut stage-1 seed (C7-006) the stretch reaches the farthest member wall the
+        // With a re-cut stage-1 seed the stretch reaches the farthest member wall the
         // seed was piled from: every such member was taken as this junction's to build the tail,
         // and the junction test below decides, record by record, whether it carries.
         let span = (
@@ -2554,7 +2546,7 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
                 len: recs[c.rec].seq.len(),
             })
             .collect();
-        // Each carrying fragment's footprint is the whole fragment's (audit 6 RPT-5): its other
+        // Each carrying fragment's footprint is the whole fragment's: its other
         // reads placed on the junction's arm — the gene's reference up to the named wall, then
         // the tail up to the partner's first base and the partner's reference along the placed
         // diagonal (the tail alone when unplaced). From the carrying reads alone, fixed-length
@@ -2767,7 +2759,7 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
             }
         }
     }
-    // The kept clusters that yielded no seed, after every evaluated tail (C7-006).
+    // The kept clusters that yielded no seed, after every evaluated tail.
     // The kept clusters with no placeable tail, after every evaluated tail: `no_seed` rows (stage
     // 1), then `short_tail` rows.
     let n_no_seed = tailless.iter().filter(|r| r.verdict == "no_seed").count();
@@ -2906,8 +2898,7 @@ fn member_reads(
 /// Stream every calling read (the run's `ReadPolicy`: secondary, supplementary, QC-fail and, by
 /// default, duplicate-flagged records skipped); nothing else is read from the flags but the
 /// strand the record was stored on, to recover the bases as sequenced. A CRAM is decoded with
-/// the run's `--reference` (*change after v0.1.26, audit 6 C6-029:* it was opened with none, so
-/// htslib looked a reference up by itself; `reads_input`).
+/// the run's `--reference` (`reads_input`), so htslib never looks a reference up by itself.
 fn for_each_record(
     bam_path: &Path,
     reference: &Path,
@@ -3046,11 +3037,10 @@ mod orientation_tests {
 mod tests {
     use super::*;
 
-    /// The named route merges two wall groups by the breakend route's rule (docs audit A3-26,
-    /// audit 7 C7-014): walls within 2 bases, straddles overlapping by at least 15 bases with at
-    /// most ONE mismatch, one read's expected sequencing error. It required an exact overlap, so a
-    /// read whose one error sat in the overlap stayed a group of its own and a 3 + 1 split of a
-    /// four-molecule junction named nothing.
+    /// The named route merges two wall groups by the breakend route's rule: walls within 2 bases,
+    /// straddles overlapping by at least 15 bases with at most ONE mismatch, one read's expected
+    /// sequencing error. With an exact overlap, a read whose one error sat in the overlap would
+    /// stay a group of its own, and a 3 + 1 split of a four-molecule junction would name nothing.
     #[test]
     fn the_named_wall_merge_allows_one_sequencing_error() {
         let a = b"ACGTTGCAAGGCTTACCGATAGCTAGGCTA";
@@ -3152,11 +3142,11 @@ mod tests {
             .collect()
     }
 
-    /// Audit 7 C7-054: the 3k cap on a straddle run (longer is a long novel insertion, not a
-    /// junction) reads the run's own length, on both sides. It read the run as cut by the
-    /// straddle window, which is one position wider on the gene-left side: a run longer than 3k
-    /// at the full gap was cut to exactly 3k and taken on the right, cut to 3k + 1 and refused
-    /// on the left, so a read's candidacy depended on the strand it was sequenced from.
+    /// The 3k cap on a straddle run (longer is a long novel insertion, not a junction) reads the
+    /// run's own length, on both sides. Read as cut by the straddle window, which is one position
+    /// wider on the gene-left side, a run longer than 3k at the full gap would be cut to exactly
+    /// 3k and taken on the right, cut to 3k + 1 and refused on the left, so a read's candidacy
+    /// would depend on the strand it was sequenced from.
     #[test]
     fn a_straddle_runs_length_cap_reads_its_own_length_on_both_sides() {
         let k = 23usize;
@@ -3223,7 +3213,7 @@ mod tests {
         }
     }
 
-    /// F-017: the partner is the gene whose UNPADDED body holds the placed position; a gene
+    /// The partner is the gene whose UNPADDED body holds the placed position; a gene
     /// whose padding also holds it does not tie with it.
     #[test]
     fn a_tail_in_one_body_and_another_genes_padding_names_the_body() {
@@ -3239,7 +3229,7 @@ mod tests {
         assert!(partners_at(&ix, "chr9", 25_000).is_empty());
     }
 
-    /// C7-051: the partner's distance to its annotated body, 0 inside (half-open), counted
+    /// The partner's distance to its annotated body, 0 inside (half-open), counted
     /// outward on either side.
     #[test]
     fn dist_to_body_is_zero_inside_and_counts_outward() {
@@ -3251,7 +3241,7 @@ mod tests {
         assert_eq!(dist_to_body(&ix, 0, 200), 800, "800 bases upstream");
     }
 
-    /// F-017: a position inside two genes' bodies is a true tie, named `GENE1/GENE2` in genomic
+    /// A position inside two genes' bodies is a true tie, named `GENE1/GENE2` in genomic
     /// order everywhere, with a 5'->3' order only when the two genes share a strand.
     #[test]
     fn a_tail_in_two_overlapping_bodies_is_named_a_slash_b() {
@@ -3322,7 +3312,7 @@ mod tests {
         s.iter().map(|&b| Some(b)).collect()
     }
 
-    /// F-022: 60 bases of the partner at 85% identity to the gene's continuation. Compared
+    /// 60 bases of the partner at 85% identity to the gene's continuation. Compared
     /// with both references, the wall stays at the true junction; it moves only over bases
     /// both explain equally.
     #[test]
@@ -3382,7 +3372,7 @@ mod tests {
         );
     }
 
-    /// F-022: exact 4-base microhomology: the wall can be any of five positions (all four bases
+    /// Exact 4-base microhomology: the wall can be any of five positions (all four bases
     /// to the partner .. all four to the gene), a 4-base interval with the point at its gene end.
     #[test]
     fn exact_microhomology_is_a_wall_interval() {
@@ -3402,7 +3392,7 @@ mod tests {
         );
     }
 
-    /// F-021: with the gene side fixed, the segmentation finds where the partner's own sequence
+    /// With the gene side fixed, the segmentation finds where the partner's own sequence
     /// starts: after an untemplated stretch, and not after an isolated early mismatch.
     #[test]
     fn segmentation_finds_the_untemplated_stretch_and_rides_over_a_mismatch() {
@@ -3524,15 +3514,14 @@ mod tests {
         let (_, n, seed, ctx) = pileup(&[&a, &b, &c], &distinct_recs(3), 3).unwrap();
         assert_eq!(n, 3);
         // Two reads cover the fifth base and split A against C: no majority, the seed stops
-        // (C7-056; it used to take A, first in A, C, G, T order).
+        // (not A, first in A, C, G, T order).
         assert_eq!(seed, b"ACGT".to_vec());
         assert_eq!(ctx.unwrap(), b"GG".to_vec());
     }
 
-    /// Audit 8 G5-1: the tail pileup counts molecules, not reads. Two copies of one molecule (one
-    /// tag, two read names) reach past the third member; the seed stops where only that one
-    /// molecule covers, as the walk would. Before, its two reads were two votes and the seed ran
-    /// on to their end.
+    /// The tail pileup counts molecules, not reads. Two copies of one molecule (one tag, two read
+    /// names) reach past the third member; the seed stops where only that one molecule covers, as
+    /// the walk would, rather than count its two reads as two votes and run on to their end.
     #[test]
     fn copies_of_one_molecule_do_not_extend_the_named_seed() {
         let mk = |o: &[u8], rec: usize| Cand {
@@ -3572,7 +3561,7 @@ mod tests {
         assert_eq!(gene_side(&[&x1, &y], &recs), b"GGGG".to_vec());
     }
 
-    /// Audit 8 G5-1: the modal wall is the one the most molecules hold. Three copies of one
+    /// The modal wall is the one the most molecules hold. Three copies of one
     /// molecule at one wall do not outvote two molecules at another.
     #[test]
     fn the_named_modal_wall_is_chosen_by_molecules() {
@@ -3599,7 +3588,7 @@ mod tests {
         assert_eq!(n, 2);
     }
 
-    /// Audit 7 C7-056: a 1-1 split is no majority. The seed and the gene-side consensus stop
+    /// A 1-1 split is no majority. The seed and the gene-side consensus stop
     /// there, as the walk does, rather than take the base that comes first in A, C, G, T order.
     #[test]
     fn a_split_vote_stops_the_named_pileups() {
@@ -3630,7 +3619,7 @@ mod tests {
         assert_eq!(gene_side(&[&a, &b], &distinct_recs(2)), b"TGC".to_vec());
     }
 
-    /// Audit 7 C7-020: the wall interval is the contiguous run of optimal splits around the
+    /// The wall interval is the contiguous run of optimal splits around the
     /// chosen one, not [first, last] of every optimal split. Per base (the read is all A): gene
     /// only, partner only, both x3, gene only, both, partner only. Splits after 1, 6 and 7
     /// bases tie; the chosen split (7) and its run {6, 7} make the interval, and split 1, cut off
@@ -3648,7 +3637,7 @@ mod tests {
         assert_eq!(sg.w_lo, 5, "the run {{6, 7}}, not from split 1");
     }
 
-    /// Audit 7 C7-053: `covered_len` counts the molecules that show the EMITTED base. Two
+    /// `covered_len` counts the molecules that show the EMITTED base. Two
     /// molecules read A, the stage-1 tail's base; the emitted pileup says G, shown by one
     /// molecule's two records. G is shown by one molecule, so nothing is covered.
     #[test]
@@ -3666,7 +3655,7 @@ mod tests {
         assert_eq!(covered_len(b"G", &two), 1);
     }
 
-    /// Audit 7 C7-006: with no two members at one exact wall, the re-cut seed is taken on the
+    /// With no two members at one exact wall, the re-cut seed is taken on the
     /// side most members leave the gene by, at the wall whose re-cut keeps the most members
     /// (ties: the wall nearest the gene); never a lone member's wall on the other side, nor an
     /// outlier wall the others cannot be re-cut to. One member per side seeds nothing.
@@ -3720,7 +3709,7 @@ mod tests {
         assert_eq!(seed(&[mk(1000, 1, 120), mk(990, -1, 110)]), None);
     }
 
-    /// Audit 8 G2-1: a tailless row counts its members at the ROW's wall, as a named row does:
+    /// A tailless row counts its members at the ROW's wall, as a named row does:
     /// each re-cut there (`recut_at_named_wall`, over the span to the farthest member wall on its
     /// side). Two untagged molecules walled 10 bases apart whose own-wall extents coincide are two
     /// molecules at the row's wall, and both members count toward `n_at_wall`.
@@ -3759,7 +3748,7 @@ mod tests {
         );
     }
 
-    /// A kept cluster that yields no seed is a row, never silence (audit 7 C7-006): verdict
+    /// A kept cluster that yields no seed is a row, never silence: verdict
     /// `no_seed`, the modal wall, its members and their independent molecules (no junction test
     /// was possible), no partner and no tail; the TSV writes its partner columns `NA`.
     #[test]
@@ -3820,7 +3809,7 @@ mod tests {
         assert_eq!(&line[..4], ["S1", "GB", "NA", "no_seed"]);
     }
 
-    /// C6-012: the member records that stand for a placed junction, and where each is re-cut.
+    /// The member records that stand for a placed junction, and where each is re-cut.
     /// A junction whose one-sided modal wall drifted 50 bases into partner homology: every
     /// record whose own wall lies between the named wall interval and the modal wall is re-cut
     /// at the named wall by its own distance to it; a wall outside that stretch, on the other
@@ -3849,7 +3838,7 @@ mod tests {
             dir: 1,
         };
         let span = (99, 159);
-        // At the modal wall: re-cut 50 bases earlier (F-022's re-cut, as before).
+        // At the modal wall: re-cut 50 bases earlier (the two-reference wall's re-cut).
         let c = at(&named, mk(159, 1, 120, 150), span).unwrap();
         assert_eq!((c.fstart, &c.wall), (70, &named));
         // A read ending inside the homology, its own wall at 139: re-cut 30 bases earlier.

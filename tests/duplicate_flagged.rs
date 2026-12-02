@@ -1,4 +1,4 @@
-//! C6-099-DUP: duplicate-flagged (0x400) records on UMI input.
+//! Duplicate-flagged (0x400) records on UMI input.
 //!
 //! By default every calling step honours upstream duplicate marking: a duplicate-flagged record
 //! is not a calling read (`read_policy`). That marking is derived from the aligner's placements
@@ -348,7 +348,7 @@ fn duplicate_flags_without_umis_are_counted_without_the_consensus_warning() {
 }
 
 /// Every UMI-tagged record is duplicate-flagged; the records left unflagged carry no UMI. The
-/// calling records alone show no UMI (`umi_source` is `none`, as before: the census every
+/// calling records alone show no UMI (`umi_source` is `none`: the census every
 /// molecule counter reads is over calling records only), but the input carries UMIs, and they
 /// are on exactly the records the flag removed. The warning reads every record pass 1 read,
 /// the skipped duplicate-flagged ones included, so it fires.

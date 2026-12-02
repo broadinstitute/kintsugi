@@ -1,20 +1,20 @@
 //! The second pass credits, and its flood cap counts, only fragments that carry the junction.
 //!
-//! The cap (`--second-pass-max-recruit-molecules`, default 50) discards every recruit of a contig whose
-//! junction novelty is common in the sample. A germline variant within about k bases of a
+//! The cap (`--second-pass-max-recruit-molecules`, default 50) discards every recruit of a contig
+//! whose junction novelty is common in the sample. A germline variant within about k bases of a
 //! junction makes novelty of its own beside the junction's: one run with it, or a run of its own
 //! that reaches the wall interval. Every wild-type read of that gene carrying the variant holds a
-//! long block of that run, so when it was counted toward the cap a gene covered by 51 or more
-//! molecules discarded the junction's real recruits (FIXSPAN-1 at a microhomology, NEW-1 at any
-//! junction). Those reads cannot spell a window holding a base gene A's reference does not spell
-//! beside one gene B's does not: only a molecule carrying the junction can.
+//! long block of that run, so were it counted toward the cap, a gene covered by 51 or more
+//! molecules would discard the junction's real recruits (at a microhomology or at any junction).
+//! Those reads cannot spell a window holding a base gene A's reference does not spell beside one
+//! gene B's does not: only a molecule carrying the junction can.
 //!
-//! The credit guard (CRIT-2) asks the same of every recruit: spanning the junction (its matched
+//! The credit guard asks the same of every recruit: spanning the junction (its matched
 //! footprint holds both ends of the wall interval) is decided by one base at the wall, which one
 //! sequencing error can supply, so a recruit is credited only when one of its reads also holds a
 //! block of `--second-pass-min-crossing-windows` (default 5) consecutive junction-crossing
 //! windows. The cap counts exactly the fragments holding that block, spanning or not: one
-//! threshold, so every credited recruit is counted (REV-2, VREV-N1).
+//! threshold, so every credited recruit is counted.
 //!
 //! The fixture: GENEA's end joined to GENEB, `M` bases of microhomology (GENEB begins with
 //! GENEA's last `M` bases), carried by
@@ -468,10 +468,10 @@ fn passes_with_its_recruits() -> Outcome {
     }
 }
 
-/// Audit 7 C7-109: the second pass's floors at their DEFAULT boundaries (until now tested only at
-/// other values). The cap, `--second-pass-max-recruit-molecules` 50, is "more than 50": the four recruits
-/// and 46 further junction fragments (50) are all credited, one more (51) discards them all. The
-/// floor, `--second-pass-min-recruit-molecules` 2, credits two recruit molecules and not one: with the two
+/// The second pass's floors at their DEFAULT boundaries. The cap,
+/// `--second-pass-max-recruit-molecules` 50, is "more than 50": the four recruits and 46 further
+/// junction fragments (50) are all credited, one more (51) discards them all. The floor,
+/// `--second-pass-min-recruit-molecules` 2, credits two recruit molecules and not one: with the two
 /// organic molecules, two recruits lift the call to PASS and one leaves it lowfrag.
 #[test]
 fn the_recruit_floors_hold_at_their_default_boundaries() {
@@ -515,12 +515,12 @@ fn the_recruit_floors_hold_at_their_default_boundaries() {
     );
 }
 
-/// FIXSPAN-1: a 5-base microhomology widens the wall interval to 7 bases, and a homozygous SNV at
+/// A 5-base microhomology widens the wall interval to 7 bases, and a homozygous SNV at
 /// GENEB offset 25 makes a novel run of its own that holds interval bases, so the C table admits
-/// it. 47 wild-type GENEB reads carry it (with the four recruits, 51 molecules): before, each
-/// counted toward the cap, which fired and discarded the four real recruits (lowfrag,
+/// it. 47 wild-type GENEB reads carry it (with the four recruits, 51 molecules): were each
+/// counted toward the cap, it would fire and discard the four real recruits (lowfrag,
 /// `n_recruited=0`, `n_recruit_raw=51`). They carry no window holding a base GENEB's reference
-/// does not spell, so they no longer count. The GENEA-side mirror (SNV at GENEA offset 274, 70
+/// does not spell, so they do not count. The GENEA-side mirror (SNV at GENEA offset 274, 70
 /// wild-type GENEA reads) is the same.
 #[test]
 fn germline_variant_carriers_beside_a_microhomology_do_not_trip_the_flood_cap() {
@@ -547,10 +547,10 @@ fn germline_variant_carriers_beside_a_microhomology_do_not_trip_the_flood_cap() 
     );
 }
 
-/// NEW-1: at a clean junction (no microhomology), a homozygous SNV at GENEB offset 15 makes
-/// novelty that merges with the junction's own run, so every version's C table admits it, and
-/// 47 wild-type GENEB reads carrying it each held a block of 16 of its k-mers. They counted toward
-/// the cap (51 > 50) and the junction's recruits were discarded. The same at GENEA offset 285.
+/// At a clean junction (no microhomology), a homozygous SNV at GENEB offset 15 makes novelty
+/// that merges with the junction's own run, so the C table admits it, and 47 wild-type GENEB
+/// reads carrying it each hold a block of 16 of its k-mers. Counted toward the cap (51 > 50),
+/// they would discard the junction's recruits. The same at GENEA offset 285.
 #[test]
 fn germline_variant_carriers_merged_with_a_clean_junction_run_do_not_trip_the_flood_cap() {
     let dir = TempDir::new().unwrap();
@@ -648,17 +648,15 @@ fn outcome(filter: &str, n_recruited: usize, n_recruit_raw: usize) -> Outcome {
     }
 }
 
-/// CRIT-2, the credit guard. Two organic molecules (one short of the floor) at a clean junction;
-/// a homozygous SNV at GENEB offset 15 makes novelty that merges with the junction's run, so
-/// every wild-type read of GENEB's locus holds a qualifying block of the C table (NEW-1's
-/// geometry). Two of those reads carry ONE sequencing error at the base before GENEB, which turns
-/// it into GENEA's last base: each then matches the one window starting there, its matched
-/// footprint holds both ends of the wall interval, and the spanning test passed. Before: the two
-/// were credited and the two-molecule contig PASSed (with 40 locus reads, under the cap; with 200
-/// the cap fired on every locus read and hid it; with the four real recruits, six were credited).
-/// Now a recruit must also hold a block of 5 junction-crossing windows on one read, and an error
-/// at the wall base gives one: neither error read is credited or counted, nor is any other locus
-/// read.
+/// The credit guard. Two organic molecules (one short of the floor) at a clean junction; a
+/// homozygous SNV at GENEB offset 15 makes novelty that merges with the junction's run, so every
+/// wild-type read of GENEB's locus holds a qualifying block of the C table (the clean-junction SNV
+/// geometry above). Two of those reads carry ONE sequencing error at the base before GENEB, which
+/// turns it into GENEA's last base: each then matches the one window starting there, its matched
+/// footprint holds both ends of the wall interval, and the spanning test passes. Credited on that
+/// alone, the two would PASS the two-molecule contig. A recruit must also hold a block of 5
+/// junction-crossing windows on one read, and an error at the wall base gives one: neither error
+/// read is credited or counted, nor is any other locus read.
 #[test]
 fn one_error_at_the_wall_base_does_not_credit_a_wild_type_read() {
     let dir = TempDir::new().unwrap();
@@ -700,16 +698,14 @@ fn one_error_at_the_wall_base_does_not_credit_a_wild_type_read() {
     );
 }
 
-/// REV-2 / VREV-N1: a germline variant cluster beside a junction with 2 bases of microhomology
-/// (homozygous SNVs at GENEB offsets 3 and 8) moves GENEB's wall past the microhomology, so the
-/// wall interval's low end is a microhomology base, which GENEB's own reads spell. Every
-/// wild-type read of GENEB's locus carrying the cluster then holds a qualifying block of the C
-/// table AND a footprint holding both ends of the interval: it spanned. Before: 20 such reads
-/// were credited (the two-molecule contig PASSed on 24 recruits) and 70 tripped the cap (the
-/// four real recruits discarded). They spell 4 windows that cross the junction (one per base
-/// from GENEB's first to the variant that moved the wall), under the 5 the guard asks, so they
-/// are neither credited nor counted: the call PASSes on its four real recruits, which read 10
-/// bases past the wall.
+/// A germline variant cluster beside a junction with 2 bases of microhomology (homozygous SNVs at
+/// GENEB offsets 3 and 8) moves GENEB's wall past the microhomology, so the wall interval's low end
+/// is a microhomology base, which GENEB's own reads spell. Every wild-type read of GENEB's locus
+/// carrying the cluster then holds a qualifying block of the C table AND a footprint holding both
+/// ends of the interval: it spans. They spell 4 windows that cross the junction (one per base from
+/// GENEB's first to the variant that moved the wall), under the 5 the guard asks, so they are
+/// neither credited nor counted: the call PASSes on its four real recruits, which read 10 bases
+/// past the wall.
 #[test]
 fn variant_carriers_that_span_through_a_shared_base_are_neither_counted_nor_credited() {
     let dir = TempDir::new().unwrap();
@@ -733,11 +729,11 @@ fn variant_carriers_that_span_through_a_shared_base_are_neither_counted_nor_cred
 
 /// The one threshold, at its edge (default 5). A homozygous SNV at GENEA offset 285 makes novelty
 /// that merges with the clean junction's run, so a recruit holds a qualifying block of the C table
-/// however few bases it reads past the wall, and the crossing block alone decides. Recruits
-/// reading 5 bases of GENEB hold 5 crossing windows: credited and counted (`n_recruit_raw` 4).
-/// Reading 4 they hold 4: they still span, and before they were credited; now they are neither
-/// credited nor counted. And what is credited is what the cap counts: 60 further fragments each
-/// holding exactly 5 crossing windows trip it (64 over 50).
+/// however few bases it reads past the wall, and the crossing block alone decides. Recruits reading
+/// 5 bases of GENEB hold 5 crossing windows: credited and counted (`n_recruit_raw` 4). Reading 4
+/// they hold 4: they still span, but are neither credited nor counted. And what is credited is what
+/// the cap counts: 60 further fragments each holding exactly 5 crossing windows trip it (64 over
+/// 50).
 #[test]
 fn a_recruit_with_five_crossing_windows_is_credited_and_counted() {
     let dir = TempDir::new().unwrap();
@@ -845,27 +841,27 @@ fn junction_interval(dir: &Path, sample: &Sample, label: &str) -> (usize, usize)
     (lo.parse().unwrap(), hi.parse().unwrap())
 }
 
-/// REV-2 and VREV-N1, the variant-cluster leak of the per-wall crossing test, closed by the
+/// The variant-cluster leak of a per-wall crossing test, closed by the
 /// UNCERTAINTY-REGION rule. A germline SNV cluster in GENEB a few bases past the junction stops
 /// GENEB's wall walk at its far change: "GENEB with the variants from its first base" and "GENEB
 /// from past the cluster, the bases before it inserted" are nearly equally likely, and the walk
 /// takes the second. Every wild-type read of GENEB's locus carrying the cluster spells the
 /// windows holding the two bases of that wall, one per base from GENEB's first to the change
-/// that stopped the walk: under the per-wall test each crossed, so with the change 5 or more
-/// bases out they held the block.
+/// that stopped the walk: under a per-wall test each would cross, so with the change 5 or
+/// more bases out they would hold the block.
 /// - 2 bases of microhomology, SNVs at GENEB 5, 8 and 11 (the wall moves to 12): the interval's
-///   low end is a microhomology base GENEB's reads spell, so 20 carriers also spanned and were
-///   credited (PASS on 20 wild-type reads, VREV-N1), and 70 tripped the cap.
-/// - a clean junction, SNVs at GENEB 3 and 7 (the wall moves to 8): 70 carriers tripped the cap
-///   and discarded the junction's real recruits (REV-2).
+///   low end is a microhomology base GENEB's reads spell, so 20 carriers would also span and be
+///   credited (PASS on 20 wild-type reads), and 70 would trip the cap.
+/// - a clean junction, SNVs at GENEB 3 and 7 (the wall moves to 8): 70 carriers would trip the cap
+///   and discard the junction's real recruits.
 ///
 /// GENEB's wall has an uncertainty region spanning the whole stretch (its first base through the
 /// moved wall), and a window crosses a wall only when it covers the region with a confidently
 /// placed base either side, here GENEA's last base: no read of GENEB's locus holds one, so the
 /// carriers are neither counted nor credited. The real recruits cross GENEA's wall (a clean,
 /// one-position region) with a window per base they read past it, so they count toward the cap
-/// (`n_recruit_raw` 4) in every case; they are credited when they also span the wall interval
-/// (the spanning test is unchanged): at the clean junction reading 10 or 20 bases of GENEB; with
+/// (`n_recruit_raw` 4) in every case; they are credited when they also span the wall interval:
+/// at the clean junction reading 10 or 20 bases of GENEB; with
 /// the microhomology, whose interval runs to GENEB 12, only reading 20 (with 10 they stop short of
 /// it: lowfrag, counted, not credited).
 #[test]
@@ -915,8 +911,8 @@ fn variant_cluster_carriers_are_neither_counted_nor_credited() {
 /// GENEA through the stretch crosses GENEA's wall with a window per base it reads past it (8 or
 /// more here). Reading 4 bases of GENEB, or only GENEB's first, the four recruits span the
 /// interval and are credited and counted. Reading none of GENEB they still cross GENEA's wall
-/// (counted, `n_recruit_raw` 4) but do not span: not credited. (Under the whole-interval rule a
-/// window had to cover all 10 bases, and the recruits reading 4 bases of GENEB were refused.)
+/// (counted, `n_recruit_raw` 4) but do not span: not credited. (A whole-interval rule, asking a
+/// window to cover all 10 bases, would refuse the recruits reading 4 bases of GENEB.)
 #[test]
 fn a_recruit_across_an_untemplated_stretch_is_credited_by_crossing_a_wall() {
     let dir = TempDir::new().unwrap();
@@ -951,23 +947,22 @@ fn a_recruit_across_an_untemplated_stretch_is_credited_by_crossing_a_wall() {
     }
 }
 
-/// F1-2 (audit 7 fix review), closed by the indel readings (`kmer_wall` module doc, step 5). A
-/// homozygous germline insertion of `L` bases in a gene beside a clean junction, with `g` of that
-/// gene's own bases between it and the junction, carried by the fusion allele and by 70 wild-type
-/// reads of that gene's locus (GENEB's upstream flank into GENEB, or GENEA into its downstream
-/// flank). The gene's run starts past the insertion, and its wall walk toward the junction, its
-/// look-ahead ending at the partner, refuses the shift the insertion needs (the window is mostly
-/// inserted bases), so its wall stays past the insertion. Its region used to be that wall's two
-/// bases: every carrier holds the `g + L` novel windows holding an inserted base (a C-table block
-/// once `g + L >= 8`, `--second-pass-min-block`) and `g + L - 1` of them cover that region with a
-/// base either side, so each was counted by the flood cap (not credited: they do not span),
-/// 70 + 4 > 50, and the junction's four real recruits were discarded (lowfrag, `n_recruited` 0,
-/// `n_recruit_raw` 74). The reading the walk refused (the gene with the insertion, its inserted
-/// bases neither gene's) claims the `g` bases and is admitted, so the region reaches the
-/// junction and a crossing window must hold the partner's base: no carrier spells one. PASS on
-/// the four recruits, `n_recruit_raw` 4. Each case also runs without carriers (PASS, raw 4,
-/// before and after). The inserted bases differ from what the gene's two diagonals predict there
-/// (a chance match would let the walk take the shift itself).
+/// A case closed by the indel readings (`kmer_wall` module doc, step 5). A homozygous germline
+/// insertion of `L` bases in a gene beside a clean junction, with `g` of that gene's own bases
+/// between it and the junction, carried by the fusion allele and by 70 wild-type reads of that
+/// gene's locus (GENEB's upstream flank into GENEB, or GENEA into its downstream flank). The gene's
+/// run starts past the insertion, and its wall walk toward the junction, its look-ahead ending at
+/// the partner, refuses the shift the insertion needs (the window is mostly inserted bases), so its
+/// wall stays past the insertion. Were its region that wall's two bases, every carrier would hold
+/// the `g + L` novel windows holding an inserted base (a C-table block once `g + L >= 8`,
+/// `--second-pass-min-block`) and `g + L - 1` of them cover that region with a base either side, so
+/// each would be counted by the flood cap (not credited: they do not span), 70 + 4 > 50, and the
+/// junction's four real recruits would be discarded (lowfrag, `n_recruited` 0, `n_recruit_raw` 74).
+/// The reading the walk refused (the gene with the insertion, its inserted bases neither gene's)
+/// claims the `g` bases and is admitted, so the region reaches the junction and a crossing window
+/// must hold the partner's base: no carrier spells one. PASS on the four recruits, `n_recruit_raw`
+/// 4. Each case also runs without carriers (PASS, raw 4). The inserted bases differ from what the
+/// gene's two diagonals predict there (a chance match would let the walk take the shift itself).
 #[test]
 fn a_germline_insertion_beside_the_junction_does_not_trip_the_flood_cap() {
     let dir = TempDir::new().unwrap();
@@ -997,14 +992,14 @@ fn a_germline_insertion_beside_the_junction_does_not_trip_the_flood_cap() {
     );
 }
 
-/// The residual of F1-2, documented (FUSION_FILTER.md, "A germline insertion near the junction")
-/// and pinned. With 3 or fewer gene bases between the insertion and the junction no reading can
-/// claim them (one mismatch is outweighed only by four matches after it), and an insertion longer
-/// than `DIAG_SLOP` (8) has no diagonal the walk scores: the region stays past the insertion and
-/// the 70 carriers still trip the cap, before and after: GENEB `i:3:TTGCA` (5 bases, 3 in: a
-/// block of 8), lowfrag with raw 70 (the four recruits, reading only 2 of GENEB's bases past the
-/// insertion, hold too few crossing windows to be counted), and `i:6:ACGTTGCAT` (9 bases),
-/// lowfrag with raw 74.
+/// The residual of that case, documented (FUSION_FILTER.md, "A germline insertion within 3 bases of
+/// the junction") and pinned. With 3 or fewer gene bases between the insertion and the junction no
+/// reading can claim them (one mismatch is outweighed only by four matches after it), and an
+/// insertion longer than `DIAG_SLOP` (8) has no diagonal the walk scores: the region stays past the
+/// insertion and the 70 carriers still trip the cap: GENEB `i:3:TTGCA` (5 bases, 3 in: a block of
+/// 8), lowfrag with raw 70 (the four recruits, reading only 2 of GENEB's bases past the insertion,
+/// hold too few crossing windows to be counted), and `i:6:ACGTTGCAT` (9 bases), lowfrag with raw
+/// 74.
 #[test]
 fn a_germline_insertion_within_three_bases_of_the_junction_is_the_documented_residual() {
     let dir = TempDir::new().unwrap();
@@ -1028,16 +1023,15 @@ fn a_germline_insertion_within_three_bases_of_the_junction_is_the_documented_res
     );
 }
 
-/// The design's cost (R1 of the indel-reading design): a reading admitted by chance widens its
+/// The indel readings' cost: a reading admitted by chance widens its
 /// wall's region, and a true recruit that crosses only that wall loses a window per base of the
 /// widening. GENEB `i:4:TTGCA` here: GENEA's downstream flank spells `CTTGC`, five of the
 /// stretch's bases, on the diagonal two bases on, so "GENEA with a 2-base insertion, then its
 /// flank" is a reading of GENEA's wall walk that claims them (+2.56 nats against the walk's
 /// 0) and is admitted. GENEA's region then runs 8 bases into the stretch; the four recruits,
-/// reading 10 bases of the GENEB allele past the junction, crossed GENEA's wall with 10 windows
-/// and now with 2, and GENEB's region (its own insertion reading) is too wide for them to cross.
-/// Before: the carriers flooded the cap (lowfrag, raw 74) and without them the call PASSed on its
-/// four recruits; now neither the carriers nor the recruits carry the junction (lowfrag, raw 0,
+/// reading 10 bases of the GENEB allele past the junction, cross GENEA's wall with 2 windows
+/// (10 without the admitted reading), and GENEB's region (its own insertion reading) is too wide
+/// for them to cross. Neither the carriers nor the recruits carry the junction (lowfrag, raw 0,
 /// with or without carriers). The run's `indel readings` log line counts every widened wall.
 #[test]
 fn a_chance_reading_beside_an_insertion_costs_the_recruits_that_cross_only_its_wall() {

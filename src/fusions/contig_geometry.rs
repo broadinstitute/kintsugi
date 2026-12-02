@@ -15,13 +15,13 @@
 //!   junction contig with either wall NA cannot pass (`wall_na`, the missing-wall guard): a
 //!   junction the genome-unique evidence does not place on both sides is not shown to be one,
 //!   however `one_locus` reads. The shortarm rescue's reference-window placement never stands
-//!   in for a wall (audit 7, D4-1).
+//!   in for a wall.
 //! - **One locus.** The contig is one locus's sequence with the other gene's k-mers spelled
 //!   inside it (paralog homology), not a junction (`nobreakpoint`), when EITHER of two rules
 //!   says so (`one_locus_either`):
 //!   - a gene's reference spells the contig from its run to the contig's end (its walk toward
-//!     the junction continues: v0.1.25's rule);
-//!   - read against both references (`kmer_wall::one_locus`, audit 6 C6-014), a gene's
+//!     the junction continues);
+//!   - read against both references (`kmer_wall::one_locus`), a gene's
 //!     reference explains the contig across the junction at least as well as the junction
 //!     does: the gene's reference past its run, through the partner's run, up to its own change
 //!     point, against the gene up to a change point and the partner from there through its run,
@@ -35,17 +35,18 @@
 //!   A junction needs both: the comparison says the partner explains its stretch strictly
 //!   better, and neither gene's reference runs to the contig's end. The first rule alone keeps a
 //!   paralog contig with little gene-B-only sequence on its decisive side one locus (the
-//!   comparison has no cost for the junction hypothesis: SPAN-1 of the C6-014 review); it also
-//!   reads a fusion to a close paralog of the gene's continuation as one locus, the known
-//!   limitation in docs/FUSION_FILTER.md. With a gene's run not placed there is no partner to
-//!   read against: the first rule alone, and both walks stopping says a junction.
+//!   comparison has no cost for the junction hypothesis); it also reads a fusion to a close
+//!   paralog of the gene's continuation as one locus, the known limitation in
+//!   docs/FUSION_FILTER.md ("Known limitation: a fusion to a close paralog is called one
+//!   locus"). With a gene's run not placed there is no partner to read against: the first rule
+//!   alone, and both walks stopping says a junction.
 //! - **5'->3' order.** Whether the contig reads each gene in its transcriptional sense (the run's
 //!   reference strand against the gene's strand):
 //!   - both in sense: reading the contig left to right follows A's transcript into B's, so A is 5';
 //!   - both antisense: the reverse complement does the same with B first, so B is 5';
 //!   - one in sense and one antisense: the two transcripts meet head to head or tail to tail, and
 //!     there is no 5' partner to name;
-//!   - a gene's run is not placed: nothing is named (audit 7, D4-1). One gene's sense cannot tell
+//!   - a gene's run is not placed: nothing is named. One gene's sense cannot tell
 //!     a sense join from a head-to-head one; that is what the other run says. The shortarm
 //!     rescue's reference-window placement of an index-depleted arm does not stand in for it: a
 //!     locality prior, not genome-unique evidence, disclosed (`run_ref_*`), never used for
@@ -83,7 +84,7 @@ pub(crate) type FivePrime = Option<bool>;
 pub(crate) enum JunctionOrder {
     /// Nothing: its contig reads one gene in sense and the other antisense, a run is not placed,
     /// its anatomy is `undetermined` (one molecule or two junctions), or it is a reciprocal twin
-    /// whose anatomy is not `reciprocal` (audit 8 ACC-2).
+    /// whose anatomy is not `reciprocal`.
     Undetermined,
     /// Gene A is the 5' partner (`true`) or gene B is.
     FivePrime(bool),
@@ -157,12 +158,12 @@ impl Orientations {
     /// first A->B transition alone was one of the two junctions it carries, chosen by which way
     /// the contig happened to be assembled.
     ///
-    /// `twins`: the junctions whose contig is a reciprocal twin (`twin_of`, audit 7 C7-008), the
-    /// original read backwards so its other join is the junction. A twin whose anatomy is not
-    /// `reciprocal` names no order (audit 8 ACC-2; Mark: B): where one molecule carries both joins
-    /// (`complex`), the original's A->B transition is the event's order and the twin's is the same
-    /// event read from its other end, so its vote made a one-molecule event `reciprocal` and could
-    /// put the inserted gene first.
+    /// `twins`: the junctions whose contig is a reciprocal twin (`twin_of`), the original read
+    /// backwards so its other join is the junction. A twin whose anatomy is not `reciprocal`
+    /// names no order: where one molecule carries both joins (`complex`), the original's A->B
+    /// transition is the event's order and the twin's is the same event read from its other end,
+    /// so its vote would make a one-molecule event `reciprocal` and could put the inserted gene
+    /// first.
     pub(crate) fn apply_anatomy(
         &mut self,
         anatomy: &HashMap<((u32, u32), usize), super::anatomy::Anatomy>,
@@ -219,11 +220,9 @@ impl Orientations {
 /// call backwards.
 ///
 /// Offsets and sequences into the contig (`junction_offset`, `junction_interval`, `homology_seq`,
-/// `anatomy_detail`) index the contig AS WRITTEN ([`JunctionFrame::contig_frame`], audit 7
-/// C7-062): 5'->3' in the row's own gene order when the junction names a 5' partner, so they move
-/// with the genes; the contigs FASTA, the novel k-mer TSV and `kintsugi genotype` read the same
-/// written contig. *Change after v0.1.28:* they indexed the contig as stored, and
-/// `contig_strand` `-` warned that they counted from the row's second gene.
+/// `anatomy_detail`) index the contig AS WRITTEN ([`JunctionFrame::contig_frame`]): 5'->3' in the
+/// row's own gene order when the junction names a 5' partner, so they move with the genes; the
+/// contigs FASTA, the novel k-mer TSV and `kintsugi genotype` read the same written contig.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct JunctionFrame {
     five: FivePrime,
@@ -247,9 +246,8 @@ impl JunctionFrame {
 
     /// How the WRITTEN contig reads against the row's gene order: `+` it reads the row's first
     /// gene first, in sense (every junction that names a 5' partner, since the contig is written
-    /// 5'->3', audit 7 C7-062); `.` the junction names no 5' partner, and the row and the contig
-    /// are in the contig's own (pair-key) order. *Change after v0.1.28:* `-` meant the contig was
-    /// written as stored, the reverse complement of the fusion's sense strand.
+    /// 5'->3'); `.` the junction names no 5' partner, and the row and the contig are in the
+    /// contig's own (pair-key) order.
     pub(crate) fn contig_strand(&self) -> &'static str {
         match self.five {
             Some(_) => "+",
@@ -295,7 +293,7 @@ pub(crate) struct ContigGeometry {
     /// bases either side of the break; with microhomology the shared bases lie between them,
     /// so the window spans the whole ambiguity. `None` without both walls. What a molecule's
     /// matched footprint must cover to span the junction, in every spanning count
-    /// (`fusion_junctions::SpanTarget`, audit 6 C6-113; `junction_pos` when `None`), and emitted
+    /// (`fusion_junctions::SpanTarget`; `junction_pos` when `None`), and emitted
     /// (the junction TSV's and the contigs FASTA's `junction_interval`) for `kintsugi genotype`.
     pub junction_interval: Option<(usize, usize)>,
     /// The bases inside `junction_interval` (offsets `lo+1 ..= hi-1`), by whose reference spells
@@ -306,7 +304,7 @@ pub(crate) struct ContigGeometry {
     /// Each wall's uncertainty region (`kmer_wall::WallRegions`): where the wall may be, by the
     /// walks' own change-point likelihoods (a 1/100 support interval). Read with the
     /// two-reference walls only (`kmer_wall::junction_walls`); `None` where they are not read.
-    /// Only the second pass's crossing test reads it (CRIT-2); walls, intervals, breakpoints and
+    /// Only the second pass's crossing test reads it; walls, intervals, breakpoints and
     /// merging read the walls.
     pub wall_regions: Option<kmer_wall::WallRegions>,
     /// Each wall's indel-reading interval (`kmer_wall::IndelReadings`, the `kmer_wall` module
@@ -354,7 +352,7 @@ pub(crate) struct Geometry {
     /// absent when it has none.
     further: HashMap<((u32, u32), usize), Vec<FurtherBoundary>>,
     /// Junction contigs whose walls or junction interval the second pass's extension would have
-    /// moved, had they been read after it ([`Geometry::pre_extension`], EVB-4). Disclosed per
+    /// moved, had they been read after it ([`Geometry::pre_extension`]). Disclosed per
     /// contig and counted in qc.json; nothing reads it for a verdict.
     moved_by_extension: HashSet<((u32, u32), usize)>,
 }
@@ -409,7 +407,7 @@ impl Geometry {
             .sum()
     }
 
-    /// The one reading of every junction contig once the second pass has extended them (EVB-4):
+    /// The one reading of every junction contig once the second pass has extended them:
     /// the walls, junction interval, one-locus reading, sides and 5'->3' sense read on the contigs
     /// AS ASSEMBLED (`early`, before extension), carried into the extended contigs' offsets by the
     /// bases extension prepended (`early_jp` holds each contig's junction offset before it, and
@@ -419,9 +417,9 @@ impl Geometry {
     ///
     /// **Why the pre-extension reading.** The second pass decides recruit credit, the recount set
     /// and its junction k-mers on the walls of the contigs as assembled (it has to: the recruits
-    /// are what extends them). The verdict, the breakpoints and the one-locus gate used to read
-    /// them again after extension, so one contig could be credited against one interval and
-    /// judged against another. The assembled contig is the sequence two molecules agree on, base
+    /// are what extends them). Were the verdict, the breakpoints and the one-locus gate to read
+    /// them again after extension, one contig could be credited against one interval and judged
+    /// against another. The assembled contig is the sequence two molecules agree on, base
     /// by base (`fusion_assembly::MIN_KMER_COVERAGE`); an extension is a recruit tail, which one
     /// read can supply. So one interval everywhere, the assembled contig's: a wall only a tail
     /// places stays unplaced, and a tail cannot make a one-locus contig a junction (a gene's walk
@@ -491,9 +489,9 @@ impl Geometry {
     }
 }
 
-/// One locus (audit 6, C6-014, and the review of its fix, SPAN-1): either of two rules.
+/// One locus: either of two rules.
 ///
-/// - **v0.1.25's sufficient condition**: a gene's one-reference walk toward the junction
+/// - **The sufficient condition**: a gene's one-reference walk toward the junction
 ///   continuing to the contig's end (`End::Continues`) says one locus, whatever else is known.
 /// - **The two-reference comparison** (`two_reference`, `kmer_wall::one_locus`, with both runs
 ///   placed): one locus when either gene's own reference explains the bases past its run at least
@@ -504,12 +502,13 @@ impl Geometry {
 /// junction hypothesis: on a paralog contig (gene B's locus carrying gene A's alleles at a few
 /// paralogous sequence variants) it charges gene B's reading for every gene-A-allele variant and
 /// earns that back only from bases gene B alone spells on the contig's decisive side, about 4.1
-/// of them per variant, so a contig ending close to the variants read as a junction, though gene
-/// B's reference spells it to its end. The sufficient condition keeps those one locus. The price
-/// is v0.1.25's dependence on the contig's last base in that one direction: a true fusion whose
+/// of them per variant, so alone it reads a contig ending close to the variants as a junction,
+/// though gene B's reference spells it to its end. The sufficient condition keeps those one locus.
+/// The price is its dependence on the contig's last base in that one direction: a true fusion whose
 /// partner continues the gene's sequence closely enough (>~76% identical) for the gene's walk to
-/// reach the contig's end is read as one locus (docs/FUSION_FILTER.md, "Known limitation").
-/// A change-point charge on the comparison (`ln(m)`, audit 7 C7-018) does not replace the
+/// reach the contig's end is read as one locus (docs/FUSION_FILTER.md, "Known limitation: a
+/// fusion to a close paralog is called one locus").
+/// A change-point charge on the comparison (`ln(m)`) does not replace the
 /// sufficient condition: it is worth about three matches, the paralog's lead about four per
 /// variant, so both rules stay until a model of paralog haplotypes is built (same section).
 ///
@@ -559,8 +558,8 @@ fn sense(forward: Option<bool>, strand: char) -> Option<bool> {
 pub(crate) fn five_prime_from_sense(sense_a: Option<bool>, sense_b: Option<bool>) -> FivePrime {
     match (sense_a, sense_b) {
         (Some(a), Some(b)) if a == b => Some(a),
-        // One in sense and one antisense: head to head or tail to tail. One run not placed
-        // (audit 7, D4-1): the placed gene's sense alone cannot tell a sense join from a
+        // One in sense and one antisense: head to head or tail to tail. One run not placed: the
+        // placed gene's sense alone cannot tell a sense join from a
         // head-to-head one, which is exactly what the unplaced run would have said, so it names
         // nothing either. A reference-window placement (the shortarm rescue) does not stand in
         // for the run: it is a locality prior, not genome-unique evidence.
@@ -613,7 +612,7 @@ fn contig_geometry_within<HS: std::hash::BuildHasher + Sync>(
         Some(End::Wall(w)) => Some(w.g),
         _ => None,
     };
-    // The walls (audit 6, C6-005). When both genes' walks toward the junction end in walls, the
+    // The walls. When both genes' walks toward the junction end in walls, the
     // partner is known, and both walls are read against both references
     // (`kmer_wall::junction_walls`): each is its gene's own change point from a walk whose indel
     // look-ahead stops at the partner's first base (partner sequence cannot veto an indel shift),
@@ -641,9 +640,8 @@ fn contig_geometry_within<HS: std::hash::BuildHasher + Sync>(
         ),
         wall_a,
         wall_b,
-        // One locus (audit 6, C6-014; SPAN-1 of its review): either rule says so
-        // (`one_locus_either`).
-        // - v0.1.25's: a gene's one-reference walk toward the junction runs to the contig's
+        // One locus: either rule says so (`one_locus_either`).
+        // - A gene's one-reference walk toward the junction runs to the contig's
         //   end (`End::Continues`).
         // - The two-reference comparison, with both runs placed: either gene's own reference
         //   explains the bases past its run (across the junction and through the partner's run,
@@ -673,7 +671,7 @@ fn contig_geometry_within<HS: std::hash::BuildHasher + Sync>(
     }
 }
 
-/// A junction contig's further boundaries (audit 6, C6-024): every gene-to-gene transition of its
+/// A junction contig's further boundaries: every gene-to-gene transition of its
 /// k-mer label track (`fusion_assembly::boundaries`) other than its junction, each with the walls
 /// a contig of that junction alone would carry.
 ///
@@ -793,9 +791,9 @@ pub(crate) fn pair_order(junctions: &[(JunctionOrder, bool)]) -> Option<PairOrde
 }
 
 /// The reference and the index's gene k-mer positions, kept open so one contig set can be read
-/// twice (audit 6, C6-113): before the second pass, on the contigs as assembled, the reading
+/// twice: before the second pass, on the contigs as assembled, the reading
 /// everything uses (the pass-1 molecules a recruit is checked against, and, carried into the
-/// extended contigs' offsets, the verdict and every output: [`Geometry::pre_extension`], EVB-4);
+/// extended contigs' offsets, the verdict and every output: [`Geometry::pre_extension`]);
 /// and after it, on the extended contigs, only to disclose where extension would have moved a
 /// contig's walls. Positions already loaded are not streamed again, so the second read streams
 /// the index only for k-mers extension added. Without the second pass it reads once.
@@ -1028,7 +1026,7 @@ mod tests {
     /// either side leaves the interval where it is, although an SNV on the gene-B side moves
     /// the first gene-B-labelled k-mer (`junction_pos`, the TSV's `junction_offset`) past it.
     ///
-    /// The walls themselves (audit 6, C6-005), 1-based: gene A = `reference[700..800]` ends at
+    /// The walls themselves, 1-based: gene A = `reference[700..800]` ends at
     /// 800, gene B = `reference[2000..]` starts at 2001. A 1-bp indel with at least four gene
     /// bases between it and the junction is the gene continuing (an indel shift the partner's
     /// sequence beyond the junction must not veto), so the walls are the true ones. A
@@ -1051,7 +1049,7 @@ mod tests {
         g
     }
 
-    /// Each wall's UNCERTAINTY REGION (`kmer_wall::WallRegions`, CRIT-2): the candidate positions
+    /// Each wall's UNCERTAINTY REGION (`kmer_wall::WallRegions`): the candidate positions
     /// of gene A's last base and gene B's first, within a factor of 100 of the best by the walks'
     /// own change-point likelihoods, read with the walls (which do not move). Contig offsets; the
     /// break between 99 and 100 (gene A = `reference[700..800]`, gene B = `reference[2000..]`).
@@ -1153,7 +1151,7 @@ mod tests {
                 .unwrap();
             let g = contig_geometry(contig, jp, (0, 1), k, &index, &pos, &mut refb);
             refb.take_error().unwrap();
-            // Every contig here is a true junction, whatever lies next to it (audit 6, C6-014).
+            // Every contig here is a true junction, whatever lies next to it.
             assert_eq!(g.one_locus, Some(false), "a junction: {g:?}");
             (jp, g)
         }
@@ -1362,7 +1360,7 @@ mod tests {
         );
     }
 
-    /// C6-024. A balanced translocation with a stretch D of gene B on both derivatives: der1 =
+    /// A balanced translocation with a stretch D of gene B on both derivatives: der1 =
     /// A up to 800, then B from 2000; der2 = B up to 2000 + D, then A from 800. The `A::B::A'`
     /// contig the assembler walks through D (A, D, A') has der1's join as its junction and der2's
     /// as a further boundary, whose walls are exactly those of a standalone contig of der2's join
@@ -1444,13 +1442,13 @@ mod tests {
         );
         // Its junction interval, read on the reverse complement, is given back in offsets of the
         // contig as stored: the bases either side of the second join, what a molecule must
-        // cover to span it (C6-113).
+        // cover to span it.
         assert_eq!(f.interval, Some((99 + d, 100 + d)));
         // A contig with one transition has none.
         assert!(further_boundaries(&der2, (0, 1), k, &index, &pos, &mut refb).is_empty());
     }
 
-    /// Audit 7 C7-108: both further-boundary arms. An `A::B::A::B` contig (A to 800, B 2000-2060,
+    /// Both further-boundary arms. An `A::B::A::B` contig (A to 800, B 2000-2060,
     /// A 800-860, B from 2060) has its junction at the first A->B join and two further
     /// boundaries: a B->A (read on the reverse complement, its block ranges flipped) and an A->B
     /// (read as stored). Each has exactly the walls of a contig of that join alone.
@@ -1545,7 +1543,7 @@ mod tests {
 
     /// Both runs in sense: A is 5'. Both antisense (the reverse complement was assembled): B is.
     /// One of each: the transcripts meet head to head or tail to tail, and nothing is named.
-    /// One run not placed: nothing is named either (audit 7, D4-1). One gene's sense cannot tell
+    /// One run not placed: nothing is named either. One gene's sense cannot tell
     /// a sense join (the other gene in sense too) from a head-to-head one (the other antisense);
     /// that is exactly what the unplaced run would have said.
     #[test]
@@ -1591,7 +1589,7 @@ mod tests {
         assert_eq!(one_locus_from(None, None), None);
     }
 
-    /// One locus is EITHER rule (SPAN-1 of the C6-014 review): a gene's walk toward the junction
+    /// One locus is EITHER rule: a gene's walk toward the junction
     /// running to the contig's end says one locus whatever the two-reference comparison says; a
     /// junction needs the comparison's junction and no walk running to the end. Without the
     /// comparison (a run not placed), the one-reference rule alone.
@@ -1636,7 +1634,7 @@ mod tests {
 
     /// [`geometry_at_transition`], with the one-locus rule's two inputs read on their own: the
     /// two-reference comparison (`kmer_wall::one_locus`) and whether either gene's walk toward
-    /// the junction runs to the contig's end (v0.1.25's sufficient condition).
+    /// the junction runs to the contig's end (the sufficient condition).
     fn rules_at_transition(
         reference: &[u8],
         contig: &[u8],
@@ -1666,7 +1664,7 @@ mod tests {
     }
 
     /// One locus is decided by the two references over the junction region, not by whether a
-    /// gene's reference spells the contig to its last base (audit 6, C6-014).
+    /// gene's reference spells the contig to its last base.
     ///
     /// (a) A paralog contig, no fusion: gene B's reference holds a 60-base stretch that is gene
     /// A's sequence but for three paralogous sequence variants (PSVs), and the sample's B locus
@@ -1683,10 +1681,9 @@ mod tests {
     /// 100 bases 90% identical. And the mirror, 30 bases of gene A that are 76.7% identical to
     /// gene B's sequence before its first base. The two-reference comparison reads each as a
     /// junction; but the gene's walk toward the junction runs to the contig's end, and that
-    /// says one locus too (`one_locus_either`, SPAN-1 of the C6-014 review). Known limitation:
-    /// a fusion to a close paralog is called one locus (`nobreakpoint`); see
-    /// docs/FUSION_FILTER.md, "Known limitation". These asserted a junction from f5395e9 until
-    /// the rule became either-or; flipped, not dropped, so the trade-off stays pinned.
+    /// says one locus too (`one_locus_either`). Known limitation: a fusion to a close paralog is
+    /// called one locus (`nobreakpoint`); see docs/FUSION_FILTER.md, "Known limitation: a fusion
+    /// to a close paralog is called one locus". Kept so the trade-off stays pinned.
     #[test]
     fn one_locus_is_the_two_reference_comparison_not_the_last_base() {
         let k = 23;
@@ -1757,8 +1754,8 @@ mod tests {
             let b = reference[800 + i];
             fus[2000 + i] = if i % 4 == 0 && i <= 24 { other(b) } else { b };
         }
-        // Known limitation (SPAN-1 trade-off): the comparison says junction, gene A's walk runs
-        // to the contig's end, so the contig is called one locus.
+        // Known limitation (the either-rule trade-off): the comparison says junction, gene A's walk
+        // runs to the contig's end, so the contig is called one locus.
         let contig: Vec<u8> = [&fus[700..800], &fus[2000..2030]].concat();
         let (g, comparison, continues) = rules_at_transition(&fus, &contig, k);
         assert_eq!(
@@ -1839,13 +1836,13 @@ mod tests {
         (para, sample)
     }
 
-    /// SPAN-1 (audit 6 review of f5395e9): the two-reference comparison alone charges gene B's
-    /// reading of a paralog contig 4 + 1 one-mismatch scores per gene-A-allele PSV, and earns
-    /// it back only from bases gene B alone spells on the decisive side, so a paralog contig
-    /// with a short gene-B-only flank there read `one_locus = no` and passed. Gene B's walk
-    /// toward the junction still runs to the contig's start: v0.1.25's sufficient condition,
-    /// which the rule keeps. Swept over the decisive flank, 0 to 30 gene-B-only bases: three
-    /// PSVs; two; and three behind 30 bases both genes' references spell.
+    /// The two-reference comparison alone charges gene B's reading of a paralog contig 4 + 1
+    /// one-mismatch scores per gene-A-allele PSV, and earns it back only from bases gene B alone
+    /// spells on the decisive side, so alone it reads a paralog contig with a short gene-B-only
+    /// flank there `one_locus = no`. Gene B's walk toward the junction still runs to the contig's
+    /// start: the sufficient condition, which the rule keeps. Swept over the decisive flank, 0 to
+    /// 30 gene-B-only bases: three PSVs; two; and three behind 30 bases both genes' references
+    /// spell.
     #[test]
     fn a_paralog_contig_is_one_locus_whatever_its_decisive_flank() {
         let k = 23;
@@ -1928,7 +1925,7 @@ mod tests {
         assert_eq!(o2.pair((0, 1)), Some(true));
     }
 
-    /// Audit 7 C7-045: `apply_anatomy` is what turns a contig's anatomy into its junction's
+    /// `apply_anatomy` is what turns a contig's anatomy into its junction's
     /// order. A `reciprocal` anatomy (no linking fragment, from a library that could have shown
     /// one) makes its junction name both orientations, so the pair is reciprocal; an
     /// `undetermined` one (no linking fragment, a library that could not have shown one) names
@@ -1988,7 +1985,7 @@ mod tests {
         assert_eq!(o.pair((2, 3)), None, "undetermined orients nothing");
     }
 
-    // ── Spanning is covering the wall interval (audit 6, C6-113) ─────────────────────────────
+    // ── Spanning is covering the wall interval ───────────────────────────────────────────────
 
     const PK: (u32, u32) = (0, 1);
 
@@ -2173,9 +2170,9 @@ mod tests {
 
     /// A molecule whose matched footprint crosses the real junction counts as spanning however
     /// far into gene B an index gap pushes the first gene-B-labelled k-mer, and one holding
-    /// gene B's bases alone does not, though it crosses that displaced point (audit 6, C6-113).
-    /// Before, spanning was crossing `junction_pos` (`lo < 115 < hi`): the two short crossers
-    /// were lost and the gene-B-only molecule was counted.
+    /// gene B's bases alone does not, though it crosses that displaced point. Spanning as
+    /// crossing `junction_pos` (`lo < 115 < hi`) would lose the two short crossers and count the
+    /// gene-B-only molecule.
     #[test]
     fn an_index_gap_does_not_move_what_spans() {
         let k = 23;
@@ -2327,7 +2324,7 @@ mod tests {
     }
 
     /// The walls are read on the contig as assembled, and every consumer after the second pass
-    /// reads that reading in the extended contig's offsets (EVB-4, `Geometry::pre_extension`).
+    /// reads that reading in the extended contig's offsets (`Geometry::pre_extension`).
     /// Extension adds bases at a contig's ends, not at its junction, so on a clean junction, on
     /// the index-gap junction and on the microhomology one, extended at both ends by recruit
     /// reads exact-overlapping them, the carried reading is the one a read after extension gives,
@@ -2394,7 +2391,7 @@ mod tests {
         }
     }
 
-    /// EVB-4: a wall only the extension places is not read. Gene A's arm as assembled is 24 bases
+    /// A wall only the extension places is not read. Gene A's arm as assembled is 24 bases
     /// (two gene-A k-mers, under the `MIN_RUN_KMERS` a run needs), so the contig as assembled
     /// places gene B's wall alone and no interval. Recruit reads carry gene A 76 bases further, and
     /// read after that extension the contig would place gene A's wall (800) and the interval. The
@@ -2451,7 +2448,7 @@ mod tests {
         );
     }
 
-    // ── The second pass reads the same wall interval (audit 6, C6-113) ──────────────────────
+    // ── The second pass reads the same wall interval ────────────────────────────────────────
 
     /// A reference k-mer filter holding every k-mer of `seqs` except those `drop` names, plus
     /// `extra`: what the genome is made to contain.
@@ -2564,10 +2561,10 @@ mod tests {
     }
 
     /// An index gap after the junction longer than `k - 1` puts `junction_pos` past the end of
-    /// the junction's own novel run, so the point test (`offset < junction_pos < end`) refused
-    /// the run and a fragment carrying it was never recruited. Read against the walls, the run
+    /// the junction's own novel run, so the point test (`offset < junction_pos < end`) refuses
+    /// the run and a fragment carrying it is not recruited. Read against the walls, the run
     /// covers the junction and the fragment is recruited; with no interval read (the fallback)
-    /// the old rule holds and it is not.
+    /// the point test holds and it is not.
     #[test]
     fn an_index_gap_does_not_move_the_straddle_rule() {
         const LONG_GAP: usize = 30;
@@ -2614,9 +2611,9 @@ mod tests {
     /// past it. The fallback, the point test at `junction_pos` (the homology's first base),
     /// credits both.
     ///
-    /// Before the recruit's own footprint was tested (C6-113, templated insertions), the rule was
-    /// asked of the run: a run ending inside the homology entered no table, so the fragment
-    /// reading past the homology was not recruited either.
+    /// The recruit's own footprint is tested, not the run's: a run ending inside the homology
+    /// enters no table, so asked of the run, the fragment reading past the homology would not be
+    /// recruited either.
     #[test]
     fn a_recruit_ending_in_the_microhomology_is_not_credited() {
         let k = 23;
@@ -2669,7 +2666,7 @@ mod tests {
             vec!["carrier", "short"],
             "the fallback is the point test at 100, which both footprints cover"
         );
-        // With the credit guard (CRIT-2, default 5) nothing is credited in this genome: its
+        // With the credit guard (default 5) nothing is credited in this genome: its
         // junction-crossing windows (82..=99) are genome sequence, so no table window crosses.
         assert!(
             recruited_guarded(&contig, &geometry, &rk, &recruits, k, &index, 5).is_empty(),

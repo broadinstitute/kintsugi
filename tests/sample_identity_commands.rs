@@ -1,10 +1,9 @@
-//! `genotype` and `extract-gene` name their sample by the same rules as `fusions` (audit 7 C7-086).
+//! `genotype` and `extract-gene` name their sample by the same rules as `fusions`.
 //!
-//! *Change after v0.1.27:* the sample-identity rules (`--sample-id` must be one field; without it,
-//! the BAM header's one `@RG SM`, and a header naming several samples is refused) applied to
-//! `fusions` only. `genotype` accepted any `--sample-id` and otherwise named the sample after the
-//! BAM's file stem (a renamed file relabelled every row); `extract-gene` accepted any
-//! `--sample-id` and otherwise took the first `@RG SM` it found.
+//! The sample-identity rules: `--sample-id` must be one field; without it, the BAM header's one
+//! `@RG SM` names the sample, and a header naming several samples is refused. A sample named after
+//! the BAM's file stem would be relabelled by renaming the file, and the first `@RG SM` of several
+//! is an arbitrary one.
 
 #[allow(dead_code)]
 mod common;
@@ -291,8 +290,8 @@ fn extract_gene_refuses_a_sample_id_that_would_break_its_outputs() {
 }
 
 /// `genotype --kmer-size` must be the k the diagnostic run used, and a k-mer is at most 31
-/// bases (docs audit §6.2). A value above 31 stopped the run with a panic, and a wrong k in range
-/// derived a different signature without a word. Now clap refuses 0 and 32, and a k the
+/// bases. Unchecked, a value above 31 would stop the run with a panic, and a wrong k in range
+/// would derive a different signature without a word. Clap refuses 0 and 32, and a k the
 /// novel-runs TSV contradicts (each row's `seq` length minus `n_kmers` plus one) is refused at
 /// startup, naming both.
 #[test]

@@ -1,11 +1,11 @@
 //! A VCF run whose positions sidecar can place a tail on a chromosome `--reference` lacks is
-//! refused at startup (audit 7 C7-073).
+//! refused at startup.
 //!
-//! *Change after v0.1.27:* the identity check accepts a sidecar that shares chromosomes with
-//! `--reference` (a full-genome sidecar beside a panel-only reference passes). A tail placed on a
-//! chromosome outside the reference then reached the VCF writer, which needs that chromosome's
-//! reference base and stopped the run after every other output was written, discarding the
-//! staged evidence BAM. With `--vcf-output` the sidecar's chromosomes must all be in
+//! The identity check accepts a sidecar that shares chromosomes with `--reference` (a
+//! full-genome sidecar beside a panel-only reference passes). A tail placed on a chromosome
+//! outside the reference would reach the VCF writer, which needs that chromosome's reference
+//! base, and stop the run after every other output was written, discarding the staged evidence
+//! BAM. So with `--vcf-output` the sidecar's chromosomes must all be in
 //! `--reference`, checked in a second, before any work.
 #[allow(dead_code)]
 mod common;
@@ -216,7 +216,7 @@ fn a_vcf_run_refuses_a_sidecar_placing_on_a_chromosome_the_reference_lacks() {
 }
 
 /// The check reads the chromosomes the sidecar can place on (its nuclear primary contigs), not
-/// every contig of the FASTA it was built from (fix review F4-1): a sidecar built from a FASTA with
+/// every contig of the FASTA it was built from: a sidecar built from a FASTA with
 /// an unplaced contig, beside a --reference without it, places nothing there and must run.
 #[test]
 fn a_vcf_run_accepts_a_sidecar_whose_extra_contigs_it_cannot_place_on() {

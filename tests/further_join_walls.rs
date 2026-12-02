@@ -1,5 +1,4 @@
-//! A complex contig's further join is placed by the two-reference wall walk (audit 6 DEC-7 (c),
-//! NF-1, the C6-002 residual).
+//! A complex contig's further join is placed by the two-reference wall walk.
 //!
 //! GENEA (chr1) and GENEB (chr2), both forward from genome offset 2000. One derivative carries
 //! GENEA up to sense offset 1500, 60 bases of GENEB from sense offset 1000, then GENEA again from
@@ -7,18 +6,17 @@
 //! shape): a complex contig with two joins. Every molecule carries a substitution 5 bases before
 //! EACH join (on GENEA before the A->B join, on GENEB before the B->A' join).
 //!
-//! An `X | Y | X` contig is also emitted as its reciprocal twin (audit 7 C7-008), so each of its
+//! An `X | Y | X` contig is also emitted as its reciprocal twin, so each of its
 //! two joins is a junction's own boundary. A further boundary remains on a contig of four or more
 //! blocks: the second fixture ends the derivative with 60 bases of GENEA from 2100 and then GENEB
 //! again from sense offset 1800 (`GENEA::GENEB::GENEA::GENEB`, three joins, a substitution 5 bases
 //! before each), whose junction is one join and whose other two are further boundaries.
 //!
-//! A substitution ends the last exact anatomy seed there, so the further boundary used to be
-//! written from the seed-bounded segment end: `POS` 6 bases short of the join, with no `CIPOS`,
-//! and the 6 bases (the gene's own sequence with the variant) written into both `ALT`s as
-//! inserted bases; the own boundary was already written from its walls (C6-002). Every boundary
-//! is now placed by the same wall walk: `POS` is each gene's true last base, nothing is inserted,
-//! no `CIPOS` for the crossed base, on both joins.
+//! A substitution ends the last exact anatomy seed there, so a further boundary written from the
+//! seed-bounded segment end would have `POS` 6 bases short of the join, no `CIPOS`, and the 6 bases
+//! (the gene's own sequence with the variant) in both `ALT`s as inserted bases. Every boundary, the
+//! junction's own included, is placed by the same wall walk: `POS` is each gene's true last base,
+//! nothing is inserted, no `CIPOS` for the crossed base, on both joins.
 //!
 //! Synthetic: two 12 kb chromosomes, 40 single-end 150-base unaligned reads tiling the derivative, half of them reverse-complemented, each its own UMI; defaults with the breakend
 //! passes off.
@@ -384,7 +382,7 @@ fn a_variant_before_a_complex_contigs_further_join_is_crossed() {
     let (rows, vcf) = run(false);
     let ctx = format!("{rows:#?}\n{vcf}");
     // The shape under test: each join's junction is the complex A::B::A' contig, once as
-    // assembled and once as its reciprocal twin (C7-008).
+    // assembled and once as its reciprocal twin.
     let aba: Vec<&HashMap<String, String>> = rows
         .iter()
         .filter(|r| r["anatomy_chain"] == "GENEA::GENEB::GENEA")
@@ -439,14 +437,14 @@ fn join2_pair<'a>(recs: &'a [Rec], chr1: i64, ctx: &str) -> (&'a Rec, &'a Rec) {
     (at("chr2"), at("chr1"))
 }
 
-/// F3-2 at a further join (audit 7 fix review; `kmer_wall` module doc, step 5). GENEB's join to
+/// A shift-explained insert at a further join (`kmer_wall` module doc, step 5). GENEB's join to
 /// A' carries 5 untemplated bases that equal GENEB's own bases 4 further on (`fj_shift`). With the
 /// look-ahead ending at A', the diagonal shifted by -4 explains them, the walk takes the shift
 /// and claims them for GENEB (+2.56 nats), so GENEB's `POS` is 9 bases past the true join and
-/// `ALT` carries no inserted bases, as before (the walk's reading is written). The reading
-/// without the shift ends at the true join and is within 1/100: GENEB's record now carries
+/// `ALT` carries no inserted bases (the walk's reading is written). The reading
+/// without the shift ends at the true join and is within 1/100: GENEB's record carries
 /// `CIPOS=-9,0`, reaching it, and A''s `CIPOS=-5,0`, the 5 bases that reading leaves to neither
-/// gene. Before: no `CIPOS` at either. The other joins are untouched (their substitutions are
+/// gene. The other joins are untouched (their substitutions are
 /// no branch point).
 #[test]
 fn an_untemplated_insertion_on_a_shifted_diagonal_keeps_the_true_join_in_cipos() {
@@ -476,7 +474,7 @@ fn an_untemplated_insertion_on_a_shifted_diagonal_keeps_the_true_join_in_cipos()
 
 /// The control (`fj_rand`): 5 untemplated bases at the same join that no diagonal of either
 /// gene explains (none matches 3 of them). Exact positions at both walls, the 5 bases in `ALT`,
-/// `CIPOS` over them, as before.
+/// `CIPOS` over them.
 #[test]
 fn a_random_untemplated_insertion_at_a_further_join_is_unchanged() {
     let (rows, vcf) = run_with(true, Join2::Untemplated(b"GCACG"));

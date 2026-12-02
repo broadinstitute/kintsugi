@@ -1,4 +1,4 @@
-//! Audit 6 C6-047: several PRIMARY records under one read name for the same mate.
+//! Several PRIMARY records under one read name for the same mate.
 //!
 //! The SAM specification requires exactly one primary line per read: a read's secondary (0x100)
 //! and supplementary (0x800) lines are the aligner's other placements of it, and every other line
@@ -272,7 +272,7 @@ fn two_primary_read1_records_under_one_name_stop_the_run() {
     assert!(r.tsv.is_empty(), "no calls TSV");
 }
 
-/// With the opt-in the run merges the two records as it always did: one fragment fewer, a
+/// With the opt-in the run merges the two records: one fragment fewer, a
 /// warning, and qc.json counts the one record merged (the second under `m0`, read 1);
 /// provenance and qc.json record the flag.
 #[test]

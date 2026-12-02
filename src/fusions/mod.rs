@@ -12,7 +12,7 @@ use crate::fusion_noise::{compute_chimera_noise, write_fusion_qc_json};
 
 /// One record in the ASSEMBLY read set, with the identity needed to pair it with its mate.
 ///
-/// This used to be a bare `Vec<u8>`. Read-through trimming needs to know which two records are
+/// Not a bare `Vec<u8>`: read-through trimming needs to know which two records are
 /// the two ends of one molecule, and this set is not index-parallel with `report_reads`. Today
 /// both take the same records (calling reads only, the run's `ReadPolicy::is_calling_read`: no
 /// secondary, supplementary, QC-fail or, by default, duplicate-flagged record) in the same order, but nothing ties them
@@ -55,7 +55,7 @@ pub(crate) struct ReadHit {
     /// Genome-unique k-mer count for gene2 (see `gene1_unique_count`).
     gene2_unique_count: u32,
     /// The record's mate side (`read_policy::mate_of`): pass 1 checks that no read name carries
-    /// two primary records for one mate (audit 6 C6-047).
+    /// two primary records for one mate.
     mate: u8,
     /// The record's consensus family size (`scan::family_size`: `XV`, else `AD`+`BD`, else 1),
     /// CAPPED at 65,535 (`scan::capped_family`), set by pass 1 for qc.json's per-gene raw fragment
@@ -108,8 +108,8 @@ pub(crate) fn fusion_pair_label(key: (u32, u32), gene_names: &[String]) -> Strin
 //
 // SpanningReadData, SingleGeneReadData, BreakpointAccumulator, cigar_clip_bounds,
 // seed_breakpoint_accumulators, accumulate_breakpoint_record, BreakpointStats,
-// compute_breakpoint_stats, and their supporting median/std/clustering helpers all moved to
-// `fusion_breakpoints.rs` (productionization audit item 4). `parallel_breakpoint_scan` below
+// compute_breakpoint_stats, and their supporting median/std/clustering helpers live in
+// `fusion_breakpoints.rs`. `parallel_breakpoint_scan` below
 // still drives them via `crate::fusion_breakpoints::{seed_breakpoint_accumulators,
 // accumulate_breakpoint_record}`; `run_breakpoint_pass` calls
 // `crate::fusion_breakpoints::compute_breakpoint_stats`.
@@ -261,7 +261,7 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
 
     // Argument validation, BEFORE the FASTQ import, the index and the filter are read, so a
     // misconfigured run costs a second rather than a whole-library import or a genome-scale
-    // localisation (*change after v0.1.27, audit 7 C7-088:* it ran after the FASTQ import).
+    // localisation.
     if !args.fastq.is_empty() {
         anyhow::ensure!(
                 args.fusion_vaf_output.is_none(),
@@ -340,9 +340,9 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
         ("--reference-positions", args.reference_positions.is_none()),
     ];
     // Naming is a call class like chaining, with the same rule: on whenever --reference-kmers
-    // is given, and a missing input stops the run here. It used to switch itself off when
-    // --reference was absent, with no message, although --reference is otherwise optional, so
-    // a run that differed from the default one only by the FASTA lost every named call.
+    // is given, and a missing input stops the run here. Switching itself off when --reference
+    // is absent, with no message (--reference is otherwise optional), would make a run that
+    // differs from the default one only by the FASTA lose every named call.
     let names_on = args
         .breakend_names
         .unwrap_or(args.reference_kmers.is_some());
@@ -365,7 +365,7 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
     }
     // CRAM decodes against a reference. Without --reference, htslib falls back to REF_PATH /
     // the header's UR: field, possibly a network service: bases from a file nobody named. A
-    // CRAM naming a contig --reference lacks is refused too (`reads_input`, audit 6 C6-029).
+    // CRAM naming a contig --reference lacks is refused too (`reads_input`).
     if let Some(b) = args.bam.as_deref() {
         crate::reads_input::require_reference(b, "--bam", args.reference.as_deref())?;
     }
@@ -378,8 +378,7 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
             .with_context(|| format!("--reference {}", fa.display()))?;
         // The named-tail certificate scans the reference's nuclear primary contigs for a second
         // copy of each tail; with none it would scan nothing and pass every tail. Refused here,
-        // before any work, with the positions builder's wording. *Change after v0.1.26 (audit 7
-        // D4-2):* reachable with a positions sidecar borrowed from a differently named FASTA.
+        // before any work, with the positions builder's wording.
         if names_on && !fasta.sequences().iter().any(|(n, _)| is_primary_contig(n)) {
             bail!(
                 "{} has no primary contigs (chr1-22, X, Y or 1-22, X, Y); the named-tail \
@@ -490,8 +489,8 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
 
     // Breakend chaining keeps a foreign arm inside another panel gene out of chaining (the
     // panel-overlap demotion), which needs the gene spans only a stranded index loads. Refused on
-    // a strandless (legacy) index rather than run without it, as naming already is. *Change
-    // after v0.1.27 (audit 7 C7-067):* the demotion silently switched off.
+    // a strandless (legacy) index rather than run without it, as naming already is: without it
+    // the demotion would switch off silently.
     if breakends_on && !index.has_strand {
         bail!(
             "breakend chaining is on (it is whenever --reference-kmers is given), and this fusion \
@@ -512,9 +511,9 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
     let ref_kmers: Option<crate::reference_kmers::ReferenceKmers> = match args.reference_kmers {
         Some(ref p) => {
             let rk = crate::reference_kmers::ReferenceKmers::open(p, k as u8)?;
-            // A filter too small for its consumers hides junction evidence (C7-025): the
+            // A filter too small for its consumers hides junction evidence: the
             // default configuration refuses it, as it refuses a sidecar at a non-default
-            // stride (audit 8 G4-1; Mark: A). The loader has warned either way.
+            // stride. The loader has warned either way.
             if let (true, Some(m)) = (
                 args.require_artifact_fingerprints,
                 rk.run_miss_over_budget(),
@@ -572,7 +571,7 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
     });
 
     // `--fastq`: import the reads once, now that every check that needs only the arguments and
-    // the artifacts has passed (audit 8 G4-5: the artifact refusals ran after the import), and
+    // the artifacts has passed, and
     // run the rest of the pipeline on the imported uBAM as if it had been the --bam.
     let fastq_state: Option<(FusionsArgs, FastqImport)> = if args.fastq.is_empty() {
         None
@@ -617,7 +616,7 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
         .context("failed to create temp dir for fusion evidence shards")?;
     let scan = pass1_scan(args, &index, k, Some(spill.path()))?;
     let qname_to_reads = scan.qname_to_reads;
-    // C6-047: one primary record per read (SAM). Pass 1's gene-assigned calling records are
+    // One primary record per read (SAM). Pass 1's gene-assigned calling records are
     // grouped by name here (across scan tasks); a name carrying two for one mate is two reads
     // merged into one fragment. Refused here unless --allow-duplicate-primary-records; the
     // evidence pass checks the candidate fragments' other records too.
@@ -665,7 +664,7 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
              barcode, not a UMI, and ignoring it (a UMI's whole job is to vary)"
         );
     }
-    // C6-048: one RX value on every record is disclosed, not ignored (`UmiCensus::rx_constant`):
+    // One RX value on every record is disclosed, not ignored (`UmiCensus::rx_constant`):
     // the tag still counts molecules, so the warning says what that does to every count.
     if let Some(v) = umi_census.rx_constant() {
         tracing::warn!(
@@ -676,7 +675,7 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
              RX is a placeholder rather than a UMI, remove it from the input and rerun"
         );
     }
-    // C6-099-DUP: what the read policy did with duplicate-flagged records, counted by pass 1
+    // What the read policy did with duplicate-flagged records, counted by pass 1
     // (the pass that reads every record, so no extra pass) and always written to qc.json.
     // Duplicate marking is derived from the aligner's placements of each read and its mate; on
     // ordinary input skipping the marked copies is the point, so the count is only logged. On
@@ -690,7 +689,7 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
         n_skipped: scan.duplicate_flagged_skipped,
         n_kept: scan.duplicate_flagged_kept,
         keep: args.keep_duplicate_flagged,
-        // Set once the evidence pass has checked the candidate fragments (C6-047).
+        // Set once the evidence pass has checked the candidate fragments.
         n_duplicate_primary: 0,
         allow_duplicate_primary: args.allow_duplicate_primary_records,
         n_hard_clipped: scan.hard_clipped,
@@ -1026,10 +1025,8 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
                 "one primary record per read and mate: checked"
             );
 
-            // Assemble ONCE, before anything consumes contigs. Previously each consumer
-            // assembled for itself, and assembly ran after every filter had already decided
-            // — which is why a contig could only ever be labelled with a verdict, never
-            // inform one.
+            // Assemble ONCE, before anything consumes contigs, so a contig informs a verdict
+            // rather than only being labelled with one after every filter has decided.
             let mut seams: HashMap<(u32, u32), Vec<crate::fusion_assembly::Seam>> = HashMap::new();
             let assembled = assemble_all(
                 &contig_reads,
@@ -1075,23 +1072,23 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
             // (a recruit read exact-overlapping a contig end carries the junction molecule past
             // where pass-1 evidence ran out) — and extension must precede everything that
             // consumes contig sequence: markers, mm/flip stats, junction merging, measurement,
-            // anatomy, the report. Only CREDITED recruits extend (C6-004): the recount, flood-cap and
+            // anatomy, the report. Only CREDITED recruits extend: the recount, flood-cap and
             // floor decisions are taken inside `second_pass::run`, before this extension, and an
             // uncredited recruit never reaches it. The recruits' evidence CREDIT (support floor,
             // distinct starts) is applied later, after `contig_evidence_from`, so the organic metrics
             // stay organic. See second_pass.rs for the recruitment rule and the flood cap.
             let mut sp_opt: Option<second_pass::SecondPass> = None;
             // The reference and the index's gene k-mer positions, for the junction contigs' walls
-            // (`contig_geometry`). Opened once and read twice when the second pass runs (audit 6,
-            // C6-113): the walls of the contigs as assembled, read here, are the ONE reading the second
+            // (`contig_geometry`). Opened once and read twice when the second pass runs:
+            // the walls of the contigs as assembled, read here, are the ONE reading the second
             // pass's pass-1 molecules and credit and, after extension, the verdict and every output use
-            // (EVB-4, `Geometry::pre_extension`); the read after extension only discloses where it would
+            // (`Geometry::pre_extension`); the read after extension only discloses where it would
             // have differed.
             let mut wall_reader =
                 contig_geometry::WallReader::open(&index, &args.index, args.reference.as_deref())?;
 
             // Reciprocal sandwich contigs carry two junctions: emit each one's twin, so each join is a
-            // junction of its own (audit 7 C7-008), where the reference reads the twin's junction as a
+            // junction of its own, where the reference reads the twin's junction as a
             // join. After repool, before anything measures a contig. Without a reference, no twin.
             if args.junction_boundaries {
                 if let Some(reader) = wall_reader.as_mut() {
@@ -1181,8 +1178,7 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
                     }
                 }
                 // Contigs over the flood cap. Not "raw > 0 and nothing credited": that also counted a
-                // contig under the reproducibility floor, and one whose hits were not credited
-                // (FIXSPAN-3, CRIT-3).
+                // contig under the reproducibility floor, and one whose hits were not credited.
                 let max_recruits = args.second_pass_max_recruit_molecules;
                 let n_flooded = sp
                     .n_recruit_raw
@@ -1247,11 +1243,8 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
 
     // Read-vs-contig agreement for EVERY contig, computed once here and shared.
     //
-    // This used to be derived independently by the FASTA writer and by the report builder,
-    // which was tolerable while it was only displayed. It is a FILTER INPUT now
-    // (`--max-contig-mm-rate`), so two derivations could disagree about whether a contig is
-    // a call — the duplicate-computation trap this codebase keeps falling into, with a
-    // verdict attached this time.
+    // It is a FILTER INPUT (`--max-contig-mm-rate`), not only displayed, so two derivations (the
+    // FASTA writer's and the report builder's) could disagree about whether a contig is a call.
     // Marker labels first: `--marker-metrics` gates the mismatch measurement on them, so they
     // have to exist before it runs.
     let contig_marks = label_all(&assembled, &report_reads, k, ref_kmers.as_ref());
@@ -1351,14 +1344,13 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
 
     // Which junctions each pair has, and which molecules and breakpoints belong to each
     // — the map that lets breakpoint estimates be attributed instead of pooled.
-    // Computed ONCE, in PAIR_KEY gene order, and shared. The junction TSV used to
-    // recompute these in the REORIENTED order, so the two disagreed about which side
-    // was A — the same duplicate-computation trap as the three assemblies.
+    // Computed ONCE, in PAIR_KEY gene order, and shared: recomputed in the REORIENTED order,
+    // the junction TSV would disagree with it about which side was A.
     // What each junction contig's own sequence says against the reference (`contig_geometry`):
     // its breakpoints (the junction merge key and the reported breakpoints), whether it is one
     // locus (`nobreakpoint`) and its 5'->3' order. No alignment.
     // Without the second pass, read here on the contigs as assembled. With it, the reading taken
-    // before extension, in the extended contigs' offsets (EVB-4, `Geometry::pre_extension`): the
+    // before extension, in the extended contigs' offsets (`Geometry::pre_extension`): the
     // walls credit was decided on, read from the assembled core rather than recruit tails. The
     // read here, on the extended contigs (the reader already holds the positions of every k-mer
     // the early read needed and streams the index only for new ones), discloses each contig
@@ -1436,7 +1428,7 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
     // credited on top — the support floor (n_recruited, via `independent()`), the
     // disclosures (n_recruit_raw; n_recruit_starts, report display only) — and the
     // credited recruits' reads join the report and the evidence BAM (an uncredited recruit
-    // joins neither: C6-004). Applied after measurement so the organic metrics stay organic.
+    // joins neither). Applied after measurement so the organic metrics stay organic.
     let mut recruited_names: HashMap<(u32, u32), std::collections::HashSet<String>> =
         HashMap::new();
     // The junction-VAF recruit tier's names: every candidate of a contig under the flood cap that
@@ -1611,8 +1603,7 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
                     continue;
                 };
                 // The representative and every complete member: `member_would_pass` judges the
-                // members by the verdict's rule, the rescue included (docs audit; it was measured
-                // on the representative only).
+                // members by the verdict's rule, the rescue included.
                 for (c, ci) in calls
                     .iter()
                     .flat_map(|c| c.shortarm_rescue_contigs().map(move |ci| (c, ci)))
@@ -1684,7 +1675,7 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
     );
     // The missing-wall guard's cost, over every junction row (the junction TSV's): rows failing
     // `wall_na` (each would otherwise pass), and those of them the shortarm reference-window
-    // rescue had passed (audit 7, D4-1: to be listed at sign-out, not reported).
+    // rescue had passed.
     let wall_na_qc = walls_read.then(|| {
         let mut q = crate::fusion_noise::JunctionVerdictQc::default();
         for v in junction_verdicts.values().flatten() {
@@ -1726,8 +1717,8 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
     };
     // Phase 1: the junctions of every PASS call that pass the junction gate. A PASS call none of
     // whose junctions passes it is decomposed in phase 2, through its representative junction,
-    // which is chosen once the pairs are oriented (D1), or, when that does not decompose, the
-    // next eligible junction that does (critic X-1).
+    // which is chosen once the pairs are oriented, or, when that does not decompose, the
+    // next eligible junction that does.
     let mut anat_fasta = match args.reference {
         Some(ref fa_path) => Some(crate::build_fusion_index::IndexedFasta::open(fa_path)?),
         None => None,
@@ -1774,7 +1765,7 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
     // Each pair's 5'->3' order from its PASS junctions (`contig_geometry::pair_order`): the one
     // they all name, `reciprocal` when they name both genes (two derivatives, or one contig
     // carrying a junction and its reciprocal), undetermined when they name neither. A reciprocal
-    // twin names an order only through a `reciprocal` anatomy (audit 8 ACC-2).
+    // twin names an order only through a `reciprocal` anatomy.
     let twin_junctions: std::collections::HashSet<((u32, u32), usize)> = junctions
         .iter()
         .flat_map(|(pk, calls)| {
@@ -1794,20 +1785,20 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
         .collect();
     orientations.orient_pairs(&pass);
 
-    // Each pair's junctions as the pair-level views list them (audit 6 C6-023): every junction
+    // Each pair's junctions as the pair-level views list them: every junction
     // that passes the junction gate (the junction TSV's `junction_pass`, the VCF's PASS
     // junctions), strongest first by `assemble::rank_key` (gated, carrying the pair's order,
-    // independent molecules, spanning fragments: CRIT-1), led by the pair's representative
+    // independent molecules, spanning fragments), led by the pair's representative
     // junction (`assemble::representative_junction`: the first by that rank of the PASS
     // junctions not oriented against it), which is also listed alone when no junction clears the
     // gate. The call card and the breakpoints TSV show every listed junction; the calls TSV, one
     // row per pair, is represented by the first. The representative is chosen HERE, once, from
-    // one own-verdict source (`own_verdicts`), and handed to every other view of it (D1): the
+    // one own-verdict source (`own_verdicts`), and handed to every other view of it: the
     // VCF's call record and `junction_events` for a PASS call none of whose junctions clears the
     // gate, and that call's anatomy (phase 2, below). After the verdicts, which do not read it;
     // nothing it reads comes from an alignment.
     // `ranked`: each pair's eligible junctions in the representative's order, its first the
-    // representative; phase 2 falls back along it (X-1).
+    // representative; phase 2 falls back along it.
     #[allow(clippy::type_complexity)]
     let (mut listed_junctions, ranked): (
         HashMap<(u32, u32), Vec<usize>>,
@@ -1820,10 +1811,10 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
             // What each junction says about the pair's order (`junction_order`), not its raw
             // first A->B transition: a junction whose contig's anatomy is `undetermined` (it may
             // carry either order) or `reciprocal` (both) names none, so it is never "against" the
-            // pair (FIXREP-2). The raw transition of such a contig is only which way it happened
-            // to be assembled; read as an order it left a gated `undetermined` junction out, and
-            // an ungated one represented the call while the VCF wrote the gated one as its PASS
-            // record.
+            // pair. The raw transition of such a contig is only which way it happened
+            // to be assembled; read as an order it would leave a gated `undetermined` junction out,
+            // and let an ungated one represent the call while the VCF wrote the gated one as its
+            // PASS record.
             let own: Vec<contig_geometry::FivePrime> = (0..calls.len())
                 .map(|ji| match orientations.junction_order(*pk, ji) {
                     contig_geometry::JunctionOrder::FivePrime(o) => Some(o),
@@ -1873,14 +1864,14 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
             let mut rest: Vec<usize> = (0..calls.len())
                 .filter(|&j| j != rep && strength[j].gated_pass)
                 .collect();
-            // The same rank as the representative's (`assemble::rank_key`, CRIT-1): one rank.
+            // The same rank as the representative's (`assemble::rank_key`): one rank.
             assemble::sort_by_rank(&mut rest, &own, pair, &strength);
             out.insert(*pk, std::iter::once(rep).chain(rest).collect());
         }
         (out, ranked)
     };
-    // Each pair's representative junction, the first listed: the one hand-off of D1. Phase 2 can
-    // replace a gate-failed call's (X-1); nothing reads it before.
+    // Each pair's representative junction, the first listed: the one hand-off. Phase 2 can
+    // replace a gate-failed call's; nothing reads it before.
     let mut representatives: HashMap<(u32, u32), usize> = listed_junctions
         .iter()
         .filter_map(|(pk, l)| Some((*pk, *l.first()?)))
@@ -1890,13 +1881,13 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
     // flagged, through its representative junction, which therefore needs an anatomy too. That
     // anatomy can say its contig carries both orientations, or may carry either, so the pairs are
     // oriented again with it, as when it was decomposed with the others; the representative is
-    // not chosen again, with one exception (critic X-1): when it does not decompose against the
+    // not chosen again, with one exception: when it does not decompose against the
     // reference (no anatomy boundary to place a call record), the next eligible junction in the
     // representative's order that does represents the call instead, in every view. A call whose
     // representative decomposes keeps it; when none decomposes it keeps the first, written from
     // its walls. The junctions tried and passed over keep no anatomy (they are not the call's
-    // record, as no other own-PASS junction of a gate-failed call is). Until X-1 the call lost its
-    // VCF call record whenever its strongest junction could not be decomposed.
+    // record, as no other own-PASS junction of a gate-failed call is). Without the fall-back the
+    // call would lose its VCF call record whenever its strongest junction could not be decomposed.
     let mut n_representative_fallback = 0usize;
     if let Some(fasta) = anat_fasta.as_mut() {
         let mut added = false;
@@ -2040,7 +2031,7 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
     }
 
     // The specific reason behind a `lowfrag` rollup: the representative junction's own verdict,
-    // the junction the row's other per-junction columns describe (docs audit A5-34). The
+    // the junction the row's other per-junction columns describe. The
     // representatives are final here (phase 2 above replaces only a PASS call's). `filter`
     // keeps its rollup vocabulary.
     for r in records.iter_mut() {
@@ -2144,15 +2135,15 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
 
     // Chimeric-noise annotation + QC summary. Computed from the finished call set and the
     // in-memory index; emit-only, and never alters a `filter` tag. The per-call background goes
-    // to --fusion-background-output (it left the calls TSV and the contigs FASTA after v0.1.28,
-    // audit 7 C7-015); the summary to the QC JSON when --fusion-qc-output is set.
+    // to --fusion-background-output (not the calls TSV or the contigs FASTA); the summary to the
+    // QC JSON when --fusion-qc-output is set.
     //
-    // The contig each call is described by (audit 7 C7-013): its representative junction's (the
-    // one every pair-level view describes, after phase 2's X-1 fall-back), so the calls TSV's
+    // The contig each call is described by: its representative junction's (the
+    // one every pair-level view describes, after phase 2's fall-back), so the calls TSV's
     // `contig_mm_*` and the chimera background below read the contig the call was judged on. A
-    // pair with no representative junction (none eligible) keeps the old rule, junction-bearing
-    // then longest (`representative_contig`). Until C7-013 both read that rule for every pair: the
-    // longest junction contig, a third representative beside the junction's and the cluster's.
+    // pair with no representative junction (none eligible) falls back to junction-bearing
+    // then longest (`representative_contig`). Read for every pair, that rule would make the
+    // longest junction contig a third representative beside the junction's and the cluster's.
     let call_contig: HashMap<(u32, u32), usize> = assembled
         .iter()
         .filter_map(|(pk, contigs)| {
@@ -2322,7 +2313,7 @@ pub fn detect_fusions(args: &FusionsArgs) -> Result<()> {
     // A PASS call no junction of which it is written through decomposed (its junctions that pass
     // the spanning gate; for a gate-failed call, each junction eligible to represent it) has no
     // call record in
-    // the VCF (critic X1 of the audit 6 review): counted in qc.json and warned on, not left to
+    // the VCF: counted in qc.json and warned on, not left to
     // the VCF writer's INFO line. Only with --reference: without one there is no anatomy and no
     // VCF to compare with.
     let n_pass_calls_without_vcf_record = if args.reference.is_some() {
@@ -2640,7 +2631,7 @@ fn decompose_junction<'a, HS: std::hash::BuildHasher + Sync>(
 ) -> Option<anatomy::Anatomy> {
     let contig = contigs.get(c.contig_idx)?;
     // The junction's walls (its TSV breakpoints) place a stretch that has equal copies in its
-    // gene's window at the copy the index k-mers name (C6-003).
+    // gene's window at the copy the index k-mers name.
     let mut a = anatomy::decompose(
         fasta,
         index,
@@ -2728,7 +2719,7 @@ pub(crate) fn judge_junctions(
             })
             .collect();
         let mut v = junction_verdicts_for(&metrics, contig_params);
-        // F2-3 (Mark: A): a failing junction's other complete members, each judged on its own
+        // A failing junction's other complete members, each judged on its own
         // metrics by the same rule. A disclosure (`member_would_pass`); the verdict stays the
         // representative's.
         for (ji, c) in calls.iter().enumerate() {
@@ -2766,7 +2757,7 @@ pub(crate) fn judge_junctions(
         r.filter = FilterSet::from_contigs(n_jx, n_pass);
         // The specific reason behind a `lowfrag` rollup, provisionally the dominant junction's
         // own verdict: the representative junction is chosen after the verdicts, and `run`
-        // replaces this with the representative's once it is (docs audit A5-34).
+        // replaces this with the representative's once it is.
         r.filter_reason = emit::filter_reason(
             &r.filter,
             junction_verdicts.get(&r.pair_key).map(Vec::as_slice),
@@ -2782,8 +2773,8 @@ pub(crate) fn judge_junctions(
 mod tests {
     /// The per-read record pass 1 keeps for every gene-assigned read stays at 72 bytes: a deep
     /// library holds hundreds of millions of them, so each byte per record is hundreds of MiB of peak
-    /// memory. v0.1.31 added a 4-byte `family` that padded it to 80 bytes; `family` is a `u16` in the
-    /// padding after `mate` instead (capped, `scan::capped_family`). A field that grows it fails here.
+    /// memory. `family` is a `u16` in the padding after `mate` (capped, `scan::capped_family`);
+    /// a 4-byte `family` would pad the record to 80 bytes. A field that grows it fails here.
     #[test]
     fn a_read_hit_stays_72_bytes() {
         assert_eq!(std::mem::size_of::<ReadHit>(), 72);
@@ -3034,13 +3025,11 @@ mod tests {
         assert_eq!(read_coherence(&rh2, 0, 1, 20, 3), (false, false));
     }
 
-    // ── Filter-stage extraction (item 2 of the productionization refactor) ────────────
+    // ── Filter-stage helpers ─────────────────────────────────────────────────────────
     //
-    // These tests were written for the five pair-level `apply_*_filter` stages, then reachable
-    // only through a full BAM run. Those stages were removed with the pair-level filters
-    // (docs/FUSION_FILTER.md, History); what remains below is the shared fixture and tests of
-    // the helpers that outlived them (unique anchoring, orphan-fragment accounting, the 5'->3'
-    // reorientation).
+    // Contigs, not gene pairs, are judged (docs/FUSION_FILTER.md, "Why contigs, not gene pairs,
+    // are judged"). Below are the shared fixture and the tests of the helpers: unique
+    // anchoring, orphan-fragment accounting, the 5'->3' reorientation.
 
     /// The `fusion_label` map for a single (0, 1) = "GENEA::GENEB" pair, matching `rec("PASS")`'s
     /// default `pair_key`. Mirrors what `detect_fusions` builds once from `records` and passes to
@@ -3156,7 +3145,7 @@ mod tests {
         );
     }
 
-    // reorient_five_prime_three_prime (item 3: the gene_a/gene_b swap point) --------------
+    // reorient_five_prime_three_prime (the gene_a/gene_b swap point) ---------------------
 
     #[test]
     fn reorient_swaps_gene_and_chrom_when_gene_b_is_5prime() {
@@ -3567,8 +3556,8 @@ mod breakpoint_gate_population_tests {
 
     /// (2) Both references stop at the junction (two walls): a junction, PASS everywhere.
     /// (3) Not decidable because nothing was read (no `--reference`): the gate holds open.
-    /// (3) used to be a contig read with no wall and `one_locus` NA, which passed too; since the
-    /// missing-wall guard that is (5).
+    /// A contig read with no wall and `one_locus` NA is not (3): the missing-wall guard makes it
+    /// (5).
     #[test]
     fn a_junction_and_an_undecidable_contig_pass() {
         let walled = contig_geometry::Geometry::with_contigs(&[(
@@ -3807,7 +3796,7 @@ mod readthrough_support_tests {
     }
 }
 
-/// The per-junction orientation rule (audit batch 3: F-051, F-053, F-054): every per-junction
+/// The per-junction orientation rule: every per-junction
 /// output names its genes in THAT junction's own 5'->3' order, never the call's; contig offsets and
 /// sequences stay in the stored contig's frame, and `contig_strand` says how the two relate.
 #[cfg(test)]
@@ -3877,9 +3866,9 @@ mod orientation_rule_tests {
     }
 
     /// The shortarm reference-window rescue is measured on every contig a junction's verdict or
-    /// its `member_would_pass` disclosure judges (docs audit, Mark: A): the representative and
-    /// each complete member. It was measured on the representative only, so a member that clears
-    /// `shortarm` only through the rescue was judged without it and never disclosed.
+    /// its `member_would_pass` disclosure judges: the representative and each complete member.
+    /// Measured on the representative only, a member that clears `shortarm` only through the
+    /// rescue would be judged without it and never disclosed.
     #[test]
     fn the_shortarm_rescue_reaches_every_complete_member() {
         let mut j = junction(0);
@@ -3973,11 +3962,10 @@ mod orientation_rule_tests {
             "junction 1 names gene A as 5': it reads A::B"
         );
         assert_eq!(rows[1]["contig_strand"], "+");
-        // Offsets index the contig AS WRITTEN, 5'->3' in the row's own order (audit 7 C7-062):
+        // Offsets index the contig AS WRITTEN, 5'->3' in the row's own order:
         // junction 0's contig (200 bases, stored A->B with both genes antisense) is written
         // reverse-complemented, so its junction boundary 50 is 150 and its interval 49-50 is
-        // 149-150; junction 1's contig is already 5'->3' and unchanged. Before, both rows indexed
-        // the stored contig and `contig_strand` `-` warned that row 0 counted from the other end.
+        // 149-150; junction 1's contig is already 5'->3' and unchanged.
         assert_eq!(
             (
                 rows[0]["junction_offset"].as_str(),
@@ -4133,7 +4121,7 @@ mod orientation_rule_tests {
             ["G1", "G0", "chr1", "5000", "chr0", "1000"],
             "junction 0 keeps its own B::A"
         );
-        // Written 5'->3' in that order (audit 7 C7-062; it read `-`, the contig as stored).
+        // Written 5'->3' in that order, not `-` (the contig as stored).
         assert_eq!(j[0]["contig_strand"], "+");
     }
 
@@ -4141,12 +4129,11 @@ mod orientation_rule_tests {
         String::from_utf8(revcomp(s.as_bytes())).unwrap()
     }
 
-    /// (c) `homology_seq` is in the row's 5'->3' sense: it is spelled on the contig as written
-    /// (audit 7 C7-062), which reads the row's first gene first in sense. It is, at both ends,
+    /// (c) `homology_seq` is in the row's 5'->3' sense: it is spelled on the contig as written,
+    /// which reads the row's first gene first in sense. It is, at both ends,
     /// the VCF's `HOMSEQ` (forward strand at each record) read in that end's gene's sense.
     /// Checked on a contig stored in sense and one stored as the reverse complement of the fusion
-    /// (both genes antisense on the contig, so written reverse-complemented). Before, it was on
-    /// the stored contig's strand and `contig_strand` `-` told a reader to reverse-complement it.
+    /// (both genes antisense on the contig, so written reverse-complemented).
     #[test]
     fn homology_seq_is_in_the_rows_sense_as_the_vcf_homseq() {
         use super::anatomy::{Anatomy, Segment};

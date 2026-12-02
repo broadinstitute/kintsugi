@@ -42,14 +42,14 @@ fn kind_name(k: annotate::Kind) -> &'static str {
     }
 }
 
-/// What this command's log and output file say about its status (wording: Mark, docs audit 7e).
+/// What this command's log and output file say about its status.
 pub const RESEARCH_NOTICE: &str = "Research use only. Not validated.";
 
 /// Run `kintsugi experimental sv`.
 pub fn run_sv(args: &SvArgs) -> Result<()> {
     tracing::warn!("kintsugi experimental sv: {RESEARCH_NOTICE}");
     crate::input_check::require_complete(&args.bam, "--bam")?;
-    // A CRAM decodes against --reference only, in both passes (`reads_input`, audit 6 C6-029).
+    // A CRAM decodes against --reference only, in both passes (`reads_input`).
     crate::reads_input::require_reference(&args.bam, "--bam", Some(&args.reference))?;
     let idx = index::load(&args.index, &args.reference)?;
     info!(
@@ -154,7 +154,7 @@ pub fn run_sv(args: &SvArgs) -> Result<()> {
     };
 
     let mut w = crate::out_file::OutFile::create(&args.output)?;
-    // Research only (audit 7 C7-112): a TSV separated from its command line must not read as a
+    // Research only: a TSV separated from its command line must not read as a
     // fusion-caller output, and its PASS and coding are this module's terms, not the fusion caller's.
     writeln!(
         w,
@@ -249,9 +249,8 @@ pub fn run_sv(args: &SvArgs) -> Result<()> {
 }
 
 /// `--curated-genes`: one gene per line, `#` starting a comment (the rest of the line). A UTF-8
-/// byte-order mark (Excel, Notepad) at the start is not part of the first gene's name (fix review
-/// F4-3, as build-fusion-index's gene list since audit 7 C7-083): it made that gene silently not
-/// curated.
+/// byte-order mark (Excel, Notepad) at the start is not part of the first gene's name (as in
+/// build-fusion-index's gene list): kept, it would make that gene silently not curated.
 fn load_curated_genes(p: &std::path::Path) -> Result<HashSet<String>> {
     let f = std::fs::File::open(p)
         .with_context(|| format!("cannot open curated gene list {}", p.display()))?;
@@ -280,9 +279,9 @@ fn load_curated_genes(p: &std::path::Path) -> Result<HashSet<String>> {
 mod curated_tests {
     use super::*;
 
-    /// A UTF-8 byte-order mark (Excel, Notepad) is not part of the first gene's name (fix review
-    /// F4-3; the build-fusion-index gene list was fixed for it in audit 7 C7-083): it made the
-    /// first curated gene silently not curated.
+    /// A UTF-8 byte-order mark (Excel, Notepad) is not part of the first gene's name (as in the
+    /// build-fusion-index gene list): kept, it would make the first curated gene silently not
+    /// curated.
     #[test]
     fn a_byte_order_mark_is_not_part_of_the_first_curated_gene() {
         let dir = tempfile::TempDir::new().unwrap();

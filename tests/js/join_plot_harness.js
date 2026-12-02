@@ -172,7 +172,7 @@ test("a record without windows has no view", () => {
   assert.strictEqual(J.joinView("ACGT", { why: "no wall" }, []), null);
 });
 
-// Audit 6 C6-036: the axis labels name 5'/3' by the junction's own reading; with no reading at
+// The axis labels name 5'/3' by the junction's own reading; with no reading at
 // all (neither the contig nor the pair) the plot claims neither. Reciprocal-type is a caption
 // matter: it never moves the junction's own 5' label off the left gene.
 test("the axis labels follow the junction's own 5' gene", () => {

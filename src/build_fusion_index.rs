@@ -447,7 +447,7 @@ fn merge_duplicate_gene_bodies(genes: Vec<GeneBody>) -> Vec<GeneBody> {
 
 /// A chromosome's place in the index's fixed chromosome order: 1-22 by number, then X, Y and M
 /// (MT), then every other name by name; an optional `chr` prefix is ignored. A function of the
-/// name alone, not of where the FASTA lists the chromosome (audit 7 C7-062).
+/// name alone, not of where the FASTA lists the chromosome.
 fn chrom_rank(name: &str) -> (u8, u64) {
     let n = name.strip_prefix("chr").unwrap_or(name);
     match n {
@@ -468,10 +468,10 @@ fn chrom_rank(name: &str) -> (u8, u64) {
 /// contig is stored with its lower-numbered gene first, and the index's `out_genes_sha256` hashes
 /// the gene table in index order. So the order must be a function of the gene set alone: not of
 /// hash-map iteration order (which is seeded per process), not of the order rows happen to appear
-/// in the annotation file, and not of the order the FASTA lists its chromosomes in. *Change after
-/// v0.1.27 (audit 7 C7-062):* chromosomes ranked in FASTA order, so the same genome with its
-/// chromosomes reordered built an index that wrote the same junction on the other strand. For a
-/// FASTA already in 1-22, X, Y, M order (GRCh38 as distributed) the order is unchanged.
+/// in the annotation file, and not of the order the FASTA lists its chromosomes in: ranked in
+/// FASTA order, the same genome with its chromosomes reordered would build an index that writes
+/// the same junction on the other strand. For a FASTA already in 1-22, X, Y, M order (GRCh38 as
+/// distributed) the two orders agree.
 fn canonical_gene_order(genes: &mut [GeneBody]) {
     genes.sort_by(|a, b| {
         (
@@ -620,7 +620,7 @@ fn load_gene_list(path: &Path) -> Result<HashSet<String>> {
             )
         })?;
         // A UTF-8 byte-order mark (written by Excel and Notepad) is not part of the first gene's
-        // name (audit 7 C7-083): it used to make that gene match nothing.
+        // name: kept, it would make that gene match nothing.
         let line = if i == 0 {
             match line.strip_prefix('\u{feff}') {
                 Some(rest) => {
@@ -645,7 +645,7 @@ fn load_gene_list(path: &Path) -> Result<HashSet<String>> {
 
 /// Gene names for a message, comma-joined, each quoted and escaped (`{:?}`) so a name carrying an
 /// invisible character (a byte-order mark, a non-breaking space) does not print exactly like the
-/// annotated gene it failed to match (audit 7 C7-083).
+/// annotated gene it failed to match.
 fn shown_names(names: &[&str]) -> String {
     names
         .iter()
@@ -868,7 +868,7 @@ fn padded_extraction_interval(start: usize, end: usize, pad: usize) -> (usize, u
     (start.saturating_sub(pad), end + pad)
 }
 
-/// A panel gene's `--gene-padding` window after clipping (audit 7 C7-022): the extraction bounds,
+/// A panel gene's `--gene-padding` window after clipping: the extraction bounds,
 /// the pad kept on each side, and the annotated genes whose bodies stopped it.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct PadWindow {
@@ -1498,7 +1498,7 @@ fn write_gene_stats(
                 n1, n2, n3_10, ngt10, genome_unique_pct, relaxed_pct
             )?;
         }
-        // The pad kept on each side and the annotated genes that stopped it (audit 7 C7-022).
+        // The pad kept on each side and the annotated genes that stopped it.
         let pw = pads.get(gene_idx).cloned().unwrap_or_default();
         writeln!(
             w,
@@ -1644,7 +1644,7 @@ pub fn build_fusion_index(args: &BuildFusionIndexArgs) -> Result<()> {
     };
 
     // Every annotated gene body, before the panel filter: a panel gene's pad stops at any of them
-    // (`clipped_pad_window`, audit 7 C7-022).
+    // (`clipped_pad_window`).
     let mut all_bodies: HashMap<String, Vec<(usize, usize, String)>> = HashMap::new();
     for g in &genes {
         all_bodies
@@ -1733,8 +1733,7 @@ pub fn build_fusion_index(args: &BuildFusionIndexArgs) -> Result<()> {
             .collect();
         // An exemption that names no gene is a mistake in the command (a misspelling, or a space
         // after a comma, which quoting keeps in the name): refused, so a repeat-embedded gene
-        // never loses its exemption, and so its k-mers, to one log line (audit 8 G4-3; Mark:
-        // an error).
+        // never loses its exemption, and so its k-mers, to one log line.
         if !unmatched.is_empty() {
             unmatched.sort_unstable();
             anyhow::bail!(
@@ -1904,12 +1903,12 @@ pub fn build_fusion_index(args: &BuildFusionIndexArgs) -> Result<()> {
             }
         }
 
-        // Merge into the global maps WITHOUT pruning first. This used to be
-        // `local.retain(|_, v| *v != MULTI_GENE)` before the merge, which dropped
-        // within-chromosome ambiguity on the floor: the global map then had no record that
-        // the k-mer was ever shared, so a gene on a LATER chromosome hit `or_insert` and
-        // claimed it as its own UNIQUE anchor. A k-mer shared by two paralogs on chr17
-        // became a unique k-mer for an unrelated gene on chr7 — read-to-gene votes for it,
+        // Merge into the global maps WITHOUT pruning first. Pruning with
+        // `local.retain(|_, v| *v != MULTI_GENE)` before the merge would drop
+        // within-chromosome ambiguity on the floor: the global map would have no record that
+        // the k-mer was ever shared, so a gene on a LATER chromosome would hit `or_insert` and
+        // claim it as its own UNIQUE anchor. A k-mer shared by two paralogs on chr17 would
+        // become a unique k-mer for an unrelated gene on chr7 — read-to-gene votes for it,
         // spurious candidates out. Carrying the MULTI_GENE marker into the global map makes
         // that later `or_insert` an `and_modify` instead, so the ambiguity survives to the
         // final prune below. Costs one global entry per ambiguous k-mer until that prune.
@@ -1953,7 +1952,7 @@ pub fn build_fusion_index(args: &BuildFusionIndexArgs) -> Result<()> {
     //
     // --edit-distance-filter N: for every genome k-mer G, enumerates all canonical
     // k-mers within Hamming distance N of G and rejects any that are candidates. Substitution
-    // neighbours only: an indel neighbour is never enumerated (C7-081, stated in the help).
+    // neighbours only: an indel neighbour is never enumerated (stated in the help).
     // This "flipped" direction avoids pre-building a large neighbor map; memory is
     // O(n_candidates) rather than O(138 × n_candidates).
     //
@@ -2313,7 +2312,7 @@ pub fn build_fusion_index(args: &BuildFusionIndexArgs) -> Result<()> {
                 args.edit_distance_filter.to_string(),
             ),
             ("gene_padding", args.gene_padding.to_string()),
-            // The pad stops at neighbouring annotated gene bodies (audit 7 C7-022): an index
+            // The pad stops at neighbouring annotated gene bodies: an index
             // built before it differs in content at the same gene_padding.
             ("gene_padding_clip", "annotated_bodies".to_string()),
             (
@@ -2427,7 +2426,7 @@ mod tests {
     }
     use super::*;
 
-    /// The fixed chromosome order (audit 7 C7-062): by number, then X, Y, M, then any other
+    /// The fixed chromosome order: by number, then X, Y, M, then any other
     /// name; with or without `chr`; never the FASTA's order.
     #[test]
     fn chromosomes_rank_in_a_fixed_order_whatever_the_fasta_lists() {
@@ -2463,8 +2462,8 @@ mod tests {
     }
 
     /// A gene list saved with a UTF-8 byte-order mark (as Excel and Notepad write it) loads the
-    /// same as one without (audit 7 C7-083): the mark used to stick to the first gene, which then
-    /// matched nothing and was reported under a name that printed exactly like the real one.
+    /// same as one without: the mark must not stick to the first gene, which would then match
+    /// nothing and be reported under a name that prints exactly like the real one.
     #[test]
     fn a_byte_order_mark_does_not_stick_to_the_first_gene() {
         let dir = tempfile::tempdir().unwrap();

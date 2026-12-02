@@ -4,8 +4,8 @@
 //! of fragment carry information about the fusion without carrying a single signature
 //! k-mer: the mate of a junction-crossing read (it lands in the partner arm: the fragment is
 //! a whole junction molecule, not a stray k-mer hit or a one-read chimera; a carryover or
-//! index-hopped molecule is whole too and carries its mate, so this does not rule those out,
-//! audit 7 C7-038), and the gap-straddling
+//! index-hopped molecule is whole too and carries its mate, so this does not rule those out),
+//! and the gap-straddling
 //! fragment (one read wholly in each arm, no read crossing — common at typical insert
 //! sizes, and pure corroboration since it is breakpoint-UNspecific: any junction of the
 //! same two windows produces it).
@@ -106,16 +106,16 @@ fn wt_agreement(arm_a: &[u8], arm_b: &[u8], wt_past_a: &[u8], wt_before_b: &[u8]
 /// gene on that side reads exactly across the boundary), with at most `max_mm` mismatches over
 /// the whole overlap. Past the microhomology the template is the OTHER gene's sequence, so a
 /// wild-type read's mismatches grow with every base; within it they are zero, which is why the
-/// crossing is not counted there (audit 7 C7-037: at 8 bases of microhomology a wild-type read
-/// ending 10 bases past the boundary had at most 2 mismatches and was credited).
+/// crossing is not counted there (at 8 bases of microhomology a wild-type read ending 10 bases
+/// past the boundary has at most 2 mismatches and would otherwise be credited).
 ///
-/// **Known limitation** (audit 8 G5-2): the microhomology is measured as EXACT agreement
+/// **Known limitation**: the microhomology is measured as EXACT agreement
 /// (`wt_agree`), while a crossing tolerates `max_mm` mismatches. Where the other gene continues
 /// almost like this one past the boundary (a homeologous junction: identical for 20 bases but
 /// one, say), `wt_agree` stops at the first difference, and a wild-type read ending a little past
 /// it crosses by `min_cross` with one or two mismatches and is still credited. Measuring the
-/// microhomology with the same tolerance as the crossing would close it; until then a signature
-/// at such a junction can over-count in a sample carrying the wild-type allele.
+/// microhomology with the same tolerance as the crossing would close it; that is not built, so a
+/// signature at such a junction can over-count in a sample carrying the wild-type allele.
 #[allow(clippy::too_many_arguments)]
 pub fn recovery_check(
     template: &[u8],
@@ -145,7 +145,7 @@ pub fn recovery_check(
             return None;
         }
         // A crossing counts only past the junction's microhomology: within it a wild-type read
-        // of either gene reads the template exactly (audit 7 C7-037).
+        // of either gene reads the template exactly.
         let cross = (boundary as isize - lo as isize - wt_agree[1] as isize)
             .min(hi as isize - boundary as isize - wt_agree[0] as isize);
         if cross < min_cross as isize {
@@ -253,8 +253,8 @@ fn resolve_arm(
         (false, false) => revcomp(&window[(p + n).saturating_sub(arm_len)..p + n]),
     };
     // The gene's own sequence on the far side of the junction, in contig orientation: what a
-    // wild-type read of this gene reads where the fused allele reads the partner (audit 7
-    // C7-037). Clipped at the window edge like the arm.
+    // wild-type read of this gene reads where the fused allele reads the partner. Clipped at the
+    // window edge like the arm.
     let wt = match (junction_at_right, forward) {
         (true, true) => window[p + n..(p + n + arm_len).min(window.len())].to_vec(),
         (true, false) => revcomp(&window[p.saturating_sub(arm_len)..p]),
@@ -442,7 +442,7 @@ mod tests {
         let (arm, wt) = resolve_arm(&genome, flank, true, 50).unwrap();
         assert_eq!(arm, genome[150..200].to_vec());
         // Each side also returns its gene's own sequence across the junction, in contig frame
-        // (audit 7 C7-037: what a wild-type read of that gene reads there).
+        // (what a wild-type read of that gene reads there).
         assert_eq!(wt, genome[200..250].to_vec());
         // A side, reverse: the genome carries the revcomp of the arm region.
         let rc_genome = revcomp(&genome);
@@ -501,7 +501,7 @@ mod tests {
         let rc_rpos = read.len() - k;
         let got_rc = recovery_check(&template, boundary, [0, 0], &rc, 30, rc_rpos, k, 10, 2);
         assert_eq!(got_rc, Some((30, 2)));
-        // GS-7: the read's case does not matter in either orientation.
+        // The read's case does not matter in either orientation.
         let lower = read.to_ascii_lowercase();
         assert_eq!(
             recovery_check(&template, boundary, [0, 0], &lower, 30, 0, k, 10, 2),
@@ -573,9 +573,9 @@ mod tests {
         assert_eq!(wt_agreement(&arm_a, &arm_b, &[], &[]), [0, 0]);
     }
 
-    /// Audit 7 C7-037: with 8 bases of microhomology a wild-type gene-A read ending 10 bases past
-    /// the boundary disagrees with the template at most twice, and was credited. A crossing now
-    /// counts only past the microhomology.
+    /// With 8 bases of microhomology a wild-type gene-A read ending 10 bases past the boundary
+    /// disagrees with the template at most twice. A crossing counts only past the microhomology,
+    /// so that read is not credited.
     #[test]
     fn recovery_credits_only_a_crossing_past_the_microhomology() {
         let arm_a = gen(51, 60);

@@ -109,7 +109,7 @@ pub fn optimal_hashes(bits_per_kmer: u32) -> u32 {
 pub const RUN_FLOOR: usize = 8;
 
 /// The chance, at most, that a clean junction loses its intact run to the filter's false
-/// positives: the filter is sized so that this holds (audit F-001, C7-025).
+/// positives: the filter is sized so that this holds.
 pub const RUN_MISS_BUDGET: f64 = 1e-3;
 
 /// Novel k-mers a clean junction's straddle carries: every window crossing the join, `k - 1`
@@ -278,7 +278,7 @@ impl ReferenceKmers {
 
     /// The chance a clean junction (no microhomology) loses its intact run at this filter's
     /// estimated rate. Microhomology shortens the straddle's novel run, so the chance is higher
-    /// there (audit 8 G4-2: about 0.13% to over 1% at 1 to 7 shared bases at the default size);
+    /// there (about 0.13% to over 1% at 1 to 7 shared bases at the default size);
     /// the budget is set at the clean junction.
     pub fn clean_junction_run_miss(&self) -> f64 {
         run_miss(
@@ -768,8 +768,8 @@ pub fn build(args: &crate::cli::BuildReferenceKmersArgs) -> Result<()> {
 
     let fasta = args.fasta.clone();
     let done = AtomicU64::new(0);
-    // A worker that cannot read its contig FAILS the build. Skipping it (the old behaviour: a
-    // warning and no k-mers) left that contig's k-mers out of the filter, so its sequence would
+    // A worker that cannot read its contig FAILS the build. Skipping it (a warning and no
+    // k-mers) would leave that contig's k-mers out of the filter, so its sequence would
     // read as genome-novel in every sample: false novelty, which the filter otherwise never
     // produces.
     let inserted: u64 = seqs
@@ -831,9 +831,8 @@ pub fn build(args: &crate::cli::BuildReferenceKmersArgs) -> Result<()> {
         est_false_positive = format!("{:.2}%", rk.est_fpr() * 100.0),
         "reference k-mer filter written"
     );
-    // The same budget the loader and `--require-artifact-fingerprints` read (audit 8 G4-4: this
-    // warned at a 35% false-positive rate, unrelated to the budget, with the rationale C7-025
-    // rejected, that single absent k-mers are what matters).
+    // The same budget the loader and `--require-artifact-fingerprints` read, not a fixed
+    // false-positive rate: single absent k-mers are not what matters, an intact run is.
     if let Some(m) = rk.run_miss_over_budget() {
         tracing::warn!(
             est_false_positive = format!("{:.1}%", rk.est_fpr() * 100.0),
@@ -881,7 +880,7 @@ mod tests {
     }
 
     /// The run recursion against every pattern of present / absent k-mers (n = 12, run = 4), and
-    /// the points the audit computed for the v0.1.27 filter (f = 0.131 measured, 0.147 planned).
+    /// two worked points (f = 0.131 and 0.147).
     #[test]
     fn run_miss_is_the_exact_chance_a_clean_junction_has_no_intact_run() {
         let (n, run, f) = (12usize, 4usize, 0.2f64);
@@ -945,7 +944,7 @@ mod tests {
     }
 
     /// `--bits-per-kmer`'s help states the chance the code computes for the default, not the
-    /// chance that every k-mer of a short stretch is a false positive (audit 7 C7-025).
+    /// chance that every k-mer of a short stretch is a false positive.
     #[test]
     fn the_help_states_the_run_miss_the_code_computes() {
         use clap::CommandFactory;
@@ -1089,8 +1088,8 @@ mod tests {
     }
 
     /// A free `meta` row the loader reads (`kmer_size`, `n_hash`, `m_bits`) must equal the
-    /// fingerprinted build parameter of the same name, and `m_bits` must be whole 64-bit words
-    /// (audit 7 C7-080): an edited row used to pass the identity check and change every answer.
+    /// fingerprinted build parameter of the same name, and `m_bits` must be whole 64-bit words:
+    /// an edited row must not pass the identity check and change every answer.
     #[test]
     fn an_edited_meta_row_is_refused() {
         let dir = tempfile::tempdir().unwrap();
@@ -1130,8 +1129,8 @@ mod tests {
     }
 
     /// `m_bits` must be a whole number of 64-bit words even when the row and the fingerprinted
-    /// build parameter agree (fix review F4-6: the edited-row test's `m_bits` leg was refused by
-    /// the row-versus-parameter check alone, so it passed with this refusal removed).
+    /// build parameter agree (the edited-row test's `m_bits` leg is refused by the
+    /// row-versus-parameter check alone, so it does not test this refusal).
     #[test]
     fn m_bits_must_be_whole_64_bit_words() {
         let dir = tempfile::tempdir().unwrap();
@@ -1373,7 +1372,7 @@ mod tests {
 
     /// A DuckDB file that IS valid DuckDB but is a different kintsugi artifact — a fusion index has
     /// a `meta` table too, so "is this DuckDB" is not the question. Passing one by mistake is
-    /// the realistic error now that both are .duckdb files.
+    /// the realistic error, since both are .duckdb files.
     #[test]
     fn a_fusion_index_passed_as_a_reference_filter_is_rejected_by_name() {
         let dir = tempfile::tempdir().unwrap();

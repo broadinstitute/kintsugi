@@ -5,10 +5,9 @@
 //! field, and with `REF_PATH` unset a network service keyed by each contig's `M5`. Bases from a
 //! file nobody named are not evidence, and a default run must not reach the network.
 //!
-//! *Change after v0.1.26 (audit 6 C6-029):* the main scan decoded a CRAM with `--reference`, but
-//! the named-breakend pass, `genotype` and both passes of `experimental sv` opened the input
-//! with no reference, so htslib looked one up by itself (or failed late). Every reader of the
-//! input now opens it here:
+//! The main scan, the named-breakend pass, `genotype` and both passes of `experimental sv` all
+//! read the input. So that none of them leaves htslib to look a reference up by itself (or fail
+//! late), every reader of the input opens it here:
 //!
 //! - [`require_reference`] runs before any work: a CRAM without `--reference` is refused, and
 //!   so is a CRAM whose header names a contig `--reference` does not hold (htslib would look
@@ -20,7 +19,7 @@
 //!   lookup at a path that cannot exist, so even an input the checks above cannot see into (a
 //!   pipe) never fetches a reference from anywhere.
 //!
-//! A BAM needs no reference; one given is set anyway (htslib ignores it for BAM), as before.
+//! A BAM needs no reference; one given is set anyway (htslib ignores it for BAM).
 
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -158,7 +157,7 @@ pub(crate) fn open_serial(path: &Path, reference: Option<&Path>) -> Result<bam::
 }
 
 /// Give an already-open streaming reader the BGZF pool of [`open_serial`]. Only how blocks are
-/// inflated changes; records come back in file order, as before.
+/// inflated changes; records come back in file order.
 pub(crate) fn add_serial_decode_threads(r: &mut bam::Reader, path: &Path) -> Result<()> {
     let n = SERIAL_DECODE_THREADS.load(Ordering::Relaxed);
     if n > 0 {
@@ -294,7 +293,7 @@ mod tests {
         r.records().map(|x| x.unwrap().seq().as_bytes()).collect()
     }
 
-    /// Audit 6 C6-029: a CRAM needs the run's reference. Without one it is refused, by the
+    /// A CRAM needs the run's reference. Without one it is refused, by the
     /// up-front check and by the opener itself (so no read site can decode a CRAM any other way);
     /// a BAM needs none.
     #[test]

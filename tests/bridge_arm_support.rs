@@ -1,12 +1,11 @@
-//! A bridge arm's support is the molecules that carry the junction it reports (audit 7 C7-007).
+//! A bridge arm's support is the molecules that carry the junction it reports.
 //!
-//! *Change after v0.1.27:* an arm's molecule count (the detection floor, the chaining floor, the
-//! per-gene cap's rank, `KS_NSPAN`, `bridge_molecules`) was taken over every molecule of its
-//! straddle cluster, while the junction it reports is the modal wall of those molecules (ties to
-//! the smaller coordinate), checked only by 10% of reads sitting at it. Two junction families that
-//! share a genome-novel stretch (a germline variant in the first foreign bases, a shared insert)
-//! co-cluster, and every gate read the pooled count: two molecules at one wall and two at another,
-//! or four molecules at four walls, made a bridged call that neither family could alone.
+//! An arm's molecule count (the detection floor, the chaining floor, the per-gene cap's rank,
+//! `KS_NSPAN`, `bridge_molecules`) is not taken over every molecule of its straddle cluster,
+//! because the junction it reports is one wall family of those molecules. Two junction families
+//! that share a genome-novel stretch (a germline variant in the first foreign bases, a shared
+//! insert) co-cluster, and a pooled count would let two molecules at one wall and two at another,
+//! or four molecules at four walls, make a bridged call that neither family could alone.
 //!
 //! Synthetic genome (the `call_rows.rs` bridge genome): GENEA (chr1) -> S (chr2) -> GENEB (chr1),
 //! with no read reaching from one gene to the other, so only breakend chaining can call it. The
@@ -427,7 +426,7 @@ fn at(shift: usize) -> Arm {
 }
 
 /// Four molecules at one wall (with the shared foreign variant) make the bridged call: the
-/// control every case below is measured against, and what the fix must keep.
+/// control every case below is measured against, and what the arm-support rule must keep.
 #[test]
 fn four_molecules_at_one_wall_make_a_bridge() {
     let g = genome();
@@ -477,9 +476,9 @@ fn one_and_three_molecules_at_two_walls_make_no_bridge() {
 /// Six fragments at one wall, six tags, on three read placements; three of them, one per
 /// placement, carry a second junction read walled 20 bp away. That read is another wall family's
 /// (three molecules: the cluster reports the six-molecule family), and a footprint is the whole
-/// fragment's (RPT-5; fix review F5-2), so it still widens its own fragment's footprint here: six
+/// fragment's, so it still widens its own fragment's footprint here: six
 /// footprints, six molecules.
-/// (Dropping it, as the first C7-007 fix did, narrowed counted fragments and could raise a count.)
+/// (Dropping it would narrow counted fragments and could raise a count.)
 #[test]
 fn a_counted_fragments_footprint_is_the_whole_fragment() {
     let g = genome();
@@ -511,7 +510,7 @@ fn family(shift: usize, n: usize, copies: usize, mate: bool) -> Vec<Arm> {
         .collect()
 }
 
-/// Audit 7 F5-1 (fix review of C7-007): a 4-molecule junction co-clustered with a 2-molecule
+/// A 4-molecule junction co-clustered with a 2-molecule
 /// junction 8 bp away whose reads are PCR copies (3 reads per molecule: 6 reads against 4). Each
 /// wall family is its own breakend, so the 4-molecule junction keeps its bridged call whatever
 /// the other family's read count, and the 2-molecule family is under the floor on its own.
@@ -527,7 +526,7 @@ fn a_family_with_fewer_molecules_but_more_reads_takes_nothing_from_the_bridge() 
     assert_eq!(genea_rows(&be), [(4, 4)]);
 }
 
-/// F5-1's coordinate tie: six molecules at the reference wall, three 8 bp upstream whose two
+/// A coordinate tie: six molecules at the reference wall, three 8 bp upstream whose two
 /// mates both cross the junction (6 reads = 6 reads, the upstream wall the smaller coordinate).
 /// The six-molecule family is its own breakend and makes the bridged call.
 #[test]
@@ -544,10 +543,10 @@ fn a_tie_on_reads_never_hands_a_six_molecule_junction_to_a_three_molecule_one() 
 
 /// Two real junctions in one cluster, four molecules each, 8 bp apart: the cluster is ONE breakend,
 /// its wall family with the most molecules (a tie: more fragments, distinct read names, then the smaller coordinate), and
-/// the GENEB arm chains with it. The other junction is not reported (Mark 2026-10-15, option D: one
-/// breakend per wall family put more arms into the per-gene cap than it was measured with and cost a
-/// truth bridged call; a cluster split into its junctions with a chance model replacing the cap is
-/// the v0.1.29 design).
+/// the GENEB arm chains with it. The other junction is not reported: one
+/// breakend per wall family would put more arms into the per-gene cap than it was measured with
+/// and could cost a bridged call; splitting a cluster into its junctions would need a chance model
+/// in place of the cap, which is not built.
 #[test]
 fn two_junctions_in_one_cluster_report_one_breakend() {
     let g = genome();
@@ -560,7 +559,7 @@ fn two_junctions_in_one_cluster_report_one_breakend() {
     assert_eq!(genea_rows(&be), [(4, 4)]);
 }
 
-/// F5-2: a bridged call's reads are its arms' own: four molecules at the reference wall and two
+/// A bridged call's reads are its arms' own: four molecules at the reference wall and two
 /// 8 bp away make the call with 4 molecules from 4 reads, not 4 molecules beside 6 reads.
 #[test]
 fn a_bridged_calls_reads_are_its_own_wall_familys() {
@@ -576,9 +575,8 @@ fn a_bridged_calls_reads_are_its_own_wall_familys() {
 /// A lone breakend `--vcf-breakends` adds is a judged candidate, not a call: FILTER
 /// `lone_breakend`, declared in the header, and absent from a `--vcf-pass-only` file. Its
 /// breakends-TSV verdict PASS is structural (placed, at the floor, a consensus wall), and normal
-/// samples carry such breakends too, so PASS in the VCF would label background as calls (docs
-/// audit A4-10, Mark). Before, they were written FILTER=PASS. The GENEB arm alone (eight
-/// molecules, no GENEA arm to chain with) is the lone breakend.
+/// samples carry such breakends too, so PASS in the VCF would label background as calls. The GENEB
+/// arm alone (eight molecules, no GENEA arm to chain with) is the lone breakend.
 #[test]
 fn a_lone_breakend_is_a_judged_candidate_not_a_call() {
     let g = genome();
@@ -658,8 +656,8 @@ fn genea_wall(breakends: &str) -> String {
 /// not by records. The family 8 bp upstream has its two mates crossing the junction (8 records,
 /// 4 names); the family at the reference wall has one PCR copy per molecule under its own name
 /// (8 records, 8 names). By records they tie and the smaller coordinate, the upstream family,
-/// won; by names the reference-wall family wins. Before v0.1.30 the breakend's `n_fragments`
-/// counted records (both mates of a pair counted twice).
+/// would win; by names the reference-wall family wins. The breakend's `n_fragments` counts names,
+/// not records (which would count both mates of a pair twice).
 #[test]
 fn a_molecule_tie_between_wall_families_goes_to_more_read_names_not_more_records() {
     let g = genome();

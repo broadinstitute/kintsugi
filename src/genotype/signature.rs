@@ -124,8 +124,8 @@ pub struct Signature {
     /// Junction-contig runs with no window spanning the junction (reference-gap novelty),
     /// and the k-mers the junction-window rule removed: every k-mer of those runs plus the
     /// non-spanning windows of the runs that do cross, counted as DISTINCT k-mers not in the
-    /// signature, the unit of `kmers_total` and `n_subtracted` (audit 7 C7-094: it counted
-    /// windows, repeats included). Disclosed, not silent.
+    /// signature, the unit of `kmers_total` and `n_subtracted` (not windows, which count repeats).
+    /// Disclosed, not silent.
     pub n_dropped_runs: usize,
     pub n_dropped_kmers: usize,
     /// K-mers removed by `--control` subtraction.
@@ -137,7 +137,7 @@ pub struct Signature {
     /// Why the signature has no k-mer left to scan for, when it has none (every run dropped by
     /// the junction-window rule, every k-mer control-subtracted, or a bridge arm with no usable
     /// straddle). Such a signature still gets its row, verdict `unassessable`, and this is the
-    /// reason given (GS-4): dropping it left the event absent from the results, which a reader
+    /// reason given: dropping it would leave the event absent from the results, which a reader
     /// cannot tell from an event never asked about. `None` while it has k-mers.
     pub emptied: Option<String>,
 }
@@ -385,7 +385,7 @@ fn read_contig_junctions(
         if !v.contains(&jx) {
             v.push(jx);
         }
-        // The contig's sides as written (audit 7 C7-062): the 5' gene on the left when the header
+        // The contig's sides as written: the 5' gene on the left when the header
         // says it is written 5'->3', else the pair's own order (the contig as stored). No loci:
         // the FASTA has none. A junction row's sides (with loci) are read first and kept.
         if let Some(iv) = interval {
@@ -441,7 +441,7 @@ pub fn derive(p: &DeriveParams) -> Result<Derivation> {
     let mut warnings: Vec<String> = Vec::new();
     // pair -> accumulating signature parts. BTreeMap so output order is stable.
     let mut acc: BTreeMap<String, Signature> = BTreeMap::new();
-    // Per pair, every k-mer the junction-window rule dropped (distinct; C7-094).
+    // Per pair, every k-mer the junction-window rule dropped (distinct).
     let mut dropped: BTreeMap<String, HashSet<u64>> = BTreeMap::new();
 
     for (i, (novel_path, jx_path)) in p.novel.iter().zip(p.junctions).enumerate() {
@@ -564,13 +564,12 @@ pub fn derive(p: &DeriveParams) -> Result<Derivation> {
                     drop.insert(km);
                 }
             }
-            // The drawn sides, in the run's own orientation: the contig as written (audit 7
-            // C7-062), which reads the junction row's genes in the row's order (5'->3' where
-            // the row has a 5' partner, else pair-key order, the contig as stored), each with
-            // its breakpoint. A FASTA-only sibling has no row: its sides come from its FASTA
-            // header (`five_prime_gene`; `read_contig_junctions`), without loci; with neither,
-            // the novel row's genes in pair-key order, without loci. Before, the novel row's
-            // first gene was always drawn on the left: the contig as stored.
+            // The drawn sides, in the run's own orientation: the contig as written, which reads
+            // the junction row's genes in the row's order (5'->3' where the row has a 5'
+            // partner, else pair-key order, the contig as stored), each with its breakpoint. A
+            // FASTA-only sibling has no row: its sides come from its FASTA header
+            // (`five_prime_gene`; `read_contig_junctions`), without loci; with neither, the novel
+            // row's genes in pair-key order, without loci.
             let (gene_a, gene_b) = (
                 col(row, &idx, "gene_a", novel_path)?,
                 col(row, &idx, "gene_b", novel_path)?,
@@ -798,15 +797,14 @@ pub fn derive_bridges(
                     break;
                 };
                 let gene = col(arm, &idx, "gene", path)?.to_string();
-                // The arm's signature source (audit 7 C7-029, Mark: revised A). First the arm's
-                // molecule consensus (`arm_seq`, its junction `arm_junction`; columns since
-                // v0.1.28, the junction measured on the consensus itself since v0.1.29): the
-                // junction as the molecules agree on it, so one read's error is outvoted, and a
+                // The arm's signature source. First the arm's molecule consensus (`arm_seq`, its
+                // junction `arm_junction`, measured on the consensus itself): the junction as the
+                // molecules agree on it, so one read's error is outvoted, and a
                 // base they do not agree on is `N`, whose windows `kmer_iter` skips. Usable when
                 // at least one window over its junction has no `N`. Else the representative
-                // read's straddle (`straddle_seq`, `straddle_junction`), as before, when a
+                // read's straddle (`straddle_seq`, `straddle_junction`), when a
                 // molecule majority confirmed it or the TSV predates `straddle_source`; an
-                // UNCONFIRMED straddle may carry that read's error (audit 8 G5-3), so it is not
+                // UNCONFIRMED straddle may carry that read's error, so it is not
                 // used: the arm has no signature and the bridge is unassessable, with the reason.
                 let arm_iv = parse_interval(optional_col(arm, &idx, "arm_junction"), path)?;
                 let arm_seq = optional_col(arm, &idx, "arm_seq");
@@ -832,7 +830,7 @@ pub fn derive_bridges(
                 };
                 // The arm's junction-spanning windows, or why it has none. An arm without any
                 // keeps its (empty) signature: the bridge's row then reads `unassessable`, with
-                // this reason, instead of the bridge vanishing from the results (GS-4).
+                // this reason, instead of the bridge vanishing from the results.
                 let usable: std::result::Result<_, String> = if source == "straddle" && unconfirmed
                 {
                     Err(format!(
@@ -940,7 +938,7 @@ pub fn derive_bridges(
                         dropped.insert(km);
                     }
                 }
-                // Distinct k-mers, as kmers_total counts (C7-094).
+                // Distinct k-mers, as kmers_total counts.
                 let n_dropped_kmers = dropped.iter().filter(|h| !kmers.contains_key(h)).count();
                 arm_sigs.push(Signature {
                     pair: label,
@@ -1124,12 +1122,11 @@ mod tests {
         p
     }
 
-    /// Audit 8 G5-3, then audit 7 C7-029 (Mark: revised A): an arm whose signature straddle no
+    /// An arm whose signature straddle no
     /// molecule majority confirmed (`straddle_source` = `unconfirmed`), with no usable arm
     /// consensus, is not used: it may carry one read's error and miss the junction's other
     /// molecules, so the arm has no signature and the bridge is unassessable, with the reason
-    /// (G5-3 used it with a warning). A TSV without the column (before v0.1.28) says nothing
-    /// either way and is used as before.
+    /// (not used with a warning). A TSV without the column says nothing either way and is used.
     #[test]
     fn an_unconfirmed_arm_straddle_is_not_used() {
         let dir = tempfile::tempdir().unwrap();
@@ -1217,11 +1214,11 @@ mod tests {
             .collect()
     }
 
-    /// Audit 7 C7-029 (Mark: revised A): a bridged arm's signature is cut from the arm's
+    /// A bridged arm's signature is cut from the arm's
     /// molecule consensus (`arm_seq`, its junction `arm_junction`), not from one member read's
     /// straddle, which can carry that read's error. Windows over an `N` (a base the molecules did
-    /// not agree on) are skipped. Without a usable consensus a CONFIRMED straddle is used as
-    /// before; an unconfirmed one is not used at all: the arm is unassessable, with the reason.
+    /// not agree on) are skipped. Without a usable consensus a CONFIRMED straddle is used; an
+    /// unconfirmed one is not used at all: the arm is unassessable, with the reason.
     #[test]
     fn a_bridged_arm_signature_is_cut_from_the_arm_consensus() {
         let dir = tempfile::tempdir().unwrap();
@@ -1402,7 +1399,7 @@ mod tests {
 
     /// A straddle too short to yield a k-mer leaves its arm with no signature, which makes the
     /// WHOLE bridge unassessable, not a one-armed claim — and the bridge keeps its row, with the
-    /// reason, instead of vanishing from the results (GS-4).
+    /// reason, instead of vanishing from the results.
     #[test]
     fn a_short_straddle_leaves_the_bridge_unassessable_with_its_reason() {
         let dir = tempfile::tempdir().unwrap();
@@ -1476,7 +1473,7 @@ mod tests {
 
     /// Control subtraction that empties one arm makes the bridge unassessable — same reasoning
     /// as the short straddle: no one-armed claims, and the row stays, with the reason.
-    /// Audit 7 C7-094: `dropped_kmers` counts distinct k-mers, the unit of `kmers_total` and
+    /// `dropped_kmers` counts distinct k-mers, the unit of `kmers_total` and
     /// `subtracted_kmers` beside it, not windows. An arm whose straddle opens with a homopolymer:
     /// its first 8 windows are one k-mer, all outside the junction window, so they drop as one.
     #[test]
@@ -1634,18 +1631,18 @@ mod tests {
         assert_eq!(s.n_dropped_runs, 1);
         // The crossing run's windows starting at contig 80..=99 cover 99 and 100 (20 of its
         // 38); its other 18 and the whole second run are dropped. The second run is the same
-        // sequence, so its k-mers are the first's: 18 distinct k-mers are dropped (C7-094: the
-        // windows, 38 + 18, were counted).
+        // sequence, so its k-mers are the first's: 18 distinct k-mers are dropped (not the
+        // windows, 38 + 18).
         let n_run = SEQ.len() - 23 + 1;
         assert_eq!(s.kmers.len(), 20);
         assert_eq!(s.n_dropped_kmers, n_run - 20);
         assert!(s.kmers.values().all(|&(_, pos)| pos <= 19));
     }
 
-    /// GS-4: a pair whose every run the rule drops, or whose every k-mer a control holds, keeps
+    /// A pair whose every run the rule drops, or whose every k-mer a control holds, keeps
     /// its signature (and so its row, `unassessable`) with the reason, beside a pair that is
-    /// intact. Both used to be dropped with a warning only, and a run whose every pair was
-    /// emptied failed outright.
+    /// intact, rather than being dropped with a warning only (a run whose every pair was emptied
+    /// would then fail outright).
     #[test]
     fn an_emptied_pair_signature_keeps_its_row_with_the_reason() {
         let dir = tempfile::tempdir().unwrap();
@@ -1819,7 +1816,7 @@ mod tests {
         .unwrap();
         assert_eq!(d.signatures[0].runs.len(), 2);
         // With no row, the sibling's drawn sides come from the FASTA: written 5'->3' with BBB on
-        // the left (audit 7 C7-062), BBB is drawn left, without loci (the FASTA has none).
+        // the left, BBB is drawn left, without loci (the FASTA has none).
         let flipped = fa(
             "flipped.fa",
             " junction_interval=49-50 orientation=5to3 five_prime_gene=BBB",
@@ -1952,10 +1949,9 @@ mod tests {
         let d = derive(&params(&[novel], &[jx], &[], Some("AAA::BBB"), None)).unwrap();
         assert_eq!(d.signatures[0].pair, "AAA::BBB");
         // The drawn sides follow the contig AS WRITTEN, which reads the junction row's genes in
-        // the row's order (AAA then BBB: the contig is written 5'->3', audit 7 C7-062), each
+        // the row's order (AAA then BBB: the contig is written 5'->3'), each
         // with its own breakpoint, whatever order the novel row (pair-key order, BBB first)
-        // names them in. Before, the novel row's first gene was drawn on the left: the contig as
-        // stored.
+        // names them in, not the novel row's first gene on the left (the contig as stored).
         let sides = d.signatures[0].runs[0].view.sides.clone().unwrap();
         assert_eq!(sides[0].label, "AAA");
         assert_eq!(sides[0].locus, Some(("chr1".into(), 100)));

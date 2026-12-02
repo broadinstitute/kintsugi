@@ -1,9 +1,7 @@
-//! Every String or File value the WDLs interpolate into a shell command is double-quoted
-//! (audit 7 C7-089).
+//! Every String or File value the WDLs interpolate into a shell command is double-quoted.
 //!
-//! *Change after v0.1.27:* the fusions WDL interpolated `sample_id` and every path unquoted, so a
-//! value with a space, a glob character or a semicolon split into several arguments or ran as
-//! shell; the genotype WDL already quoted them. Numbers and booleans need no quotes and are not
+//! Unquoted, a value with a space, a glob character or a semicolon splits into several arguments
+//! or runs as shell. Numbers and booleans need no quotes and are not
 //! checked. Inside double quotes the shell still expands `$` and backticks, so the quoting does
 //! not make such a value safe; kintsugi's own sample-name rule and Terra's paths are what keep
 //! those out.
@@ -12,7 +10,7 @@ use std::collections::BTreeSet;
 
 /// The WDL's String and File declarations (inputs, task body), optional or not, and arrays of
 /// them (`Array[File]`, `Array[String]`, `+` or `?`): every one of them reaches the command line as
-/// text (fix review F4-2: the genotype WDL's `Array[File]` controls were not seen).
+/// text.
 fn string_like_names(wdl: &str) -> BTreeSet<String> {
     let ident = |rest: &str| -> Option<String> {
         if !rest.starts_with(char::is_whitespace) {
@@ -42,8 +40,7 @@ fn string_like_names(wdl: &str) -> BTreeSet<String> {
     out
 }
 
-/// Every task's `command <<< ... >>>` block (a WDL can hold several tasks: fix review F4-2, the
-/// build-index WDL's second task was never checked).
+/// Every task's `command <<< ... >>>` block (a WDL can hold several tasks).
 fn command_blocks(wdl: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut i = 0;

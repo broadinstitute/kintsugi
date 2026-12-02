@@ -1,14 +1,10 @@
-//! What survives of the filter layer, plus 5'->3' reorientation.
+//! The contig filter, plus 5'->3' reorientation.
 //!
-//! The caller used to carry four PAIR-level filter stages — `chimera` (breakpoint consensus with
-//! a five-tier rescue chain), `chimera_hub`, `samelocus` and `no_unique_anchor` — run
-//! back-to-back in a precedence-ordered sequence. All four are gone.
-//!
-//! They judged a gene PAIR. A pair routinely assembles several contigs (a clean junction
-//! plus two ragged arms, or two isoforms), so one verdict covered several distinct claims
-//! and the pair's aggregates let a dominant isoform lend evidence to whatever assembled
-//! beside it. The contig is what actually asserts a fusion, so filtering moved there:
-//! every filter now judges each contig (`contig_verdict` below; `--min-contig-molecules`, the
+//! No filter judges a gene PAIR. A pair routinely assembles several contigs (a clean junction
+//! plus two ragged arms, or two isoforms), so one pair verdict would cover several distinct
+//! claims, and the pair's aggregates would let a dominant isoform lend evidence to whatever
+//! assembled beside it. The contig is what actually asserts a fusion, so filtering is there:
+//! every filter judges each contig (`contig_verdict` below; `--min-contig-molecules`, the
 //! support floor, is one of several), on the molecules that span ITS junction.
 //!
 //! The pair-level `filter` column survives as a ROLLUP of its contigs' verdicts rather
@@ -30,21 +26,21 @@ pub(crate) struct ContigMetrics {
     /// `nobreakpoint` reads `one_locus`, not a molecule count. And it is NOT the junction's pair-wide union
     /// (`JunctionCall::n_spanning`), which the outputs display but no contig metric may read: see
     /// [`ContigMetrics::for_contig`]. (The per-junction spanning gate reads `n_independent`, the
-    /// support floor's count, since audit 7 C7-004.)
+    /// support floor's count.)
     pub(crate) n_span: Option<usize>,
     /// Independent molecules spanning this contig's junction — what `min_fragments` is checked
     /// against. Always [`ContigEvidence::independent`]; never assembled by hand, see
     /// [`ContigMetrics::for_contig`].
     ///
     /// Duplicates are not independent observations, so the evidence in a call is the number of
-    /// distinct originals. The floor used to read `n_span`, which counts copies: a contig with
-    /// four fragments that grouped to two molecules cleared a floor of four on two molecules
-    /// of evidence, and `--max-contig-dup-ratio` existed to catch that afterwards — a ceiling
-    /// on a ratio, discarding the numerator and rising with sequencing depth. One floor on the
-    /// right number replaces both.
+    /// distinct originals. A floor on `n_span`, which counts copies, would let a contig with four
+    /// fragments that grouped to two molecules clear a floor of four on two molecules of
+    /// evidence; a ceiling on the duplicate ratio (`--max-contig-dup-ratio`) catches that only
+    /// afterwards, discarding the numerator and rising with sequencing depth. The floor reads the
+    /// right number instead.
     ///
-    /// It then read `n_footprints` alone, on the grounds that the UMI can only split a position
-    /// group further and so position is the conservative count. That holds only while position
+    /// Not `n_footprints` alone, on the grounds that the UMI can only split a position group
+    /// further and so position is the conservative count. That holds only while position
     /// grouping merges copies correctly, and on chimeric reads it does not: there is no
     /// contiguous placement, the aligner picks among near-tied positions, and copies of one
     /// molecule land apart. `independent()` takes the SMALLER of position and tag for that
@@ -118,22 +114,18 @@ pub(crate) struct ContigMetrics {
 impl ContigMetrics {
     /// THE construction, from the measurements every caller already holds.
     ///
-    /// Three sites built this by hand — the FASTA header, the junction TSV and the HTML report —
-    /// and every field was derived identically from `ContigEvidence` at all three except one.
-    /// That is three copies of a rule, and it drifted exactly as this codebase's other duplicate
-    /// derivations did: when the support floor moved from `n_footprints` to `independent()`, two
-    /// sites were updated and the report was not, so the report passed contigs the caller
-    /// rejected — including contigs of the shape `independent()` exists to catch,
-    /// `n_footprints=3, n_umis=1`.
+    /// The FASTA header, the junction TSV and the HTML report all build their metrics here, not by
+    /// hand: three copies of a rule drift, and a report that judged on a different count from the
+    /// caller would pass contigs the caller rejects — including contigs of the shape
+    /// `independent()` exists to catch, `n_footprints=3, n_umis=1`.
     ///
-    /// The one exception was `n_span`, which used to be a per-site parameter: the junction's
-    /// pair-wide union for the junction verdict, the contig's own count for the report. That
-    /// made the `nobreakpoint` gate compare `n_contiguous`, counted over the contig's own
-    /// awarded, marker-filtered molecules, against a union that also holds molecules a sibling
-    /// contig won, a merged sibling carried, or `--marker-support` excluded. Any one of those
-    /// left the two counts unequal, the gate silently did not fire, and the junction verdict
-    /// passed a contig the report showed as `nobreakpoint`. So there is no per-site parameter
-    /// any more: everything is `ev`, and taking it from `ev` here is what keeps the three
+    /// There is no per-site parameter. Were `n_span` one (the junction's pair-wide union for the
+    /// junction verdict, the contig's own count for the report), the `nobreakpoint` gate would
+    /// compare `n_contiguous`, counted over the contig's own awarded, marker-filtered molecules,
+    /// against a union that also holds molecules a sibling contig won, a merged sibling carried,
+    /// or `--marker-support` excluded. Any one of those leaves the two counts unequal, the gate
+    /// silently does not fire, and the junction verdict passes a contig the report shows as
+    /// `nobreakpoint`. Everything is `ev`, and taking it from `ev` here is what keeps the three
     /// verdicts one verdict. The union stays where it belongs — the displayed `n_spanning` and
     /// the per-junction spanning gate (`junction_passes`) — outside every contig metric.
     ///
@@ -264,13 +256,13 @@ pub(crate) fn contig_verdict(m: &ContigMetrics, p: &ContigFilterParams) -> &'sta
     if p.min_coherent > 0 && (m.n_coherent as u32) < p.min_coherent {
         return "lowcoherence";
     }
-    // The missing-wall guard (audit 6 WALLNA, audit 7 D4-1): a junction contig whose own
+    // The missing-wall guard: a junction contig whose own
     // sequence does not place both walls cannot pass. A wall is where a gene's reference stops
     // spelling the contig, read along the gene's genome-unique k-mers; without one, nothing
     // shows the junction is where the contig's k-mer labels change, and two holes go through
     // exactly that gap. (1) A paralog contig whose decisive end lies within a few bases of a
     // base the gene's reference does not spell (End::Short): no wall, `one_locus` cannot say
-    // one locus, and it passed. (2) An arm in an index-depleted stretch (a repeat) has no
+    // one locus, and it would pass. (2) An arm in an index-depleted stretch (a repeat) has no
     // placed run, so no wall and no sense; the reference-window rescue clears `shortarm` for it,
     // but its window placement is a locality prior, not genome-unique evidence, so it is
     // disclosed (`run_ref_*`, `rescue_would_pass`) and never stands in for a wall. Checked last:
@@ -291,22 +283,16 @@ fn cleared_by_rescue(m: &ContigMetrics, p: &ContigFilterParams) -> bool {
         && m.min_arm_run.is_some_and(|r| (r as u32) >= p.min_arm_run)
 }
 
-/// One junction's verdict.
-///
-/// This used to carry a `pass_tier` naming which of five breakpoint-consensus tiers admitted
-/// the junction, plus a `same_locus` rejection. The tier chain is gone; what remains is the
-/// contig filter, asked of this junction's own metrics.
+/// One junction's verdict: the contig filter, asked of this junction's own metrics.
 pub(crate) struct JunctionVerdict {
     pub(crate) reason: &'static str,
     /// `wall_na`, and the contig cleared `shortarm` only through the reference-window rescue:
-    /// a junction v0.1.26 passed through the rescue that the missing-wall guard now rejects
-    /// (audit 7, D4-1). Disclosed per junction (the junction TSV's `rescue_would_pass`) and
-    /// counted in qc.json, so such junctions can be listed for review; never a verdict.
+    /// a junction the rescue would pass and the missing-wall guard rejects. Disclosed per
+    /// junction (the junction TSV's `rescue_would_pass`) and counted in qc.json, so such junctions can be listed for review; never a verdict.
     pub(crate) rescue_would_pass: bool,
     /// The junction's verdict fails on its representative, while another complete member of the
-    /// same merged junction (a contig placing both walls of it) passes its own verdict (audit 7
-    /// fix review F2-3; Mark: A). The representative is the complete member with the most
-    /// independent molecules, so a member with fewer can pass a gate the representative's own
+    /// same merged junction (a contig placing both walls of it) passes its own verdict. The
+    /// representative is the complete member with the most independent molecules, so a member with fewer can pass a gate the representative's own
     /// assembly fails (`shortarm` on a stubby arm). Disclosed (the junction TSV's
     /// `member_would_pass`, a qc.json count) so the reach is measured; never a verdict.
     pub(crate) member_would_pass: bool,
@@ -332,7 +318,7 @@ impl JunctionVerdict {
     }
 }
 
-/// Junction `ji`'s own verdict, as every view reads it (one source, D1): `verdicts` is its
+/// Junction `ji`'s own verdict, as every view reads it (one source): `verdicts` is its
 /// pair's, in junction order. A junction with no verdict was never judged, so it does not pass.
 /// (The caller judges every junction of every record, so in a run none is missing.)
 pub(crate) fn own_pass(verdicts: Option<&Vec<JunctionVerdict>>, ji: usize) -> bool {
@@ -403,7 +389,7 @@ mod member_would_pass_tests {
         }
     }
 
-    /// F2-3's shape: the representative fails while another complete member passes on its own.
+    /// The representative fails while another complete member passes on its own.
     #[test]
     fn a_failing_representative_with_a_passing_member_is_disclosed() {
         let p = ContigFilterParams {
@@ -461,8 +447,8 @@ mod independent_support_tests {
         assert_eq!(contig_verdict(&real, &p), "PASS");
     }
 
-    /// `n_span` alone must no longer decide it. If this ever passes with `n_independent` set
-    /// low, the floor has drifted back onto the pre-dedup count.
+    /// `n_span` alone must not decide it. If this ever passes with `n_independent` set low, the
+    /// floor has drifted onto the pre-dedup count.
     #[test]
     fn a_large_span_cannot_rescue_a_contig_with_one_molecule() {
         let p = ContigFilterParams {
@@ -527,9 +513,9 @@ mod for_contig_tests {
         }
     }
 
-    /// The report used to pass this contig while the caller rejected it, because it read
-    /// `n_footprints` (3) where the floor means independent molecules (1). One construction now,
-    /// so there is no second answer to give.
+    /// A report reading `n_footprints` (3) where the floor means independent molecules (1) would
+    /// pass this contig while the caller rejects it. One construction, so there is no second
+    /// answer to give.
     #[test]
     fn a_molecule_counted_three_times_does_not_clear_a_floor_of_two() {
         let ev = one_molecule_three_footprints();
@@ -548,8 +534,8 @@ mod for_contig_tests {
 
     /// The property that actually prevents the recurrence: a call site has nothing to vary. The
     /// FASTA, the junction TSV and the report each pass the contig's evidence and its mismatch
-    /// rate, and nothing else reaches the verdict — the junction's unioned spanning count used to,
-    /// as `n_span`, and moved the `nobreakpoint` gate.
+    /// rate, and nothing else reaches the verdict — not the junction's unioned spanning count,
+    /// which as `n_span` would move the `nobreakpoint` gate.
     #[test]
     fn a_call_site_has_no_parameter_to_vary() {
         let ev = one_molecule_three_footprints();
@@ -840,8 +826,7 @@ mod tests {
             max_mm_rate: Some(0.005),
             ..Default::default()
         };
-        // The ceiling must admit its exact value and reject just past it (audit 7 C7-103: this
-        // test said so and checked 0.004 and 0.006 only).
+        // The ceiling must admit its exact value and reject just past it.
         assert_eq!(
             contig_verdict(&m(9, 0.005), &p),
             "PASS",
@@ -1175,7 +1160,7 @@ mod tests {
     }
 }
 
-/// The missing-wall guard (`wall_na`; audit 6 WALLNA, audit 7 D4-1).
+/// The missing-wall guard (`wall_na`).
 #[cfg(test)]
 mod wall_na_tests {
     use super::{contig_verdict, junction_verdicts_for, ContigFilterParams, ContigMetrics};
@@ -1289,11 +1274,12 @@ mod wall_na_tests {
         );
     }
 
-    /// The disclosure (audit 7, D4-1): a `wall_na` junction whose arm cleared `shortarm` only
+    /// The disclosure: a `wall_na` junction whose arm cleared `shortarm` only
     /// through the reference-window rescue (2 indexed k-mers in a row, 68 in the gene's window)
-    /// is flagged `rescue_would_pass`: v0.1.26 passed it. Not one rejected for something else,
-    /// not one whose arms the index already clears, and not a rescued contig with both walls,
-    /// which still passes: the rescue still clears `shortarm`; it no longer stands in for a wall.
+    /// is flagged `rescue_would_pass`: without the guard, the rescue would pass it. Not one
+    /// rejected for something else, not one whose arms the index already clears, and not a
+    /// rescued contig with both walls, which passes: the rescue clears `shortarm`; it does not
+    /// stand in for a wall.
     #[test]
     fn a_rescued_contig_with_a_wall_na_is_flagged() {
         let p = params();

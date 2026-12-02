@@ -1,12 +1,11 @@
-//! A gate-failed PASS call is written through a junction that decomposes (critic X-1 of the
-//! audit 6 fix review).
+//! A gate-failed PASS call is written through a junction that decomposes.
 //!
 //! A PASS call none of whose junctions clears the spanning gate is written to the VCF through its
 //! representative junction (`FILTER=junction_span`), whose anatomy places the call record. The
 //! representative is the strongest own-PASS junction by independent molecules, chosen before any
-//! of the call's junctions has an anatomy. When that junction cannot be decomposed, the call had
-//! no VCF call record at 3d04848, although another own-PASS junction decomposes (f7d38ea wrote the
-//! call through it): the strongest junction that decomposes now represents the call. A call whose
+//! of the call's junctions has an anatomy. When that junction cannot be decomposed and another
+//! own-PASS junction can, the strongest junction that decomposes represents the call, so the call
+//! keeps a VCF call record. A call whose
 //! strongest junction decomposes keeps it.
 //!
 //! The fixture: GENEA (chr1:101-400) :: GENEB (chr1:601-900), three junctions, unaligned
@@ -260,13 +259,13 @@ impl Outcome {
     }
 }
 
-/// X-1. At `--anatomy-pad 0` the padding junction (isoform 1, five molecules, the strongest by
+/// At `--anatomy-pad 0` the padding junction (isoform 1, five molecules, the strongest by
 /// independent molecules) does not decompose; the strong junction (isoform 0, four molecules)
-/// does. At 3d04848 the padding junction represented the call and was written from its walls
-/// (no call record, `n_pass_calls_without_vcf_record: 1`, and a WARN that none of the call's
-/// junctions decomposed), while isoform 0 was never decomposed. The representative is now the
-/// strongest own-PASS junction that decomposes, isoform 0: the VCF's call record, the
-/// breakpoints TSV's first row and the junction TSV's anatomy name it, and the X1 count is 0.
+/// does. Were the padding junction the representative, it would be written from its walls (no
+/// call record, `n_pass_calls_without_vcf_record: 1`). The representative is the strongest
+/// own-PASS junction that decomposes, isoform 0: the VCF's call record, the breakpoints TSV's
+/// first row and the junction TSV's anatomy name it, and qc.json has no
+/// `n_pass_calls_without_vcf_record`.
 #[test]
 fn a_gate_failed_call_is_written_through_a_junction_that_decomposes() {
     let dir = TempDir::new().unwrap();
@@ -298,7 +297,7 @@ fn a_gate_failed_call_is_written_through_a_junction_that_decomposes() {
 }
 
 /// A call whose strongest junction decomposes keeps it: at the default anatomy pad the padding
-/// junction decomposes and represents the call, as at 3d04848.
+/// junction decomposes and represents the call.
 #[test]
 fn a_representative_that_decomposes_is_kept() {
     let dir = TempDir::new().unwrap();

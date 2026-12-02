@@ -168,7 +168,7 @@ function controlsText(F){
   const R = REPORT;
   if(!R.controls.length) return `No control libraries given: the signature is not filtered against a background panel.`;
   const given = `${plural(R.controls.length,"control library","control libraries")} given`;
-  // A bridge's arms are two signatures: each arm's own count, never their sum (C7-039).
+  // A bridge's arms are two signatures: each arm's own count, never their sum.
   if(F.sigs.length > 1) return `${given}: ` + F.sigs.map((s, i) =>
     `${esc(((F.br||{}).arms||[])[i]?.gene || `arm ${i+1}`)} ${plural(s.n_subtracted,"signature k-mer")} removed`).join("; ") + `.`;
   const sub = F.sigs.reduce((t, s) => t + s.n_subtracted, 0);
@@ -303,7 +303,7 @@ function junctionCard(F){
   } else {
     F.sigs.forEach((s, a) => {
       const arm = F.br.arms[a];
-      // An arm with no usable straddle has nothing to draw; say why instead (GS-4).
+      // An arm with no usable straddle has nothing to draw; say why instead.
       if(!s.runs.length){ wins += `<p class="muted small">${esc(arm.gene)} arm · breakend ${esc(arm.breakend_id)}: no signature — ${esc(s.unassessable_reason||"no straddle to draw")}.</p>`; return; }
       wins += junctionSvg(s, 0, color, `${arm.gene} arm · breakend ${arm.breakend_id} · straddle ${s.runs[0].seq.length} bp`);
     });

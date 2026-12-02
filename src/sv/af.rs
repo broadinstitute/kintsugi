@@ -179,7 +179,7 @@ pub(crate) fn estimate(
     }
     let mut mols: HashMap<(usize, Tag), HashSet<u64>> = HashMap::new();
     if !member.is_empty() {
-        // A CRAM decodes with --reference (`reads_input`, audit 6 C6-029).
+        // A CRAM decodes with --reference (`reads_input`).
         let mut bam = crate::reads_input::open(bam_path, Some(reference))?;
         let mut rec = bam::Record::new();
         while let Some(r) = bam.read(&mut rec) {

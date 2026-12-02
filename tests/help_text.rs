@@ -1,7 +1,6 @@
 //! The command help is for running the tool: it states each rule's mechanism in its own words
 //! and names no audit item. Audit identifiers (`C7-017`, `G3-1`) point into review records a
-//! reader of `--help` cannot open; they stay in the docs' change notes, the release notes and the
-//! commit history (docs audit, Mark: A).
+//! reader of `--help` cannot open.
 
 #[allow(dead_code)]
 mod common;

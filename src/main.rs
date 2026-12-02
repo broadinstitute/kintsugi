@@ -54,7 +54,7 @@ use cli::{Cli, Command, ExperimentalCommand};
 
 fn main() -> Result<()> {
     // Before anything else, while the process has one thread: htslib never looks a CRAM
-    // reference up by itself (audit 6 C6-029; `reads_input`).
+    // reference up by itself (`reads_input`).
     reads_input::disable_htslib_reference_lookup();
     tracing_subscriber::fmt()
         .with_env_filter(

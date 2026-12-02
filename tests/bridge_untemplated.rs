@@ -1,9 +1,9 @@
-//! C6-007: a bridged arm's foreign boundary is the segment's own first (or last) base, whatever
+//! A bridged arm's foreign boundary is the segment's own first (or last) base, whatever
 //! lies between the gene wall and it.
 //!
 //! The bridged geometry of tests/call_rows.rs and tests/bridge_coords.rs (GENEA -> S -> GENEB,
-//! S = chr2:5001-5600, every arm read crossing one junction), ported from the audit's
-//! `make_ins_fixture.py`, with the junction made harder in one way per case:
+//! S = chr2:5001-5600, every arm read crossing one junction), with the junction made
+//! harder in one way per case:
 //!
 //! - `INS` untemplated bases between the gene wall and S, in every read of one arm. Each base
 //!   differs from the gene's continuation AND from the reference base the segment's diagonal
@@ -16,10 +16,10 @@
 //! In every case S still occupies chr2:5001-5600. The arms' foreign boundaries must be S's
 //! first and last bases, the bridge span 600, in the breakends TSV, the calls TSV and the VCF
 //! (BR records' POS and their mates' brackets), and the untemplated bases are disclosed on the
-//! arm (`untemplated_len`, `KS_UNTEMPLATED`). The gene walls are unaffected. Before C6-007 the
-//! boundary was the placed diagonal's image of the consensus's first base, so it moved by the
+//! arm (`untemplated_len`, `KS_UNTEMPLATED`). The gene walls are unaffected. The boundary is
+//! not the placed diagonal's image of the consensus's first base, which would move by the
 //! number of bases between the wall and the first placed k-mer that the reference does not
-//! spell: 5 untemplated bases gave 4996 and a span of 605.
+//! spell (5 untemplated bases would give 4996 and a span of 605).
 //!
 //! Nothing in this file is specimen data: the genome is xorshift noise.
 
@@ -104,7 +104,7 @@ fn reference() -> &'static Reference {
             chr1.extend_from_slice(g);
             chr1.extend(gen_seq(211 + 2 * i as u64, GAP));
         }
-        // chr2 as the audit fixture built it: noise, with a four-mismatch copy of a GENED piece.
+        // chr2 as the fixture builds it: noise, with a four-mismatch copy of a GENED piece.
         let mut chr2 = gen_seq(223, 20_000);
         let mut copy = genes[3][Y_OFF..Y_OFF + SEG].to_vec();
         for p in [20usize, 45, 70, 95] {
@@ -225,7 +225,7 @@ fn wall_before(gene: &[u8], foreign: &[u8], range: std::ops::Range<usize>) -> us
 }
 
 /// Bases explained by neither reference: each differs from the gene's continuation and from the
-/// base the segment's own reference puts there (the audit fixture's rule).
+/// base the segment's own reference puts there.
 fn untemplated(gene_cont: &[u8], seg_flank: &[u8]) -> Vec<u8> {
     gene_cont
         .iter()
@@ -482,7 +482,7 @@ fn vcf_rec<'a>(vcf: &'a str, id: &str) -> (&'a str, i64, &'a str, &'a str, &'a s
     (f[0], f[1].parse().unwrap(), f[3], f[4], f[7])
 }
 
-/// The bases a BND `ALT` inserts between its own base and its mate (C6-009): `tINS[p[`,
+/// The bases a BND `ALT` inserts between its own base and its mate: `tINS[p[`,
 /// `tINS]p]`, `]p]INSt`, `[p[INSt`.
 fn alt_inserted(alt: &str, ref_base: &str) -> String {
     if alt.starts_with(['[', ']']) {
@@ -644,7 +644,7 @@ fn check(case: Case) {
         }
     }
 
-    // C6-009, same rule everywhere: both records of each arm write those bases into `ALT`, each
+    // Same rule everywhere: both records of each arm write those bases into `ALT`, each
     // on its own forward strand. The genes read forward in the reads, so the gene end (`:X0`)
     // reads them as the reads carry them; the segment end (`:X1`) too, unless S is inserted
     // inverted, where it reads them reverse-complemented.
@@ -664,7 +664,7 @@ fn check(case: Case) {
         }
     }
 
-    // The arm consensus is anchored at the gene wall alone, so C6-007's measured boundary does
+    // The arm consensus is anchored at the gene wall alone, so the measured foreign boundary does
     // not touch it: `arm_seq` carries the untemplated bases between the gene side and the
     // segment, as the reads do; `arm_wall` is the gene base at `gene_wall_pos` whatever lies past
     // it; and `arm_junction`, when written, names `straddle_junction`'s bases and spans the
@@ -760,7 +760,7 @@ fn untemplated_bases_on_a_reverse_strand_arm_do_not_move_the_segment() {
     check(Case { ins_b: 5, ..BASE });
 }
 
-/// Both arms at once, as the audit's (3, 3) case.
+/// Both arms at once, the (3, 3) case.
 #[test]
 fn untemplated_bases_on_both_arms_do_not_move_the_segment() {
     check(Case {

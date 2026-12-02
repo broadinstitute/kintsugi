@@ -287,10 +287,10 @@ fn a_single_copy_arm_is_not_disclosed() {
     );
 }
 
-/// Audit 8 G4-3 (Mark: an error): a `--panel-unique-genes` entry that names no gene of the index
-/// is refused, naming it. A typo (a space after a comma, which quoting now keeps in the name) used
-/// to drop that gene's exemption with one warning, and a repeat-embedded gene then lost its
-/// k-mers to the genome filter without the build failing.
+/// A `--panel-unique-genes` entry that names no gene of the index
+/// is refused, naming it. A typo (a space after a comma, which quoting keeps in the name) would
+/// otherwise drop that gene's exemption with one warning, and a repeat-embedded gene would then
+/// lose its k-mers to the genome filter without the build failing.
 #[test]
 fn a_panel_unique_gene_that_names_no_gene_is_an_error() {
     let tmp = TempDir::new().unwrap();

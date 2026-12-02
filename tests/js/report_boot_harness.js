@@ -1,11 +1,11 @@
-// Boot harness for the fusion report (audit 7 C7-102): runs a written report's page scripts
+// Boot harness for the fusion report: runs a written report's page scripts
 // against a stand-in DOM, then opens every call, and fails on any panel that throws.
 //
 //   node tests/js/report_boot_harness.js report.html [report.html ...]
 //
 // The page boots each panel in its own try/catch and logs a failure with console.error ("panel
 // boot failed"), so a ReferenceError or a data-shape error in a branch only one call class
-// reaches (C6-034: a bridged-only, named-only or call-less report) shows on the page and
+// reaches (a bridged-only, named-only or call-less report) shows on the page and
 // nowhere else. Here every console.error, every uncaught exception, and every exception from
 // opening a call is a failure. The DOM is permissive (any property, any call, returns another
 // stand-in), so what it catches is the script's own errors: names the page never declares, and

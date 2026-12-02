@@ -483,7 +483,7 @@ mod tests {
         }
     }
 
-    /// Audit 7 C7-028: the assembly stages ON by default that rewrite contigs say CHANGES CALLS,
+    /// The assembly stages ON by default that rewrite contigs say CHANGES CALLS,
     /// so the drift rule holds the WDL inputs that drive them; and the default command line
     /// drives them (repool both seeds, novel-first seeding, the boundary scan).
     #[test]
@@ -516,8 +516,8 @@ mod tests {
         assert!(a.seed_novel_first && a.junction_boundaries);
     }
 
-    /// Audit 7 C7-104 (Mark: A): `--max-contig-dup-ratio` defaults to `off`, what its old 1.0
-    /// default was in effect (`dup_ratio` is always below 1), so the setting says so.
+    /// `--max-contig-dup-ratio` defaults to `off`: a ceiling of 1.0 would be off in effect
+    /// (`dup_ratio` is always below 1), so the setting says so.
     #[test]
     fn the_dup_ratio_ceiling_defaults_to_off() {
         let cli = <crate::cli::Cli as clap::Parser>::parse_from([
@@ -544,9 +544,9 @@ mod tests {
 
     /// The positions sidecar's stride decides which short foreign arms place, and
     /// `fusions --require-artifact-fingerprints` refuses a sidecar built at any stride but the
-    /// default one (`reference_positions::DEFAULT_SAMPLE_MOD`, audit 7 C7-005 a). The build
+    /// default one (`reference_positions::DEFAULT_SAMPLE_MOD`). The build
     /// WDL must default to that stride and pass it, or the pipeline builds a sidecar the default
-    /// run refuses (fix review F5-6).
+    /// run refuses.
     #[test]
     fn the_positions_wdl_builds_at_the_validated_stride() {
         let wf = POSITIONS_WDL.find("\nworkflow ").expect("workflow");
@@ -817,8 +817,8 @@ mod tests {
     const OTHER_FLAGS_DEFAULTS: &[(&str, &str, &str)] =
         &[("--min-anchor-kmers", "0", "--min-coherent-fragments")];
 
-    /// `--help` must not state a default the flag does not have (F-063: `--min-distinct-starts`
-    /// said "`0` (default) = off" while its default was 2). Every default a `fusions` flag's help
+    /// `--help` must not state a default the flag does not have (e.g. "`0` (default) = off" for a
+    /// flag whose default is 2). Every default a `fusions` flag's help
     /// states, in the shapes [`stated_defaults`] reads, must equal its clap default.
     #[test]
     fn help_states_only_the_defaults_the_flags_have() {
@@ -949,8 +949,7 @@ mod tests {
     }
 
     /// The provenance records every VERDICT-AFFECTING parameter, so a flag it records must not
-    /// be presented under the emit-only heading (W9-4: ten call-changing flags,
-    /// `--reference-kmers` among them, sat there), unless it is on `PROVENANCE_EMIT_ONLY` with a
+    /// be presented under the emit-only heading, unless it is on `PROVENANCE_EMIT_ONLY` with a
     /// reason (the few emit-only inputs recorded because they change what an output says).
     #[test]
     fn no_flag_the_provenance_records_is_presented_as_emit_only() {

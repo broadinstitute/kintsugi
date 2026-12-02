@@ -14,7 +14,7 @@
 //! every contig k-mer into the windows (both strands), group hits by diagonal, merge
 //! runs, and keep a set of non-overlapping query segments. Each boundary between two
 //! consecutive segments is then placed by the junction walls' two-reference walk on the
-//! segments' diagonals (`PairWindows::place_joins`, audit 6 DEC-7 (c), NF-1): a seed stops
+//! segments' diagonals (`PairWindows::place_joins`): a seed stops
 //! `k - 1` bases short of a variant, the walk crosses it. Sequence between segments
 //! matched neither window: real insertions from ELSEWHERE are reported by size, not
 //! placed — placing them is a job for a whole-genome aligner, and the flag is what
@@ -98,8 +98,8 @@ pub(crate) struct Indel {
 /// A junction's two walls on its representative contig (`JunctionCall::contig_walls`): the
 /// junction TSV's `breakpoint_a`/`breakpoint_b`, read off the contig against the reference along
 /// the gene k-mers' diagonals (`contig_geometry`), with the side of each its gene's bases lie on
-/// and where on the contig each gene's reference stops spelling it. The breakpoint of record
-/// (audit 6, C6-002): the VCF writes the junction's `BND` pair from these, never from a segment's
+/// and where on the contig each gene's reference stops spelling it. The breakpoint of record:
+/// the VCF writes the junction's `BND` pair from these, never from a segment's
 /// seed-bounded end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct JunctionWalls {
@@ -158,7 +158,7 @@ pub(crate) struct Anatomy {
     /// with `linking` ([`Anatomy::resolve_linking`]).
     pub linking_reach: Option<LinkReach>,
     /// Per boundary between consecutive segments ([`Anatomy::shared_ranges`] order): `true` where
-    /// the two-reference wall walk placed both of its ends (audit 6 DEC-7 (c), NF-1). A boundary
+    /// the two-reference wall walk placed both of its ends. A boundary
     /// missing from the list (an anatomy built without the walk) is not wall-placed.
     pub walled: Vec<bool>,
     /// Per boundary ([`Anatomy::walled`] order): each end's indel-reading interval, where the
@@ -191,7 +191,7 @@ pub(crate) struct LinkReach {
     pub library: Option<usize>,
     /// Fragments placed across either junction ([`count_linking_fragments`]): the ones a single
     /// molecule long enough would have shown linking both. What a zero linking count rests on
-    /// (audit 7 C7-012); reported, never a gate.
+    /// reported, never a gate.
     pub crossing: usize,
 }
 
@@ -259,8 +259,8 @@ const MIN_END_UNPLACED: usize = 25;
 /// overlap a duplication). Tens of bases is the scale of the losses and gains at a balanced
 /// translocation's breaks; this admits them with room, and stays far below the scale at which two
 /// pieces of one gene read as two breaks. It only offers: the linking check decides. Measured
-/// between wall-placed ends; widened by `2k` where either is not (C6-046,
-/// [`Anatomy::linked_junctions`]).
+/// between wall-placed ends; widened by `2k` where either is not
+/// ([`Anatomy::linked_junctions`]).
 pub(crate) const RECIPROCAL_MAX_GAP: i64 = 100;
 /// A breakend this far outside the transcript is worth a flag of its own.
 const OFF_TX_FLAG: i64 = 10_000;
@@ -345,21 +345,19 @@ impl Anatomy {
     /// from whichever of the two junctions the contig's A->B transition happened to be — the
     /// reciprocal one.
     ///
-    /// **Which ends** (audit 6 DEC-7 (c), C6-046). The A pieces' ends facing the two joins are
-    /// the wall walk's ([`PairWindows::place_joins`]), each gene's last base its reference spells:
-    /// a variant on A within `k - 1` bases of a join no longer stops A's end short and pushes two
-    /// pieces within the tolerance past it. Where either join is not walled (the walk could not
+    /// **Which ends**. The A pieces' ends facing the two joins are the wall walk's
+    /// ([`PairWindows::place_joins`]), each gene's last base its reference spells: a variant on A
+    /// within `k - 1` bases of a join does not stop A's end short and push two pieces within the
+    /// tolerance past it. Where either join is not walled (the walk could not
     /// run there, [`Anatomy::walled`]), an end can still sit up to `k - 1` bases short of its
     /// join, so the tolerance widens by `2k` (both ends' worth) for this test; with both walled
-    /// it is [`RECIPROCAL_MAX_GAP`]. *Change after v0.1.26:* the test read seed-bounded ends
-    /// always, with no allowance, so a contig whose pieces lie within the tolerance could fail it
-    /// through a variant near a join. This changes which contigs are offered, so which read
-    /// `reciprocal` or `undetermined` and with that the pair's partner order.
+    /// it is [`RECIPROCAL_MAX_GAP`]. Which ends are read decides which contigs are offered, so
+    /// which read `reciprocal` or `undetermined` and with that the pair's partner order.
     pub(crate) fn linked_junctions(&self) -> Option<[(usize, usize); 2]> {
         let [a, b, a2] = self.segments.as_slice() else {
             return None;
         };
-        // C6-046: an end the wall walk did not confirm can sit up to `k - 1` bases short of its
+        // An end the wall walk did not confirm can sit up to `k - 1` bases short of its
         // join, so with either join not walled the tolerance widens by `2k`.
         let confirmed = self.walled.first() == Some(&true) && self.walled.get(1) == Some(&true);
         let tol = RECIPROCAL_MAX_GAP + if confirmed { 0 } else { 2 * self.k as i64 };
@@ -383,7 +381,7 @@ impl Anatomy {
     /// shown one: `undetermined` — one molecule or two junctions, sequence cannot say — and the
     /// chain stays as read. Some: the chain stands. Either way the count is a reason,
     /// `linking_fragments:<n>`, and a zero says what it was weighed against: the fragments that
-    /// crossed either junction (`junction_fragments:<n>`, C7-012), the reach a link needed
+    /// crossed either junction (`junction_fragments:<n>`), the reach a link needed
     /// (`linking_needs:<bp>`) and the library's (`library_fragment:<bp>` or
     /// `library_fragment:NA`), so the anatomy says what it rests on.
     pub(crate) fn resolve_linking(&mut self, n: usize, reach: LinkReach) {
@@ -518,8 +516,7 @@ impl Anatomy {
         self.detail_in(&crate::fusions::frame::ContigFrame::stored(0))
     }
 
-    /// Compact one-cell rendering for the junctions TSV, in the contig as written (`frame`,
-    /// audit 7 C7-062):
+    /// Compact one-cell rendering for the junctions TSV, in the contig as written (`frame`):
     /// `0-257=chr21:38399341-38399597:+ | 257-287=unplaced:30bp | ...` then `; reasons`.
     ///
     /// Segment and unplaced spans are half-open contig ranges, mirrored as such; a segment's
@@ -647,7 +644,7 @@ fn chain_of(segments: &[Segment], unplaced: &[(usize, usize)]) -> String {
 /// matched bases in their gene's sense direction. On a tie (a head-to-head or tail-to-tail join
 /// over equal lengths, or strandless genes) the genome decides: the chain starts at whichever end
 /// segment lies at the lower (chromosome, start), so the reading, and the VCF end that keeps a
-/// microhomology, do not follow the strand the contig was stored on (audit 7 C7-047). Shared by
+/// microhomology, do not follow the strand the contig was stored on. Shared by
 /// [`Anatomy::chain`] and the `antisense` reason, so the segment a reason names is the one the
 /// chain marks `(inv)`.
 pub(crate) fn sense_flip(segments: &[Segment]) -> bool {
@@ -822,7 +819,7 @@ pub(crate) type Anchors = [Option<i64>; 2];
 pub(crate) const NO_WALLS: Anchors = [None, None];
 
 /// How a candidate placement ranks among equally good placements of the SAME contig stretch
-/// (same query range, same seed count), lower first (audit 6, C6-003). Field order is the rule.
+/// (same query range, same seed count), lower first. Field order is the rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Placement {
     /// Bases from the placement's reference range to the nearest junction wall on its chromosome:
@@ -847,9 +844,9 @@ type Site = (u8, i64, bool);
 /// reference arm runs `shortarm` reads from them, change from run to run.
 ///
 /// Rule for equally good placements of one stretch (same query range and seed count: copies of a
-/// repeat, such as DUX4 in the D4Z4 array, which fills its window; audit 6, C6-003): prefer the
-/// placement containing, else nearest to, a junction wall on its chromosome ([`Placement::wall`]),
-/// then one inside a pair gene's transcript, then coordinate as before. Only placements that tie
+/// repeat, such as DUX4 in the D4Z4 array, which fills its window): prefer the placement
+/// containing, else nearest to, a junction wall on its chromosome ([`Placement::wall`]), then one
+/// inside a pair gene's transcript, then coordinate. Only placements that tie
 /// on all of span, seeds, query range and that rank can be told apart by coordinate alone; that
 /// choice is kept but disclosed: the chosen segment's `copies` is how many distinct placements
 /// tied with it (1 when decided). The rank only reorders candidates for the SAME query range, so
@@ -976,7 +973,7 @@ pub(crate) fn decompose_all<HS: std::hash::BuildHasher + Sync>(
 /// Consecutive segments that are ONE stretch of one gene broken by a small indel, joined.
 ///
 /// A germline-sized indel shifts the seed diagonal, so the seeds either side of it chain into
-/// two runs, and the contig used to read `A::A::B` (`segments:3`) for one simple `A::B`
+/// two runs, and unjoined the contig would read `A::A::B` (`segments:3`) for one simple `A::B`
 /// junction. Two consecutive segments are joined when they are the same gene on the same
 /// chromosome, read in the same direction, collinear (the second continues the first in the
 /// reading direction on the reference), and both the contig gap and the reference gap between
@@ -1534,8 +1531,8 @@ impl PairWindows {
             .unwrap_or(b'N')
     }
 
-    /// Every boundary between consecutive segments placed by the two-reference wall walk (audit 6
-    /// DEC-7 (c), NF-1, the C6-002 residual): the segments with each walled boundary's two ends
+    /// Every boundary between consecutive segments placed by the two-reference wall walk: the
+    /// segments with each walled boundary's two ends
     /// moved to the walk's, and per boundary whether the walk placed it.
     ///
     /// **Why.** A segment ends where its last exact seed ends. A base the contig carries that
@@ -1545,8 +1542,7 @@ impl PairWindows {
     /// join (the gene's own sequence, with the variant) read as untemplated (inserted bases in the
     /// VCF `ALT`, an `insertion:<n>bp` reason from 10 bases), and the reciprocal-shape test
     /// ([`Anatomy::linked_junctions`]) measured from the shortened end. The junction's own walls
-    /// (`kmer_wall::junction_walls`, C6-002) cross such a base; the anatomy's other boundaries did
-    /// not.
+    /// (`kmer_wall::junction_walls`) cross such a base; seed-bounded segment ends do not.
     ///
     /// **Rule.** At each boundary, segment `s` then segment `t`, the walk is
     /// `kmer_wall::join_walls`, the junction walls' own walk: `s`'s diagonal (fixed by its exact
@@ -1564,7 +1560,7 @@ impl PairWindows {
     /// **When the walk cannot run** (either one-reference walk runs to the contig's end or stops
     /// within `WALL_MIN_TAIL` of it, so there is no wall to bound): the boundary keeps its
     /// seed-bounded ends and is not walled (`false`), and the outputs say so where it matters
-    /// (the reciprocal-shape test widens by `2k`, C6-046). The walk never invents a coordinate.
+    /// (the reciprocal-shape test widens by `2k`). The walk never invents a coordinate.
     /// Without `--reference` there is no anatomy at all.
     ///
     /// Every boundary, the junction's own included: the anatomy reads one geometry. The VCF and
@@ -1715,7 +1711,7 @@ fn anatomy_of(segments: Vec<Segment>, walled: Vec<bool>, len: usize, k: usize) -
     // direction of each piece says only how the two loci are oriented on the reference, and a
     // functional fusion of a '+' gene to a '-' gene must change it; flagging that called every
     // such fusion inverted. On one chromosome the same holds for two neighbours on opposite
-    // strands (DEC-7 (b), C6-011): when both pieces read in their own genes' sense, the change
+    // strands: when both pieces read in their own genes' sense, the change
     // of direction is what fusing them in sense requires (the EML4::ALK class), not architecture
     // beyond the fusion. With either strand unknown the two cannot be told apart: inversion.
     if segments.windows(2).any(|w| {
@@ -1747,7 +1743,7 @@ fn anatomy_of(segments: Vec<Segment>, walled: Vec<bool>, len: usize, k: usize) -
             ));
         }
     }
-    // One gene of the index, not one symbol: two indexed genes may share a name (C7-049).
+    // One gene of the index, not one symbol: two indexed genes may share a name.
     if segments.len() == 2 && segments[0].gene_idx == segments[1].gene_idx {
         complexity.push(format!("single_gene:{}", segments[0].gene));
     }
@@ -1904,7 +1900,7 @@ mod tests {
         }
     }
 
-    /// Audit 7 C7-062: `anatomy_detail` in the contig as WRITTEN. Written from the stored frame
+    /// `anatomy_detail` in the contig as WRITTEN. Written from the stored frame
     /// it is `detail()`; written reverse-complemented, each segment's contig span is mirrored,
     /// its strand negated, its indel positions mirrored, and the segments come in the written
     /// contig's order.
@@ -2047,7 +2043,7 @@ mod tests {
         )
     }
 
-    /// C6-003. Equal placements of one stretch (same query range and seed count) go to the one
+    /// Equal placements of one stretch (same query range and seed count) go to the one
     /// containing, else nearest, a junction wall; then to one inside a transcript; only then to
     /// coordinate, and only that last choice is disclosed (`copies` > 1). The rank never makes a
     /// shorter or weaker candidate win, and never changes which query ranges are kept.
@@ -2234,8 +2230,8 @@ mod tests {
     }
 
     /// The reference arm runs (`shortarm` rescue) of a junction between two genes whose padded
-    /// windows overlap: each arm's k-mers occur in both windows, which used to leave both runs
-    /// at zero. Counted over the union, each arm keeps its full run.
+    /// windows overlap: each arm's k-mers occur in both windows, which counted per window would
+    /// leave both runs at zero. Counted over the union, each arm keeps its full run.
     #[test]
     fn overlapping_windows_keep_both_reference_arm_runs() {
         let c1 = gen(11, 9000);
@@ -2305,7 +2301,7 @@ mod tests {
         );
     }
 
-    /// DEC-7 (b), C6-011: two genes on ONE chromosome on opposite strands, fused so both read in
+    /// Two genes on ONE chromosome on opposite strands, fused so both read in
     /// their own sense (the EML4::ALK class). The direction change is what a sense fusion of
     /// such neighbours requires, not an architecture beyond the fusion: `simple`, no `inversion`.
     /// With either strand unknown it cannot be told apart from an inversion and stays one.
@@ -2394,7 +2390,7 @@ mod tests {
         );
     }
 
-    /// C6-003. Gene B's arm (`c2[30500..30700]`, inside its transcript `[30000, 31000)`) has
+    /// Gene B's arm (`c2[30500..30700]`, inside its transcript `[30000, 31000)`) has
     /// three exact copies 9-25 kb upstream, inside its window, all at lower coordinates. The walls
     /// (the junction TSV's breakpoints, placed by the index k-mers in the gene) put the arm in the
     /// gene: simple, nothing disclosed. Without walls the transcript decides the same. A stretch
@@ -2711,7 +2707,7 @@ mod tests {
             a.complexity
         );
         assert!(a.complexity.iter().any(|r| r == "linking_fragments:0"));
-        // C7-012: what the zero rests on, the fragments that crossed either junction (der1's and
+        // What the zero rests on, the fragments that crossed either junction (der1's and
         // der2's), each of which would have shown both junctions on one molecule long enough.
         assert!(
             a.complexity.iter().any(|r| r == "junction_fragments:2"),
@@ -2813,7 +2809,7 @@ mod tests {
         assert!(decompose(&mut fasta, &idx, 0, 1, &contig, 23, 500, None, NO_WALLS).is_none());
     }
 
-    // ─── DEC-7 (c): every boundary placed by the two-reference wall walk (NF-1, C6-046) ───
+    // ─── Every boundary placed by the two-reference wall walk ───
 
     /// A base other than `b` and, when given, other than `c` too.
     fn other_than(b: u8, c: Option<u8>) -> u8 {
@@ -2878,12 +2874,13 @@ mod tests {
         (a, contig, own)
     }
 
-    /// DEC-7 (c), NF-1 (test a). A substitution on GENEB 5 bases before the FURTHER join (B->A')
-    /// ends GENEB's last exact seed there, so its segment used to stop 6 bases short: `POS` 6
-    /// bases off with no `CIPOS`, and the 6 bases (GENEB's own sequence with the variant) written
-    /// into `ALT` as inserted. The wall walk crosses the substitution, as it does at the junction's
-    /// own boundary: `POS` is GENEB's true last base (chr2:2700), A' starts at chr1:2801, nothing
-    /// is inserted and no `CIPOS` is written for the crossed base. The own boundary is unchanged.
+    /// A substitution on GENEB 5 bases before the FURTHER join (B->A') ends GENEB's last exact
+    /// seed there, so its seed-bounded segment stops 6 bases short: read from it, `POS` would be
+    /// 6 bases off with no `CIPOS`, and the 6 bases (GENEB's own sequence with the variant)
+    /// written into `ALT` as inserted. The wall walk crosses the substitution, as it does at the
+    /// junction's own boundary: `POS` is GENEB's true last base (chr2:2700), A' starts at
+    /// chr1:2801, nothing is inserted and no `CIPOS` is written for the crossed base. The own
+    /// boundary is unchanged.
     #[test]
     fn a_variant_before_a_further_join_is_crossed_by_the_wall_walk() {
         let (c1, c2) = clean_chroms();
@@ -2920,10 +2917,10 @@ mod tests {
         assert!(a.unplaced.is_empty(), "{:?}", a.unplaced);
     }
 
-    /// DEC-7 (c), NF-1, point 2. A substitution 15 bases before the further join used to leave a
-    /// 16-base gap between the seed-bounded segments: the anatomy read it as an untemplated
-    /// insertion (`insertion:16bp`, `[16bp]` in the chain) of GENEB's own sequence. The anatomy
-    /// reads the wall-placed join: no insertion, and the VCF writes the join exactly.
+    /// A substitution 15 bases before the further join leaves a 16-base gap between the
+    /// seed-bounded segments, which read from them is an untemplated insertion (`insertion:16bp`,
+    /// `[16bp]` in the chain) of GENEB's own sequence. The anatomy reads the wall-placed join: no
+    /// insertion, and the VCF writes the join exactly.
     #[test]
     fn a_variant_further_from_a_join_is_not_an_insertion() {
         let (c1, c2) = clean_chroms();
@@ -2942,12 +2939,12 @@ mod tests {
         assert!(bs[1].info.iter().all(Vec::is_empty), "{:?}", bs[1].info);
     }
 
-    /// DEC-7 (c), NF-1 (test b). Seven bases neither reference spells at the further join (each
+    /// Seven bases neither reference spells at the further join (each
     /// differs from GENEB's continuation and from what precedes A' on chr1, so neither walk
     /// claims any): the ends stay at each gene's last spelled base, the true join lies somewhere
     /// in the stretch, so both records carry `CIPOS` spanning it (`0,7` on GENEB's end, which
     /// keeps its left; `-7,0` on A''s, which keeps its right), as the junction's own boundary
-    /// writes a crossed-wall stretch (C6-005), and both `ALT`s carry the seven bases (C6-009).
+    /// writes a crossed-wall stretch, and both `ALT`s carry the seven bases.
     #[test]
     fn untemplated_bases_at_a_further_join_are_cipos_and_inserted() {
         let (c1, c2) = clean_chroms();
@@ -2964,9 +2961,9 @@ mod tests {
         assert!(a.unplaced.is_empty(), "{:?}", a.unplaced);
     }
 
-    /// DEC-7 (c), NF-1 (test c). Three bases both references spell at the further join (the end
-    /// of GENEB's piece equals the three bases before A' on chr1): exact microhomology, placed
-    /// by the named-breakend convention as before. GENEB, read first, keeps them (`POS`
+    /// Three bases both references spell at the further join (the end of GENEB's piece equals
+    /// the three bases before A' on chr1): exact microhomology, placed by the named-breakend
+    /// convention. GENEB, read first, keeps them (`POS`
     /// chr2:2700); A''s `POS` is its first base past them (chr1:2801); both records carry
     /// `CIPOS=-3,0`, `HOMLEN=3` and the bases.
     #[test]
@@ -2992,10 +2989,10 @@ mod tests {
         assert!(bs[1].inserted.is_empty());
     }
 
-    /// DEC-7 (c), C6-046 (test e). An `A::B::A'` contig whose A pieces lie 96 bases apart on the
-    /// reference (within `RECIPROCAL_MAX_GAP`), but with a substitution on A 6 bases before the
-    /// first join: A's seed-bounded segment stopped 6 bases short, so the shape test read 102
-    /// and did not offer the contig to the linking check. The test reads the wall-placed ends.
+    /// An `A::B::A'` contig whose A pieces lie 96 bases apart on the reference (within
+    /// `RECIPROCAL_MAX_GAP`), but with a substitution on A 6 bases before the first join: A's
+    /// seed-bounded segment stops 6 bases short, so read from it the shape test would see 102
+    /// and not offer the contig to the linking check. The test reads the wall-placed ends.
     #[test]
     fn a_seed_shortened_end_no_longer_hides_the_reciprocal_shape() {
         let (mut c1, mut c2) = (gen(11, 6000), gen(22, 6000));
@@ -3018,7 +3015,7 @@ mod tests {
         );
     }
 
-    /// DEC-7 (c), C6-046. Where an end entering the reciprocal-shape test is not wall-confirmed
+    /// Where an end entering the reciprocal-shape test is not wall-confirmed
     /// (the walk could not run at its join), the end may sit up to `k - 1` bases short of the
     /// join, so the gap tolerance widens by `2k` for that test; wall-confirmed ends keep
     /// `RECIPROCAL_MAX_GAP`. A pieces 120 bases apart: offered unless both joins are walled.
@@ -3061,7 +3058,7 @@ mod tests {
         assert!(at(vec![], 147).linked_junctions().is_none());
     }
 
-    /// Audit 7 C7-049: `single_gene` is one gene of the index, not one symbol. Two indexed genes
+    /// `single_gene` is one gene of the index, not one symbol. Two indexed genes
     /// sharing a name (X/Y PAR genes, a duplicated symbol) are two genes, and their clean join is
     /// simple; one gene on both sides is still `single_gene`.
     #[test]

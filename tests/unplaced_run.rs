@@ -1,4 +1,4 @@
-//! A junction contig one of whose genes' runs is not placed (audit 7, D4-1), end to end at the
+//! A junction contig one of whose genes' runs is not placed, end to end at the
 //! recommended index recipe and the binary's defaults.
 //!
 //! GENEA chr1:[2000,5000) `+`; GENEB chr2:[2000,5000), on `-` (the join is then GENEB
@@ -14,10 +14,10 @@
 //! k-mer the copy holds (two genome copies) and the one straddling it by a base (a Hamming-1
 //! neighbour), so the contig's 90-base GENEB side carries 2 indexed k-mers: GENEB's run is not
 //! placed and its wall is NA. The reference still spells those 90 bases once in GENEB's window,
-//! so the shortarm reference-window rescue clears the arm, and the contig passed on support
-//! alone, with gene A's sense alone naming a 5'->3' order.
+//! so the shortarm reference-window rescue clears the arm, and the contig would pass on
+//! support alone, with gene A's sense alone naming a 5'->3' order.
 //!
-//! The decision (option 3): an unplaced run names nothing (`partner_order=index`,
+//! The rule: an unplaced run names nothing (`partner_order=index`,
 //! `contig_strand=.`), and the rescue's window placement is a locality prior, disclosed, never
 //! used for walls or order: the contig fails `wall_na`, flagged `rescue_would_pass`.
 
@@ -86,8 +86,8 @@ struct Fixture {
     antisense: bool,
     /// GENEB is the index's first gene and the stored contig reads GENEB first: the unplaced
     /// run is the FIRST gene's (`(None, Some(b))`). Genes are numbered by chromosome NAME
-    /// (`build_fusion_index`, audit 7 C7-062), so GENEB's chromosome is named chr1 and GENEA's
-    /// chr2 (it reordered the FASTA, which numbered genes before C7-062 and has not since).
+    /// (`build_fusion_index`), so GENEB's chromosome is named chr1 and GENEA's
+    /// chr2 (reordering the FASTA would not do it).
     /// The reads' GENEB ends are then ragged too (90, 90, 85, 80, 75 bases), since the stored
     /// contig's start positions are where they end in GENEB, and five reads ending on one base
     /// fail `samestart` (two still reach 90, so the contig's GENEB side is the same 90 bases).
@@ -467,7 +467,7 @@ fn run(fx: Fixture) -> Out {
 }
 
 /// The junction contig with an unplaced run: it does not pass (`wall_na`), it names no 5'->3'
-/// order anywhere, it is flagged as one the v0.1.26 rescue passed, and qc.json counts it.
+/// order anywhere, it is flagged as one the rescue alone would pass, and qc.json counts it.
 fn assert_unplaced_names_nothing(o: &Out, what: &str) {
     assert_eq!(o.junctions.len(), 1, "{what}: {:#?}", o.junctions);
     let j = &o.junctions[0];
@@ -521,9 +521,9 @@ fn assert_unplaced_names_nothing(o: &Out, what: &str) {
     );
 }
 
-/// Audit 7 D4-1 test (a): the finding. An antisense (head-to-head) junction whose partner arm
-/// is index-depleted was a PASS `5to3` sense fusion in the calls parquet/TSV, `contig_strand=+`,
-/// while the VCF of the same run said `GENEB::GENEA(inv)`.
+/// An antisense (head-to-head) junction whose partner arm is index-depleted is not a PASS
+/// `5to3` sense fusion in the calls parquet/TSV (`contig_strand=+`) while the VCF of the same run
+/// says `GENEB::GENEA(inv)`.
 #[test]
 fn an_antisense_junction_with_an_unplaced_partner_names_no_order_and_does_not_pass() {
     let o = run(Fixture {
@@ -541,7 +541,7 @@ fn an_antisense_junction_with_an_unplaced_partner_names_no_order_and_does_not_pa
     }
 }
 
-/// Audit 7 D4-1 test (b): the sense mirror. The order `5to3` was right there only by chance; one
+/// The sense mirror. The order `5to3` would be right there only by chance; one
 /// run's sense never names it.
 #[test]
 fn a_sense_junction_with_an_unplaced_partner_names_no_order_either() {
@@ -554,7 +554,7 @@ fn a_sense_junction_with_an_unplaced_partner_names_no_order_either() {
     assert_unplaced_names_nothing(&o, "sense, partner unplaced");
 }
 
-/// Audit 7 D4-1 test (d): the `(None, Some(b))` mirror. The unplaced run is the stored contig's
+/// The `(None, Some(b))` mirror. The unplaced run is the stored contig's
 /// FIRST gene's (GENEB, first in the index), the placed one its second's.
 #[test]
 fn an_unplaced_first_gene_names_no_order() {
@@ -569,7 +569,7 @@ fn an_unplaced_first_gene_names_no_order() {
     }
 }
 
-/// The `wall_na` VCF record (Mark, 2026-10-13): a `wall_na` junction is written, so the VCF
+/// The `wall_na` VCF record: a `wall_na` junction is written, so the VCF
 /// stays a complete account of what was assessed, as ONE VCF 4.2 single breakend from the wall
 /// it has, the partner's position unresolved, `FILTER=wall_na`, flagged
 /// `KS_RESCUE_WOULD_PASS` (it cleared `shortarm` only through the rescue). Here the known wall is
@@ -612,7 +612,7 @@ fn a_wall_na_junction_is_one_single_breakend_from_its_known_wall() {
     }
 }
 
-/// The representative invariant (Mark, 2026-10-13): a PASS call's representative junction is
+/// The representative invariant: a PASS call's representative junction is
 /// never `wall_na`. `wall_na` fails the junction's own contig verdict, and the representative is
 /// chosen among the pair's own-PASS junctions whenever it has one (`breakpoint_junctions`), which
 /// a PASS call always does; `representative_junction`'s caller and the VCF writer
@@ -728,7 +728,7 @@ fn with_both_runs_placed_the_junction_passes_and_reads_its_order() {
     }
 }
 
-/// Audit 7 D4-1 test (c), output consistency over every fixture here: `contig_strand` names an
+/// Output consistency over every fixture here: `contig_strand` names an
 /// order (`+`/`-`) only on a row with both breakpoints placed, and a `5to3` call never stands
 /// beside a PASS junction whose anatomy reads an inversion.
 #[test]
@@ -769,7 +769,7 @@ fn contig_strand_names_an_order_only_with_both_breakpoints() {
     }
 }
 
-/// Audit 7 C7-062 (Mark: the principled fix): a junction contig is WRITTEN 5'->3', the 5' gene on
+/// A junction contig is WRITTEN 5'->3', the 5' gene on
 /// the left reading in sense, and every contig position in every output indexes that written
 /// contig. A plain sense GENEA::GENEB fusion, stored in pair-key order: GENEA first (`mirror`
 /// off: already 5'->3') and GENEB first (`mirror` on: GENEB is the index's first gene, so the
@@ -972,7 +972,7 @@ fn a_junction_contig_is_written_5_to_3_and_every_position_indexes_it() {
     );
 }
 
-/// Audit 7 C7-062 step 6: `kintsugi genotype` gives the same result from the outputs of the same
+/// `kintsugi genotype` gives the same result from the outputs of the same
 /// fusion stored GENEA-first and GENEB-first (written identically, 5'->3'): the signature is cut
 /// by the junction interval from the written contig either way.
 #[test]

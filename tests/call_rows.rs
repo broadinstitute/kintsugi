@@ -96,8 +96,8 @@ fn build(dir: &Path) -> Fixture {
 /// The fixture. `pz_shared_end`: the pair reads all end at one 3' position, so under the default
 /// `--min-distinct-starts` the pair's junction is rejected `samestart` (the case a test of a
 /// rejected junction beside named calls needs); otherwise each ends 4 bases short of the
-/// previous one and the junction passes (audit 7 C7-043: the pinned run then pins a PASS pair
-/// verdict, which it never did).
+/// previous one and the junction passes (so the pinned run pins a PASS pair
+/// verdict).
 fn build_with(dir: &Path, pz_shared_end: bool) -> Fixture {
     let genes: Vec<Vec<u8>> = [201u64, 203, 205, 207]
         .iter()
@@ -429,7 +429,7 @@ fn report_meta(html: &Path) -> serde_json::Value {
     report_json(html)["meta"].clone()
 }
 
-/// Audit 7 C7-074: the report knows how many contigs were assembled, not only how many it
+/// The report knows how many contigs were assembled, not only how many it
 /// shows: `n_contigs_assembled` (the contigs FASTA's records of at least k bases) and, per pair,
 /// `pair_contigs_assembled`, so the page can say "N of M" when the per-pair cap drops some.
 #[test]
@@ -506,8 +506,8 @@ fn a_named_call_is_reported_five_prime_first_everywhere() {
         "GENEC::GENEA"
     );
     // The pair path orients the pair itself, GENEC 5', as the named call does: no conflict.
-    // Asserted as values (audit 7 C7-110: `conflict == (5to3 && gene_a != GENEC)` held for any
-    // consistent output, so it could not fail on the verdict it appeared to pin).
+    // Asserted as values: `conflict == (5to3 && gene_a != GENEC)` holds for any consistent
+    // output, so it could not fail on the verdict it appears to pin.
     assert_eq!(parquet_cell(&pq, "GENEA", "GENEC", "partner_order"), "5to3");
     assert_eq!(parquet_cell(&pq, "GENEA", "GENEC", "gene_a"), "GENEC");
     assert_eq!(
@@ -562,7 +562,7 @@ fn a_named_call_is_reported_five_prime_first_everywhere() {
     assert_eq!(e["partner_order"], "5to3", "{e}");
 }
 
-/// Audit 7 C7-048: `n_spanning_reads` is the pair path's per-read count, so it is NA on a row
+/// `n_spanning_reads` is the pair path's per-read count, so it is NA on a row
 /// the pair path never saw (bridged-only, named-only), in the parquet (null) and the calls TSV;
 /// `supporting_fragments` stays the cross-class fragment count every row has. The pair row keeps
 /// its number.
@@ -718,7 +718,7 @@ fn a_bridged_call_reaches_every_output() {
         page.contains("No read spans the segment"),
         "the disclosure is in the page"
     );
-    // The section says only the junctions are observed, and no longer that the arms bracket an
+    // The section says only the junctions are observed, not that the arms bracket an
     // inserted segment.
     assert!(page.contains("Only the two junctions are observed in reads"));
     assert!(!page.contains("bracket one short"));
@@ -836,7 +836,7 @@ fn a_named_call_reaches_every_output() {
         "the release stays the second word: {v}"
     );
     assert!(v.contains(&format!("commit {commit}")), "{v}");
-    // F-005 / O-2: `##source` carries the same `--version` line, and the artifacts this binary
+    // `##source` carries the same `--version` line, and the artifacts this binary
     // built for the fixture name it as their builder.
     let line = v.trim().strip_prefix("kintsugi ").unwrap();
     assert!(
@@ -994,7 +994,7 @@ fn the_reports_calls_of_record_are_the_tsvs_pass_rows() {
             ("supporting_fragments", "supporting_fragments"),
             ("n_spanning_reads", "n_spanning_reads"),
         ] {
-            // The report's null is the TSV's NA (C7-048: no pair-path count on the row).
+            // The report's null is the TSV's NA (no pair-path count on the row).
             let v = match &r[rk] {
                 serde_json::Value::Null => "NA".to_string(),
                 v => v.to_string(),
@@ -1057,9 +1057,7 @@ fn a_gene_pair_found_by_two_classes_is_one_row() {
         parquet_cell(&pq, "GENEA", "GENEC", "call_classes"),
         "pair,named_breakend"
     );
-    // The pair path's own verdict is PASS (audit 7 C7-043: the fixture's pair reads used to
-    // share their 3' end and the junction was rejected `samestart`, so this test branched on the
-    // verdict and pinned no PASS pair at all), and the row is the pair's.
+    // The pair path's own verdict is PASS (asserted, not branched on), and the row is the pair's.
     let pair_filter = parquet_cell(&pq, "GENEA", "GENEC", "pair_filter");
     assert_eq!(pair_filter, "PASS");
     assert_eq!(parquet_cell(&pq, "GENEA", "GENEC", "call_class"), "pair");
@@ -1084,10 +1082,10 @@ fn a_gene_pair_found_by_two_classes_is_one_row() {
     assert!(meta["n_pass"].as_u64().unwrap() <= pass_rows, "{meta}\n{t}");
 }
 
-/// Audit 7 C7-102: the report's page script, run on reports of every call-class mix (all three
+/// The report's page script, run on reports of every call-class mix (all three
 /// classes, bridged only, named only, pair with named, no call), boots every panel and opens
 /// every call without an error (`tests/js/report_boot_harness.js`). A ReferenceError in a branch
-/// only one mix reaches (C6-034) otherwise shows only when someone opens such a report. The
+/// only one mix reaches otherwise shows only when someone opens such a report. The
 /// mixes come from the fixture's reads, kept by name: `ba`/`bb` the bridged arms, `ny` the named
 /// tail, `pz`/`nz` the pair junction and its named tail. Node is required when
 /// `KINTSUGI_REQUIRE_NODE` is set (CI); elsewhere its absence skips the run, and says so.
@@ -1162,9 +1160,9 @@ fn the_report_script_boots_on_every_call_class_mix() {
     }
 }
 
-/// Audit 7 C7-111: the outputs do not depend on the order of the BAM's records. Several rules
-/// read input order (the assembler's first witness, a breakend cluster's first member, a junction
-/// merge's last-on-tie), and no test held the order fixed against them. The fixture's BAM is
+/// The outputs do not depend on the order of the BAM's records. Several rules read input order
+/// (the assembler's first witness, a breakend cluster's first member, a junction merge's
+/// last-on-tie). The fixture's BAM is
 /// rewritten name-sorted and in reverse, and every text output of the three runs is the same,
 /// path-free.
 #[test]
@@ -1765,14 +1763,12 @@ fn recruit_fixture(dir: &Path) -> Vec<String> {
 /// A second case, `r.reads.bam` ([`recruit_fixture`]), pins only an evidence BAM, the same way.
 /// The main fixture has no second-pass recruit and no paired read, so its evidence BAM carries no
 /// `XC` and no `FM`; this case exists to catch a change confined to the recruits or to `FM`, and
-/// asserts it still has both. Expected re-pins: the pending recruit work (C6-010, C6-113) changes
-/// which recruits are credited by design, so when it merges this pin moves, and the commit says
-/// why.
+/// asserts it still has both.
 ///
 /// A change that is MEANT to move fusion outputs regenerates the file with
 /// `KINTSUGI_UPDATE_FUSION_HASHES=1 cargo test --test call_rows fusion_outputs_match` and the
 /// new hashes are reviewed in the diff. A version bump moves the provenance and VCF hashes.
-/// The run record (v0.1.31 decisions 1-9) states what the run read and found, every value copied
+/// The run record states what the run read and found, every value copied
 /// from an output the run also wrote: the input's SHA-256 of its bytes, the build and artifact
 /// identities from the provenance, the coverage from the QC JSON, one summary per PASS calls row
 /// (by row, in the calls TSV's order) and the limits with docs/LIMITATIONS.md's IDs. It is written
@@ -2068,18 +2064,15 @@ fn fusion_outputs_match_the_pinned_hashes() {
         );
         got.push_str(&format!("{name}\t{:016x}\n", fnv64(text.as_bytes())));
     }
-    // The VCF's PASS records are pinned on their own, before any regeneration below can return
-    // (audit 6, C6-026): the rejected candidates the VCF writes beside them are additions, so
+    // The VCF's PASS records are pinned on their own, before any regeneration below can return:
+    // the rejected candidates the VCF writes beside them are additions, so
     // the calls a consumer selects with `bcftools view -f PASS` are pinned (their count and the
     // fnv64 of their lines): the bridged fusion's four records, the two named calls' four, and
-    // the pair junction's two. *Audit 7 C7-043:* the pair reads shared one 3' end, so the junction
-    // was rejected `samestart` under the defaults and no PASS pair record was pinned (8 records,
-    // 198c8b3d583600ef, as 3c9fbf5 wrote them); the named call through the junction now links it
+    // the pair junction's two. The named call through the pair junction links it
     // (`KS_NAME_JUNCTION=J1`). The rejected-junction case is
     // `a_named_pass_record_is_the_same_beside_a_rejected_junction` (`build_with(.., true)`).
-    // *Audit 7 C7-062:* J1's contig is stored GENEA-first but GENEC is its 5' gene, so its
-    // `KS_CONTIG` is now written reverse-complemented, 5'→3' (792cf9098c1ac387 before); the
-    // two J1 records' `KS_CONTIG` is the only field that moved.
+    // J1's contig is stored GENEA-first but GENEC is its 5' gene, so its `KS_CONTIG` is written
+    // reverse-complemented, 5'→3'.
     let vcf = std::fs::read_to_string(d.join("c.vcf")).unwrap();
     let pass: String = vcf
         .lines()
@@ -2131,15 +2124,15 @@ fn fusion_outputs_match_the_pinned_hashes() {
     );
 }
 
-/// A named PASS record does not change because a rejected junction is written beside it (audit
-/// 6, C6-026). On this fixture the one junction is rejected (`samestart`) and the two named calls
+/// A named PASS record does not change because a rejected junction is written beside it. On this
+/// fixture the one junction is rejected (`samestart`) and the two named calls
 /// are PASS: the default `--vcf-output` writes the rejected junction (and any placed tail that was
 /// not named) beside the named records, `--vcf-pass-only` writes the calls alone, and every
 /// record of the pass-only file — the named ones included, `KS_NAME_JUNCTION` and all — is the
 /// same line in the default file. `KS_NAME_JUNCTION` links only a junction a call is written
 /// through (a PASS or `junction_span` record), so a rejected junction can gain no named link.
-/// The pass-only records are the ones v0.1.25's candidate wrote (count and fnv64 pinned, as
-/// `fusion_outputs_match_the_pinned_hashes` pins the default file's PASS records).
+/// The pass-only records' count and fnv64 are pinned, as
+/// `fusion_outputs_match_the_pinned_hashes` pins the default file's PASS records.
 #[test]
 fn a_named_pass_record_is_the_same_beside_a_rejected_junction() {
     let dir = TempDir::new().unwrap();
@@ -2208,7 +2201,7 @@ fn a_named_pass_record_is_the_same_beside_a_rejected_junction() {
     );
 }
 
-/// A named breakend that IS one of the pair path's passing junctions (audit 6 C6-111) stays a
+/// A named breakend that IS one of the pair path's passing junctions stays a
 /// call of its own and the card says the two are one junction. Under the fixture configuration
 /// GENEA::GENEC's junction passes and its named breakend (`NB2`) is that junction: the named call
 /// keeps its NB record (linked to the junction's event by `KS_NAME_JUNCTION`) and its member
@@ -2828,8 +2821,8 @@ fn strip_alignment(src: &Path, dst: &Path) {
 
 /// The fixture's BAM with the pair call's junction reads (`nz*`, `pz*`: GENEC then GENEA) stored
 /// as a split-read aligner writes them: the GENEC part aligned, the rest soft-clipped, reverse
-/// reads reverse-complemented. Sixteen aligned spanning reads are enough for the read-geometry
-/// vote that used to order a pair, so this is input whose order an aligner could have decided.
+/// reads reverse-complemented. Sixteen aligned spanning reads are enough for a read-geometry
+/// vote to order a pair, so this is input whose order an aligner could have decided.
 fn align_pair_reads(fx: &Fixture, dst: &Path) {
     use rust_htslib::bam::{self, record::Aux, record::Cigar, record::CigarString, Read};
     let fasta = std::fs::read_to_string(&fx.fasta).unwrap();
@@ -3016,7 +3009,7 @@ fn partner_order_does_not_depend_on_the_alignment() {
 /// Calling outputs do not depend on the alignment: the same reads aligned (split-read records
 /// with CIGARs, positions and strand flags) and with every alignment field removed give
 /// byte-identical calling outputs. The only columns allowed to differ are the ones the
-/// alignment-use policy permits or that are still under output review: VAF, the breakpoint
+/// alignment-use policy permits: VAF, the breakpoint
 /// pass's alignment-derived counts (`bp_a_modal_n`/`bp_b_modal_n`). None of them reaches a
 /// verdict. The contigs FASTA must match byte for byte. The run's own input path (the BAM
 /// name in provenance-carrying headers) is masked.
@@ -3209,13 +3202,13 @@ fn the_join_plot_embeds_the_contigs_own_simple_join() {
 }
 
 /// VAF is research-only: the junction VAF pass runs, and VAF is written anywhere, only when
-/// `--fusion-vaf-output` asks for it. `--vcf-output` alone used to run the pass too (F-055), which
+/// `--fusion-vaf-output` asks for it. `--vcf-output` alone does not run the pass, which would
 /// put VAF into the VCF and the calls TSV of a run that never asked for it.
 ///
 /// On an aligned, indexed BAM (where the pass has something to count), a run without
 /// `--fusion-vaf-output` has NA in the calls TSV's `vaf`/`vaf_ci_lo`/`vaf_ci_hi`, no `KS_VAF`,
 /// `KS_VAF_CI`, `VF` or `AF` anywhere in the VCF (records or header), and no VAF pass in its
-/// log. The run with it carries VAF in all three: numeric on the pair call, as before. Between
+/// log. The run with it carries VAF in all three: numeric on the pair call. Between
 /// the two, the junctions, contigs, breakends and named outputs are byte-identical, the calls
 /// TSV differs only in its VAF columns, and the VCF only in its VAF fields and their header
 /// definitions. On the same reads without alignments, a requested VAF is `.`, not zero.
@@ -3559,7 +3552,7 @@ fn align_pair_reads_both_sides(fx: &Fixture, dst: &Path) {
     bam::index::build(dst, None, bam::index::Type::Bai, 1).unwrap();
 }
 
-/// Inputs that change what an output says are recorded in provenance (O-6): the
+/// Inputs that change what an output says are recorded in provenance: the
 /// `--gene-annotation` path (anatomy segment names), `--vcf-breakends` (lone-breakend VCF
 /// records), `--vcf-pass-only` (a VCF of the calls' records alone) and `--emit-unique-anchor` (the `n_unique_anchored` column) reach the sidecar, the
 /// parquet's `kintsugi.*` metadata and the VCF header, with their defaults when not given.
@@ -3676,14 +3669,12 @@ fn flip_storage(src: &Path, dst: &Path) {
     bam::index::build(dst, None, bam::index::Type::Bai, 1).unwrap();
 }
 
-/// Audit 6 C6-040: a bridge arm's junction-window molecule count (the report's `edge_molecules`,
+/// A bridge arm's junction-window molecule count (the report's `edge_molecules`,
 /// shown on the bridged call's junction windows) counts the molecules carrying the arm's
 /// gene->foreign boundary, wherever the boundary falls on the arm's contig and whatever strand
 /// the BAM stored the reads on. Every arm read carries at least 40 gene bases and 75 foreign
-/// ones, so all 8 molecules of each arm hold the 2 x (k - 3)-base window. The gene-first arm's
-/// window used to sit k - 1 bases inside the gene (its junction was a k-mer index, not a base),
-/// and the arms were assembled from the stored bases, so the aligned copy counted 7 and 8, the
-/// strand-flipped copy 8 and 7, the unaligned copy 8 and 8.
+/// ones, so all 8 molecules of each arm hold the 2 x (k - 3)-base window, and the aligned,
+/// strand-flipped and unaligned copies of the fixture each count 8 and 8.
 #[test]
 fn a_bridge_arms_edge_molecules_do_not_depend_on_storage() {
     let dir = TempDir::new().unwrap();

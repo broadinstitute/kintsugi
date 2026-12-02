@@ -21,12 +21,12 @@
 //!   with no read-to-contig competition, on the contig before extension. Asked of the
 //!   fragment, not of a novel run: an insertion between the walls whose inner windows are genome
 //!   sequence splits the junction's novelty into two runs, neither of which covers the interval,
-//!   while the fragments reading across it still do (audit 6, C6-113). A fragment that carries
+//!   while the fragments reading across it still do. A fragment that carries
 //!   the junction's novel k-mers but stops short of either end of the interval, or carries a
 //!   variant's novelty beside the junction and nothing past it, is not credited: it does not
 //!   count toward the floor, extend a contig, enter the evidence BAM or the report, or confirm a
 //!   VAF split. The run logs how many there were (`n_not_spanning`).
-//! - THE CREDIT GUARD (`--second-pass-min-crossing-windows`, default 5; CRIT-2): spanning is
+//! - THE CREDIT GUARD (`--second-pass-min-crossing-windows`, default 5): spanning is
 //!   not enough. A recruit is credited only when one of its reads ALSO holds a block of at
 //!   least that many consecutive windows that cross the junction ([`JunctionWalls::crossed_by`]:
 //!   windows crossing either wall, covering its UNCERTAINTY REGION, where the walls' own
@@ -35,7 +35,7 @@
 //!   k-mers, so one base decides it: a wild-type read of gene B carrying a germline variant beside
 //!   the junction (which gives it a qualifying block of the C table) with ONE sequencing error
 //!   that turns the base before gene B into gene A's last base matches one window holding the
-//!   wall, and that put its footprint across the interval. One error gives such a read at most
+//!   wall, and that puts its footprint across the interval. One error gives such a read at most
 //!   one crossing window; a molecule carrying the junction holds one per base it reads past the
 //!   far wall base. The run logs the spanning fragments the guard refused
 //!   (`n_no_crossing_block`). Known limitation: a read of one side whose own sequence matches the
@@ -50,33 +50,30 @@
 //!   pair below that floor can be recruited) — this pass adds evidence, never re-counts it. A
 //!   name is not a molecule, though: one molecule can reach the BAM as two records under two
 //!   names, so a recruit that is one of the contig's own pass-1 spanning molecules by the
-//!   identity molecules have everywhere is that molecule and is not credited (X-1,
-//!   [`recounts`]): a tag of that molecule (equal, or one base off, half-wise:
+//!   identity molecules have everywhere is that molecule and is not credited
+//!   ([`recounts`]): a tag of that molecule (equal, or one base off, half-wise:
 //!   `umi_same_molecule`) on a contig-space extent (its reads' indel-corrected projected
 //!   extent) that overlaps the molecule's projected extent or lies within `DUP_WINDOW` (2) bases
 //!   of it; or, when either is untagged, both ends within `DUP_WINDOW`.
 //! - Credited recruits are counted as MOLECULES (`fusion_junctions::recruit_molecules`): records
 //!   that could be copies of one molecule by place (both ends within `DUP_WINDOW`) AND tag
-//!   (`umi_same_molecule`) count once (audit 7 C7-003); distinct tags at one place are distinct
-//!   molecules (fix review F1-1: the organic min(footprints, tags) collapsed them, a recruit's
-//!   footprint being one read pinned by its partner overhang). The count lands in
-//!   [`ContigEvidence::n_recruited`], which `independent()` adds AFTER the pass-1 minimum
-//!   (*change after v0.1.26, audit 7 C7-003:* recruits were deduplicated by exact tag only, an
-//!   untagged recruit counting as itself and a recount needing the exact tag, so one recruit
-//!   molecule present as two records cleared the reproducibility floor) — disclosed on the contigs FASTA header, so a
+//!   (`umi_same_molecule`) count once, so one recruit molecule present as two records does not
+//!   clear the reproducibility floor; distinct tags at one place are distinct molecules (the
+//!   organic min(footprints, tags) would collapse them, a recruit's footprint being one read
+//!   pinned by its partner overhang). The count lands in [`ContigEvidence::n_recruited`], which
+//!   `independent()` adds AFTER the pass-1 minimum — disclosed on the contigs FASTA header, so a
 //!   call that cleared the floor only through recruitment is visible. Their distinct
 //!   genomic start positions (from the aligner's positions) land in
 //!   [`ContigEvidence::n_recruit_starts`] — shown in the HTML report only, NEVER consumed
-//!   by any verdict gate: the symmetric samestart credit
-//!   was built and removed (it dissolves the one gate holding
-//!   back recurrent-chimera contigs — one organic molecule plus a few sub-cap recruits
-//!   of the same repeat family).
+//!   by any verdict gate: a symmetric samestart credit would dissolve the one gate holding
+//!   back recurrent-chimera contigs (one organic molecule plus a few sub-cap recruits of the
+//!   same repeat family).
 //! - THE FLOOD GUARD (`--second-pass-max-recruit-molecules`): a contig whose junction C k-mers
 //!   land in repeat or low-complexity sequence recruits in bulk, out of proportion to the
 //!   molecules spanning its junction, where a real junction's recruits are a small share of
 //!   them. The ceiling itself is a fixed count, not a share, so a deep enough true junction can
-//!   exceed it (docs/FUSION_FILTER.md, "Known limitation: the flood cap is a fixed count";
-//!   audit 7 C7-011, deferred to v0.1.29). A contig with more fragments carrying its junction
+//!   exceed it (docs/FUSION_FILTER.md, "Known limitation: the flood cap is a fixed count"). A
+//!   contig with more fragments carrying its junction
 //!   than the ceiling — not pass-1 molecules, counted by exact (normalised) tag, one per distinct
 //!   tag, an untagged fragment as itself, with no place-based merging — has its recruits discarded
 //!   entirely — no floor credit, no start credit, no extension, nothing merged into the
@@ -88,17 +85,16 @@
 //!   a block of at least `--second-pass-min-crossing-windows` junction-crossing windows on one
 //!   read, spanning or not: ONE threshold for the cap and the credit, so every credited recruit
 //!   is counted. A germline variant's novelty beside the junction is carried by every wild-type
-//!   read of its gene; counting those let a variant in a deeply covered gene discard a real
-//!   junction's recruits (FIXSPAN-1, NEW-1), and counting every spanning fragment let a
-//!   variant's carriers that span through a base both genes spell trip it, and be credited
-//!   below it (REV-2, VREV-N1).
+//!   read of its gene; counting those would let a variant in a deeply covered gene discard a
+//!   real junction's recruits, and counting every spanning fragment would let a variant's
+//!   carriers that span through a base both genes spell trip it, and be credited below it.
 //! - THE REPRODUCIBILITY FLOOR (`--second-pass-min-recruit-molecules`, default 2): a recruit is
 //!   one-sided evidence, and a single one-sided molecule must not be a call's deciding
 //!   fragment. The false rescue this guards is the smallest one, a contig lifted over
 //!   the support floor by a single recruit; a genuine rescue is reproduced by more.
 //!   Below the floor the recruits are disclosed (`n_recruit_raw`) and otherwise discarded
 //!   as a flood is: not drawn, not merged into the evidence BAM, not extending the contig.
-//! - ONLY CREDITED RECRUITS ACT (C6-004). The recount, cap and floor decisions are taken
+//! - ONLY CREDITED RECRUITS ACT. The recount, cap and floor decisions are taken
 //!   before anything uses a recruit, and a recruit they do not credit does nothing at all:
 //!   an uncredited read that extended a contig could change what is judged (its arm runs,
 //!   its walls, which contig represents a junction, its anatomy) on evidence the verdict
@@ -139,9 +135,8 @@ pub(crate) struct Recruit {
     pub(crate) block: usize,
     /// Longest run of consecutive junction-crossing windows ([`JunctionWalls::crossed_by`]:
     /// windows crossing either wall's uncertainty region) on a single read: the credit guard's
-    /// and the flood cap's one measure (CRIT-2). The fragment
-    /// carries the junction when it reaches `--second-pass-min-crossing-windows`
-    /// ([`carries_junction`]).
+    /// and the flood cap's one measure. The fragment carries the junction when it reaches
+    /// `--second-pass-min-crossing-windows` ([`carries_junction`]).
     pub(crate) crossing: usize,
 }
 
@@ -152,7 +147,7 @@ pub(crate) struct SecondPass {
     /// are absent, and so is every recruit of a contig over the flood cap or under the floor.
     pub(crate) recruits: HashMap<((u32, u32), usize), Vec<Recruit>>,
     /// (pair_key, contig ordinal) -> credited recruits counted as molecules by place and tag
-    /// (`fusion_junctions::recruit_molecules`, C7-003, F1-1): what the floor sees.
+    /// (`fusion_junctions::recruit_molecules`): what the floor sees.
     /// 0 for a flood-capped contig, and 0 for one below the reproducibility floor.
     pub(crate) n_recruited: HashMap<((u32, u32), usize), usize>,
     /// (pair_key, contig ordinal) -> UMI-deduplicated count, BEFORE the flood cap, of the fragments
@@ -169,21 +164,21 @@ pub(crate) struct SecondPass {
     /// only — never consumed by a verdict gate.
     pub(crate) n_recruit_starts: HashMap<((u32, u32), usize), usize>,
     /// Recruits not credited because they are a molecule pass 1 already counted on the same
-    /// contig ([`recounts`]: X-1 with the organic identity, C7-003), over every contig.
+    /// contig ([`recounts`], with the organic identity), over every contig.
     pub(crate) n_recounts: usize,
     /// (fragment, contig) matches not credited because the fragment's matched footprint does not
-    /// cover the contig's wall interval (C6-113): it carries the contig's novel k-mers without
+    /// cover the contig's wall interval: it carries the contig's novel k-mers without
     /// spanning the junction. Never credited; counted toward the flood cap (`n_recruit_raw`) only
     /// when it carries the junction ([`carries_junction`]). Over every contig; logged.
     pub(crate) n_not_spanning: usize,
     /// (fragment, contig) matches that span the junction but are not credited because no read of
     /// the fragment holds a block of `--second-pass-min-crossing-windows` junction-crossing
-    /// windows (the credit guard, CRIT-2): a footprint pulled across the wall interval by one
+    /// windows (the credit guard): a footprint pulled across the wall interval by one
     /// base, a sequencing error or one the partner gene shares by chance. Neither credited nor
     /// counted toward the flood cap. Recounts excluded. Over every contig; logged.
     pub(crate) n_no_crossing_block: usize,
     /// qname -> read sequences of the recruited fragments' C-carrying reads, for contig extension:
-    /// as sequenced, read-through clipped to the insert (X-7, `recruit_clips`).
+    /// as sequenced, read-through clipped to the insert (`recruit_clips`).
     pub(crate) read_seqs: HashMap<Vec<u8>, Vec<Vec<u8>>>,
     /// qname -> (FX label, XC composition) for the evidence-BAM merge.
     pub(crate) evidence_tags: HashMap<Vec<u8>, (String, &'static str)>,
@@ -195,14 +190,13 @@ pub(crate) struct SecondPass {
     /// Recruited fragment names per pair, for the report's row tint.
     pub(crate) recruited_names: HashMap<(u32, u32), std::collections::HashSet<String>>,
     /// Per pair, the names of every recruit that SPANS the junction (its matched footprint covers
-    /// the wall interval, C6-113) and carries it ([`carries_junction`]) on a contig that is not a flood, credited or not (recounts and
-    /// sub-floor recruits included): reads this pass showed cross the junction. Read ONLY by the
-    /// junction-VAF confirmation tier (`vaf::junction_evidence`), which asks a sequence question
-    /// about one read, not a credit question, so it does not follow C6-004's narrowing of
-    /// `recruits` to credited recruits. A fragment that carries the junction's novel k-mers
-    /// without spanning is not in it (since C6-113; before, every recruit was), nor, since the
-    /// credit guard (CRIT-2), one that spans without a block of
-    /// `--second-pass-min-crossing-windows` junction-crossing windows on one read: the same
+    /// the wall interval) and carries it ([`carries_junction`]) on a contig that is not a flood,
+    /// credited or not (recounts and sub-floor recruits included): reads this pass showed cross
+    /// the junction. Read ONLY by the junction-VAF confirmation tier (`vaf::junction_evidence`),
+    /// which asks a sequence question about one read, not a credit question, so it does not
+    /// follow the narrowing of `recruits` to credited recruits. A fragment that carries the
+    /// junction's novel k-mers without spanning is not in it, nor one that spans without a block
+    /// of `--second-pass-min-crossing-windows` junction-crossing windows on one read: the same
     /// sequence test credit applies ([`credited`]).
     pub(crate) vaf_confirmed: HashMap<(u32, u32), std::collections::HashSet<String>>,
 }
@@ -237,14 +231,14 @@ fn longest_block(per_read: &HashMap<u8, Vec<usize>>) -> usize {
 /// novel run enters the table only when its bases `[offset, offset + len)` hold at least one base
 /// of the junction's `fusion_junctions::SpanTarget`: the wall interval read on the contig as
 /// assembled (`geometry`), or, where no interval was read, the bases either side of
-/// `junction_pos` (audit 6, C6-113). Read against the walls, an index gap or a germline variant
+/// `junction_pos`. Read against the walls, an index gap or a germline variant
 /// that moves `junction_pos` into gene B does not move which runs enter.
 ///
 /// **Not a spanning test.** A run is not asked to cover the interval: with N bases inserted
 /// between the walls the interval is N + 2 bases wide, and when the insert is genome sequence its
 /// inner windows are in the reference filter, so the junction's novelty is two runs (gene A into
 /// the insert, the insert into gene B), neither of which covers it once N >= k - 2. Asking that
-/// of the run recruited nothing at such a junction. The spanning rule is a molecule's, and
+/// of the run would recruit nothing at such a junction. The spanning rule is a molecule's, and
 /// [`run`] asks it of each recruit's own matched footprint: a fragment ending inside a
 /// microhomology, or reading only one side of an insert, holds a table k-mer and still is not
 /// credited.
@@ -297,7 +291,7 @@ pub(super) struct CEntry {
     pub(super) crosses: bool,
 }
 
-/// What a window must cover to CROSS a junction contig's junction (CRIT-2): each wall's
+/// What a window must cover to CROSS a junction contig's junction: each wall's
 /// uncertainty region with one confidently placed base either side (`Regions`), or, where no
 /// region was read (the two-reference walls were not: `ContigGeometry::wall_regions` is `None`),
 /// the point test's two bases either side of `junction_pos` (`Point`).
@@ -325,8 +319,7 @@ impl JunctionWalls {
     /// Whether the k-base window starting at contig offset `start` CROSSES the junction: it
     /// crosses EITHER wall, covering that wall's whole uncertainty region plus one confidently
     /// placed base on each side, a base of the gene before the region and the first base past it
-    /// that the gene confidently does not spell. THE CREDIT GUARD'S AND THE FLOOD CAP'S RULE
-    /// (CRIT-2; FIXSPAN-1, NEW-1, REV-2, VREV-N1).
+    /// that the gene confidently does not spell. THE CREDIT GUARD'S AND THE FLOOD CAP'S RULE.
     ///
     /// **The region.** Each wall's region is where the wall may be: every candidate position the
     /// walks' own change-point model supports within a factor of 100 of the best
@@ -339,18 +332,18 @@ impl JunctionWalls {
     /// indel readings, `kmer_wall` module doc, step 5). A window covering it holds a base the gene's
     /// reference certainly spells and one it certainly does not, whichever of the candidate
     /// positions the wall really sits at, so no read of one gene's locus spells it (but by
-    /// chance: below). The credit no longer depends on where inside an uncertain stretch the
-    /// wall walk happened to stop.
+    /// chance: below). The credit does not depend on where inside an uncertain stretch the wall
+    /// walk happened to stop.
     ///
     /// **Why the region, not the walls.** A germline variant cluster a few bases into gene B
     /// leaves gene B's wall walk two readings nearly equally likely: B with the variants from its
     /// first base, or B from past the cluster with the bases before it inserted. The walk takes
-    /// the latter, and a window holding just the two bases of that wall was spelled by every
-    /// wild-type read of gene B carrying the cluster (REV-2, VREV-N1). A window covering the
-    /// whole interval between the walls (the rule before) closed that, and with it every recruit
-    /// across an insert too wide for a window, however confidently both walls were placed. Each
-    /// wall's region is narrow across an insert whose walls are confident, so a recruit reading
-    /// across either wall carries the junction at any insert length (C6-113).
+    /// the latter, and a window holding just the two bases of that wall is spelled by every
+    /// wild-type read of gene B carrying the cluster. A window covering the whole interval
+    /// between the walls would close that, and with it every recruit across an insert too wide
+    /// for a window, however confidently both walls were placed. Each wall's region is narrow
+    /// across an insert whose walls are confident, so a recruit reading across either wall
+    /// carries the junction at any insert length.
     ///
     /// A fragment is credited, and counts toward the cap, on a BLOCK of these windows on one read
     /// ([`carries_junction`]), never on one:
@@ -358,7 +351,8 @@ impl JunctionWalls {
     ///   gene spell one window covering the partner's last base and its own region;
     /// - a gene's flank (or an insert's source locus) can share bases with the sequence across a
     ///   wall by chance: a read of it spells one crossing window per such base (`h` of them, one
-    ///   chance in 4^h per site). That is the residual (docs/FUSION_FILTER.md).
+    ///   chance in 4^h per site). That is the residual (docs/FUSION_FILTER.md, "Known
+    ///   limitation: wild-type reads that carry crossing windows").
     ///
     /// A molecule carrying the junction reads one more crossing window per base it reads past the
     /// region of the wall it crosses.
@@ -383,8 +377,8 @@ pub(super) fn carries_junction(crossing: usize, min_crossing: usize) -> bool {
 }
 
 /// Whether a candidate that is not a pass-1 molecule is credited on a contig the cap and the
-/// floor credit: it SPANS the junction (C6-113, its matched footprint holds both ends of the wall
-/// interval) AND carries it ([`carries_junction`], the credit guard, CRIT-2). Spanning alone is
+/// floor credit: it SPANS the junction (its matched footprint holds both ends of the wall
+/// interval) AND carries it ([`carries_junction`], the credit guard). Spanning alone is
 /// decided by the hull of the fragment's matched windows, so one base at the wall decides it.
 pub(super) fn credited(spans: bool, crossing: usize, min_crossing: usize) -> bool {
     spans && carries_junction(crossing, min_crossing)
@@ -403,7 +397,7 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
     ref_kmers: &ReferenceKmers,
     min_block: usize,
     // `--second-pass-min-crossing-windows`: the block of junction-crossing windows a candidate
-    // must hold on one read to be credited, and to count toward the flood cap (CRIT-2).
+    // must hold on one read to be credited, and to count toward the flood cap.
     min_crossing: usize,
     max_recruits: usize,
     min_recruits: usize,
@@ -587,11 +581,11 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
     let frag_umi = fragment_umis(&kept_records, umi);
     let mut keys: Vec<((u32, u32), usize)> = out.recruits.keys().copied().collect();
     keys.sort_unstable();
-    // X-1: a recruit that IS a molecule pass 1 already counted on this contig adds nothing. Pass 1
+    // A recruit that IS a molecule pass 1 already counted on this contig adds nothing. Pass 1
     // excludes a recruit by read NAME, but one molecule can reach the BAM as two records under
     // two names (a consensus caller keys its families on aligned position, and a chimeric
-    // molecule has none that is stable), so its second record arrived here as "new" evidence and
-    // `independent()` counted it twice. Identity is the tag AND the place: the same normalised
+    // molecule has none that is stable), so its second record would arrive here as "new"
+    // evidence and `independent()` would count it twice. Identity is the tag AND the place: the same normalised
     // UMI, on contig-space footprints that overlap (`recounts`) — measured by k-mer placement on
     // the contig, never by where the aligner put either record.
     let pass1 = pass1_molecules(
@@ -615,21 +609,21 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
     let mut n_recounts = 0usize;
     let mut n_not_spanning = 0usize;
     let mut n_no_crossing_block = 0usize;
-    // C6-004, THE RULE: only a CREDITED recruit acts as evidence for a call. The recount, flood-cap
+    // THE RULE: only a CREDITED recruit acts as evidence for a call. The recount, flood-cap
     // and floor decisions are all taken HERE, per contig, before anything reads `out.recruits`,
     // and `out.recruits` keeps exactly the recruits they credit: a recount of a pass-1 molecule,
     // and every recruit of a contig over the cap or under the floor, leaves it. What reads it
     // afterwards -- the evidence tags (the evidence-BAM merge), the extension sequences
     // (`extend_contigs`) and the report rows (also the reads anatomy checks junction linking
     // against) -- therefore sees credited recruits only. An uncredited recruit is one-sided
-    // evidence the caller itself refused to count; letting it extend a contig let one
+    // evidence the caller itself refused to count; letting it extend a contig would let one
     // unreplicated read change what is judged (arm runs, walls, which contig represents a
     // junction, the anatomy) and present a pass-1 molecule as a recruit. The counts stay
     // disclosed: n_recruit_raw (what the cap saw) and n_recounts. The one reader not narrowed to
     // credited recruits is the junction-VAF confirmation tier (`vaf_confirmed`): whether a read
     // crosses the junction is a fact about its sequence, not a credit decision, so it takes every
     // recruit of a contig under the cap that passes the credit's sequence test (spanning and the
-    // crossing block, CRIT-2), recounts and sub-floor recruits included.
+    // crossing block), recounts and sub-floor recruits included.
     for key in keys {
         let list = out.recruits.remove(&key).unwrap_or_default();
         let contig = assembled.get(&key.0).and_then(|v| v.get(key.1));
@@ -640,12 +634,12 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
                 geometry.contig(key.0, key.1).junction_interval,
             )
         });
-        // C6-113, THE SPANNING RULE, asked of each fragment: its matched footprint on the contig
+        // THE SPANNING RULE, asked of each fragment: its matched footprint on the contig
         // contains both ends of the wall interval, as a pass-1 molecule's must. The C table
         // admits every novel run reaching the interval, so a table hit alone does not show that a
         // fragment crosses the junction.
         //
-        // CRIT-2, THE CREDIT GUARD: spanning is decided by the hull of the fragment's matched
+        // THE CREDIT GUARD: spanning is decided by the hull of the fragment's matched
         // windows, so one base at the wall decides it. A wild-type read of one gene whose block
         // lies in a germline variant's novelty beside the junction, with one sequencing error (or
         // one base shared by chance) that makes the base before its gene's wall the partner's,
@@ -654,23 +648,23 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
         // of it holds a block of `min_crossing` junction-crossing windows (`credited`): one error
         // gives a wild-type read one such window.
         //
-        // THE FLOOD CAP'S COUNT, the same test (FIXSPAN-1, NEW-1, REV-2, VREV-N1): a fragment
+        // THE FLOOD CAP'S COUNT, the same test: a fragment
         // with a qualifying block counts toward the cap when it carries the junction
         // (`carries_junction`, the block of crossing windows the credit requires), spanning or
         // not. ONE threshold, so every credited fragment is counted and the cap bounds exactly
         // what could be credited. A fragment whose block lies only in novelty BESIDE the junction
         // (a germline variant's, merged with the junction's run or a run of its own reaching the
         // interval; a variant inside a templated insert) is a wild-type read of one locus: it
-        // neither counts nor is credited. Counting it let a variant carried by more than the
+        // neither counts nor is credited. Counting it would let a variant carried by more than the
         // ceiling's worth of wild-type molecules discard a real junction's recruits; counting
-        // every spanning fragment as well let such carriers count when they span through a base
+        // every spanning fragment as well would let such carriers count when they span through a base
         // both genes spell (and be credited under the cap). A contig whose junction windows
         // themselves are common in the sample is still a flood.
         let mols = pass1.get(&key).map(Vec::as_slice).unwrap_or(&[]);
         // The credited recruits that are not pass-1 molecules; they stay only if the contig is
         // credited. `hit_*` count the fragments with a block that are not pass-1 molecules and
         // carry the junction (the cap's count); `span_fps` are the credited ones, a subset, as
-        // molecules (the floor's and the credit's count, by the organic rule: C7-003).
+        // molecules (the floor's and the credit's count, by the organic rule).
         let mut fresh: Vec<Recruit> = Vec::with_capacity(list.len());
         let mut names: Vec<String> = Vec::new();
         let mut hit_tags = std::collections::HashSet::new();
@@ -744,14 +738,13 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
         // see: the credited ones, every one of which the cap counted, counted as MOLECULES by
         // place and tag (`fusion_junctions::recruit_molecules`): copies of one molecule (tagged
         // records at one place joined by tags at most one base apart, chains included; an
-        // untagged record at a tagged one's place; untagged records at one place) count once
-        // (audit 7 C7-003: before, two copies cleared the reproducibility floor), distinct tags at
-        // one place are distinct molecules (fix review F1-1: the organic min(footprints, tags)
-        // let a recruit's single-read footprint overrule its tag), and the order of this list,
-        // which follows a hash map, cannot change the count (audit 8 G3-1). Never more than the
-        // cap's count, by construction: one exact tag is one molecule wherever it sits, as the cap
-        // counts it, and the credited recruits are among the cap's (audit 8 G3-6: one tag at two
-        // places counted twice, and only a clamp on the totals kept the sum within the cap's).
+        // untagged record at a tagged one's place; untagged records at one place) count once, so
+        // two copies do not clear the reproducibility floor; distinct tags at one place are
+        // distinct molecules (the organic min(footprints, tags) would let a recruit's single-read
+        // footprint overrule its tag); and the order of this list, which follows a hash map,
+        // cannot change the count. Never more than the cap's count, by construction: one exact
+        // tag is one molecule wherever it sits, as the cap counts it, and the credited recruits
+        // are among the cap's (counting one tag at two places twice could exceed it).
         let n_hits = hit_tags.len() + hit_untagged;
         let n = crate::fusion_junctions::recruit_molecules(&span_fps);
         debug_assert!(
@@ -806,9 +799,9 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
             }
         }
     }
-    // X-7: extension reads the INSERT, as every pass-1 measurement does, not the whole read. A
+    // Extension reads the INSERT, as every pass-1 measurement does, not the whole read. A
     // recruit whose fragment is shorter than its reads reads through into adapter; grafted onto
-    // a contig end, the adapter reached the FASTA, KS_CONTIG and the novel k-mers.
+    // a contig end, the adapter would reach the FASTA, KS_CONTIG and the novel k-mers.
     let credited: Vec<&bam::Record> = kept_records
         .iter()
         .filter(|r| out.evidence_tags.contains_key(r.qname()))
@@ -846,7 +839,7 @@ pub(crate) fn run<HS: std::hash::BuildHasher + Sync>(
 /// these (tinted) so a rescued call shows its recruited evidence, and the anatomy's linking test
 /// reads them. `fl` uses the pair's own genes so the layout track means what it does on pass-1
 /// rows. Each row carries its record's read-through clip (`recruit_clips`, the clip extension
-/// applies, X-7), so a recruit is read as its insert wherever its row is (audit 7 R1-N6).
+/// applies), so a recruit is read as its insert wherever its row is.
 fn recruit_report_rows<S1: std::hash::BuildHasher>(
     kept_records: &[bam::Record],
     pks_of: &HashMap<&[u8], std::collections::HashSet<(u32, u32)>>,
@@ -996,11 +989,11 @@ pub(crate) fn merge_into_evidence_bam(
 /// floor counts on that contig, measured the way `measure::contig_evidence_from` measures it — the
 /// pair's clipped reads competing among its contigs (`assign_reads_to_contigs`), then the
 /// molecules whose matched footprint covers the junction's wall interval, or crosses
-/// `junction_pos` where none was read (`spanning_molecules`, `SpanTarget`: one spanning rule,
-/// audit 6 C6-113). Measured here, on the contigs as assembled, because the flood cap that
+/// `junction_pos` where none was read (`spanning_molecules`, `SpanTarget`: one spanning rule).
+/// Measured here, on the contigs as assembled, because the flood cap that
 /// consumes it decides which recruits extend a contig; `geometry` is therefore read on the
 /// contigs as assembled too, and the verdict reads the same reading after extension
-/// (`contig_geometry::Geometry::pre_extension`, EVB-4: one interval everywhere). The
+/// (`contig_geometry::Geometry::pre_extension`: one interval everywhere). The
 /// marker labels that later thin the floor's set do not exist yet, so a molecule they would
 /// exclude is still a molecule a recruit can repeat.
 pub(super) fn pass1_molecules(
@@ -1078,9 +1071,9 @@ fn recruit_footprint(
         })
 }
 
-/// X-1: whether a recruit (normalised tag `umi`, empty when it has none; contig-space footprint
+/// Whether a recruit (normalised tag `umi`, empty when it has none; contig-space footprint
 /// `fp`, its reads' indel-corrected extent) is one of the contig's pass-1 molecules `mols`, by
-/// the identity molecules have everywhere (audit 7 C7-003):
+/// the identity molecules have everywhere:
 /// - both tagged: the tags are one molecule's (`fusion_junctions::umi_same_molecule`: equal, or
 ///   one base apart, half-wise, the 1-edit adjacency the duplicate ratio uses) and the
 ///   footprints overlap or lie at most `DUP_WINDOW` bases apart (a read's ends are known to
@@ -1094,10 +1087,10 @@ fn recruit_footprint(
 /// short tags collide by chance, and a recruit sharing a tag with a molecule elsewhere on the
 /// contig is not that molecule. Near the junction, though, every molecule overlaps every other, so
 /// there the place test always holds and the tag decides: a distinct recruit whose tag lies within
-/// one base of any pass-1 molecule's is not credited. That drops evidence, never adds it (known
-/// limitation, docs/FUSION_FILTER.md; audit 7 fix review F1-4). *Change after v0.1.26 (audit 7 C7-003):* the tag had to match
-/// exactly, so a molecule's second record with a misread UMI was a fresh recruit, and an
-/// untagged recruit was never a recount.
+/// one base of any pass-1 molecule's is not credited. That drops evidence, never adds it
+/// (docs/FUSION_FILTER.md, "Known limitation: a recruit whose tag is one base from a pass-1
+/// molecule's"). An exact-tag match alone would let a molecule's second record with a misread
+/// UMI count as a fresh recruit.
 pub(crate) fn recounts(
     umi: &str,
     fp: (i64, i64),
@@ -1203,7 +1196,7 @@ fn mate_of(rec: &bam::Record) -> u8 {
     }
 }
 
-/// qname -> each record's bases as sequenced, read-through clipped to the insert (X-7): the
+/// qname -> each record's bases as sequenced, read-through clipped to the insert: the
 /// sequences recruit extension grafts from.
 fn extension_seqs(records: &[&bam::Record]) -> HashMap<Vec<u8>, Vec<Vec<u8>>> {
     let clip_of = recruit_clips(records);
@@ -1252,9 +1245,9 @@ fn recruit_clips(records: &[&bam::Record]) -> HashMap<(String, u8), crate::fusio
 }
 
 /// Extend one contig's ends with the consensus of reads that exact-overlap them — the
-/// machinery behind recruit extension (single-read organic tail extension was prototyped and
-/// abandoned; there is no `--extend-tails`, see `FusionContig::core_len`). `reads` are the recruits'
-/// inserts as sequenced, read-through clipped (`extension_seqs`, X-7); both
+/// machinery behind recruit extension (there is no single-read organic tail extension and no
+/// `--extend-tails`, see `FusionContig::core_len`). `reads` are the recruits' inserts as
+/// sequenced, read-through clipped (`extension_seqs`); both
 /// orientations are tried (the contig is already oriented, the reads are whatever
 /// strand the sequencer saw). Sets `core_len` (the pre-extension length) the first
 /// time it extends a contig, so the FASTA discloses where assembled-by-two-molecules
@@ -1388,7 +1381,7 @@ mod tests {
             fragment_umis(&barcode, &census(&barcode)).is_empty(),
             "a barcode is not a UMI"
         );
-        // X-2: the decision is the SAMPLE's, not the recruits'. Twenty recruits of one duplex
+        // The decision is the SAMPLE's, not the recruits'. Twenty recruits of one duplex
         // molecule, both strand orders, keep their (one) tag although it normalises to one
         // value; and a sample whose names vary keeps a recruit set that happens to be one value.
         let family: Vec<bam::Record> = (0..20)
@@ -1416,7 +1409,7 @@ mod tests {
         );
     }
 
-    /// X-1, with the organic identity (audit 7 C7-003): a recruit is a pass-1 molecule of its
+    /// With the organic identity, a recruit is a pass-1 molecule of its
     /// contig when both carry a tag, the tags are one molecule's (`umi_same_molecule`: equal, or
     /// one base apart, half-wise), and their contig-space footprints overlap (touching within
     /// `DUP_WINDOW` counts; either strand, since footprints are contig intervals). When either is
@@ -1505,7 +1498,7 @@ mod tests {
         assert_eq!(c, b"AAAC");
     }
 
-    /// X-7: a recruit fragment shorter than its reads reads through into adapter. Extension
+    /// A recruit fragment shorter than its reads reads through into adapter. Extension
     /// grafts from the insert, so the contig gains the fragment's own sequence and no adapter;
     /// the whole reads would have grafted the mate's adapter onto the contig's 5' end.
     #[test]
@@ -1573,8 +1566,8 @@ mod tests {
         );
     }
 
-    /// A credited read-through recruit's report rows read its INSERT (audit 7 R1-N6): the clip
-    /// extension already applies (X-7) is stored on the rows too, so the pileup and the
+    /// A credited read-through recruit's report rows read its INSERT: the clip
+    /// extension already applies is stored on the rows too, so the pileup and the
     /// anatomy's linking test never read the adapter.
     #[test]
     fn a_read_through_recruits_report_rows_carry_the_insert_clip() {
@@ -1688,7 +1681,7 @@ mod tests {
         assert!((97..=120).all(|s| !ins.crossed_by(s, k)));
     }
 
-    /// CRIT-2 and the one threshold (REV-2 / VREV-N1): credit requires spanning AND the block of
+    /// The credit guard and the one threshold: credit requires spanning AND the block of
     /// junction-crossing windows; the flood cap counts the block alone, spanning or not. So every
     /// candidate credited is counted, a candidate under the block is neither, and the threshold
     /// moves both together.

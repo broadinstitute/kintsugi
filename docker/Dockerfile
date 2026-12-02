@@ -46,7 +46,7 @@ ARG KINTSUGI_GIT_DIRTY=
 COPY Cargo.toml Cargo.lock build.rs rust-toolchain.toml ./
 COPY src/ src/
 # Files the binary compiles in from outside src/ (include_str!); tests/docker_context.rs keeps this
-# list complete. v0.1.31's image failed to build without it.
+# list complete; the image does not build without it.
 COPY docs/LIMITATIONS.md docs/LIMITATIONS.md
 RUN cargo build --release --locked --jobs "$(nproc)"
 

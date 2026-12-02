@@ -1558,9 +1558,8 @@ pub struct FusionsArgs {
     /// real event at low input. Foreign arms on non-primary contigs (chrM, decoys) are
     /// excluded from placement entirely, upstream of this.
     ///
-    /// Default 4. This was 3, set when the detection floor was also 3 — which put the
-    /// chaining floor and the detection floor at the same place and so asked nothing
-    /// extra of the much stronger claim. A false bridge is two unrelated breakends, each
+    /// Default 4, one molecule above the detection floor (3 at the defaults): a chaining floor equal to the
+    /// detection floor would ask nothing extra of the much stronger claim. A false bridge is two unrelated breakends, each
     /// at the thinnest evidence detection accepts, so it sits at the detection floor, while
     /// a real bridged event sits there only at the thinnest inputs. One molecule of
     /// separation is a small thing to ask and it is what separates the two. It costs real
@@ -1573,10 +1572,9 @@ pub struct FusionsArgs {
     #[arg(long, default_value_t = 4, help_heading = CALL_CHANGING)]
     pub bridge_min_arm_molecules: usize,
 
-    /// NO EFFECT; accepted so existing workflows still parse. It was the floor for an arm
-    /// placed by partner corroboration from low-MAPQ SA entries, which was removed
-    /// with every other use of the aligner's records in the breakend path. Giving it logs a
-    /// warning. It will be removed.
+    /// NO EFFECT; accepted so existing workflows still parse. Its route, partner
+    /// corroboration from the aligner's SA entries, does not exist: the breakend path reads
+    /// no alignment record. Giving it logs a warning.
     #[arg(long, help_heading = "Diagnostic / emit-only outputs")]
     pub bridge_min_partner_molecules: Option<usize>,
 
@@ -2157,7 +2155,7 @@ pub struct FusionsArgs {
     /// transition becomes a candidate; the best one wins, ranked on its own flanking runs
     /// rather than on the rest of the contig. Contigs that already have a junction are
     /// unaffected — a globally disjoint track has exactly one transition, at the same offset
-    /// the old rule returns — so this only adds junction contigs. It can still change calls
+    /// the whole-contig rule (`--junction-boundaries false`) returns — so this only adds junction contigs. It can still change calls
     /// elsewhere: a newly junctioned contig is repooled and can become a merged junction's
     /// representative.
     ///
@@ -2606,7 +2604,7 @@ impl FusionsArgs {
         // (`sample_identity::resolve`): recorded so a run with no calls still names its sample.
         sample: &crate::sample_identity::SampleIdentity,
         // The reference k-mer filter as loaded: its estimated false-positive rate (from its
-        // fill) and a clean junction's chance of losing its intact novel run (audit 8 G4-1).
+        // fill) and a clean junction's chance of losing its intact novel run.
         reference_kmers_quality: Option<(f64, f64)>,
     ) -> Vec<(String, String)> {
         fn s(v: impl ToString) -> String {
@@ -2741,8 +2739,7 @@ impl FusionsArgs {
                 "keep_duplicate_flagged".into(),
                 s(self.keep_duplicate_flagged),
             ),
-            // Whether several primary records of one read were merged rather than refused
-            // (audit 6 C6-047).
+            // Whether several primary records of one read were merged rather than refused.
             (
                 "allow_duplicate_primary_records".into(),
                 s(self.allow_duplicate_primary_records),
@@ -2834,7 +2831,7 @@ impl FusionsArgs {
             ),
             ("bam_assembly".into(), Id::side_value(&identity.bam)),
             ("assembly_check".into(), identity.assembly_check.clone()),
-            // Sequence content (X-3): --reference digested this run, the BAM header's `@SQ M5`,
+            // Sequence content: --reference digested this run, the BAM header's `@SQ M5`,
             // which sides were compared contig by contig, and one digest over what was compared.
             ("reference_content".into(), identity.reference_content()),
             ("bam_content".into(), identity.bam_content()),

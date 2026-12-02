@@ -136,8 +136,8 @@ pub(super) fn fragment_support<HS: std::hash::BuildHasher + Sync>(
 pub(super) fn orphan_fragments_from(
     claims: &crate::fusion_breakpoints::ClaimMap,
     // qname -> pair key, already restricted to the pairs that survived filtering. Its keys are
-    // a subset of pass 1's fragments, so walking them visits exactly the fragments the old walk
-    // over every pass-1 fragment counted; the per-label sums do not depend on visiting order.
+    // a subset of pass 1's fragments, so walking them visits exactly the fragments a walk over
+    // every pass-1 fragment would count; the per-label sums do not depend on visiting order.
     qname_to_pair: &HashMap<Vec<u8>, (u32, u32)>,
     fusion_label: &HashMap<(u32, u32), String>,
 ) -> HashMap<String, i32> {
@@ -163,9 +163,9 @@ pub(super) fn orphan_fragments_from(
 /// Everything measured over the molecules that CLAIMED one contig.
 ///
 /// Computed once per contig and shared by every consumer — the contig verdict, the contigs
-/// FASTA, the junction TSV and the HTML report. Three of those derived it independently
-/// before, each calling `spanning_molecules` again; with the numbers now feeding a FILTER,
-/// independent derivations could disagree about whether a contig is a call.
+/// FASTA, the junction TSV and the HTML report. With the numbers feeding a FILTER, independent
+/// derivations (each calling `spanning_molecules` again) could disagree about whether a contig
+/// is a call.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ContigEvidence {
     /// Molecules spanning this contig's junction. `None` when it has no junction.
@@ -189,10 +189,10 @@ pub(crate) struct ContigEvidence {
     /// either direction. `None` when NO molecule carries a UMI, which is not the same as zero
     /// and must not be rendered as it.
     ///
-    /// Read by `--min-contig-molecules`, through [`ContigEvidence::independent`]
-    /// — no longer emit-only. The reason to have both is that they are lower bounds on the same
-    /// quantity under different assumptions, so where they DISAGREE is where one of them is
-    /// wrong; the floor now takes the smaller rather than trusting position alone.
+    /// Read by `--min-contig-molecules`, through [`ContigEvidence::independent`]. The reason to
+    /// have both is that they are lower bounds on the same quantity under different assumptions,
+    /// so where they DISAGREE is where one of them is wrong; the floor takes the smaller rather
+    /// than trusting position alone.
     pub(crate) n_umis: Option<usize>,
     /// Spanning molecules carrying no UMI at all. Without it `n_umis = 2` over five molecules
     /// is ambiguous — two tagged molecules and three untagged, or two of five tagged.
@@ -223,8 +223,8 @@ pub(crate) struct ContigEvidence {
     /// block of this contig's junction C k-mers that pass 1 never admitted (junction-crossing
     /// reads reaching under k bases into the partner gene), whose matched footprint spans the
     /// junction and one of whose reads holds `--second-pass-min-crossing-windows` consecutive
-    /// junction-crossing windows (the credit guard, CRIT-2). Counted as molecules by place and
-    /// tag (`fusion_junctions::recruit_molecules`, audit 7 C7-003, fix review F1-1);
+    /// junction-crossing windows (the credit guard). Counted as molecules by place and
+    /// tag (`fusion_junctions::recruit_molecules`);
     /// excluded from every other count here, added by
     /// [`ContigEvidence::independent`] AFTER its position/tag minimum, and disclosed on the FASTA
     /// header. 0 with the flag off, 0 when the contig's recruitment was flood-capped (see
@@ -242,8 +242,7 @@ pub(crate) struct ContigEvidence {
     /// Distinct genomic start positions among the recruited molecules, from the aligner's
     /// positions. Shown in the HTML report's evidence panel (display only — the alignment-use
     /// policy keeps it out of every calling output), NEVER consumed by any verdict gate: letting
-    /// recruits count toward `samestart` was built and REMOVED —
-    /// the blanket credit dissolves the one gate holding back recurrent-chimera contigs
+    /// recruits count toward `samestart` would dissolve the one gate holding back recurrent-chimera contigs
     /// (one organic molecule plus a few sub-cap recruits of its own repeat family).
     /// A verdict-side discriminator for that junk class is the open question; until one
     /// exists, this number is a disclosure, not evidence. 0 when flood-capped.
@@ -294,7 +293,7 @@ impl ContigEvidence {
     /// that HAVE one; a molecule with no tag cannot be shown to duplicate anything, so it adds
     /// one. Without that, a contig of one tagged and four untagged molecules would score 1.
     ///
-    /// With no UMIs anywhere this is `n_footprints` exactly, so untagged data behaves as before.
+    /// With no UMIs anywhere this is `n_footprints` exactly.
     pub(crate) fn independent(&self) -> usize {
         // The one rule for a contig's own fragments (`fusion_junctions::independent_count`).
         let base = crate::fusion_junctions::independent_count(
@@ -464,7 +463,7 @@ pub(super) fn contig_evidence_from<HS: std::hash::BuildHasher + Sync>(
             };
             // Spanning is covering the junction's wall interval, read from sequence; `jx` only
             // where no interval was read (`SpanTarget`). The same rule the second pass's
-            // pass-1 molecules and the junction rows count with (audit 6, C6-113).
+            // pass-1 molecules and the junction rows count with.
             let target = crate::fusion_junctions::SpanTarget::of(
                 jx,
                 geometry.contig(*pk, ci).junction_interval,
@@ -509,7 +508,7 @@ pub(super) fn contig_evidence_from<HS: std::hash::BuildHasher + Sync>(
                     // The group IDs come from the same helper the counts do, so the rows explain
                     // the numbers rather than offering a second opinion about them.
                     let (fp_g, st_g) = crate::fusion_junctions::footprint_group_ids(&fps);
-                    // Positions in the contig as written (audit 7 C7-062): `off` is the read's
+                    // Positions in the contig as written: `off` is the read's
                     // leading base and the extents half-open spans of the written contig.
                     let cf = super::frame::ContigFrame::new(
                         geometry.contig(*pk, ci).five_prime,

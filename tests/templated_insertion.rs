@@ -7,9 +7,9 @@
 //! reference k-mer filter, so the junction's novelty is two runs, gene A into the insert and the
 //! insert into gene B, and once N >= k - 2 neither run covers the whole interval. The C table
 //! must not ask a novelty run to span the junction; the spanning rule is a molecule's, and is
-//! asked of each recruit's own contig-space footprint (audit 6, C6-113 follow-up).
+//! asked of each recruit's own contig-space footprint.
 //!
-//! Credit also asks for a block of windows that cross a wall (the credit guard, CRIT-2, default
+//! Credit also asks for a block of windows that cross a wall (the credit guard, default
 //! 5): each covering that wall's uncertainty region with a confidently placed base either side.
 //! Across an insert both walls are confident, their regions narrow, so a recruit reading across
 //! either wall carries the junction whatever the insert's length.
@@ -341,7 +341,7 @@ fn recruit_names() -> Vec<String> {
 /// into two runs, neither covering the wall interval. The four recruits still cover it, each
 /// reading from GENEA through the insert into GENEB, so all four are credited and the call
 /// passes, as it does with a short templated insert or an insert found nowhere in the genome.
-/// Each recruit also carries the junction (the credit guard, CRIT-2): it crosses GENEA's wall,
+/// Each recruit also carries the junction (the credit guard): it crosses GENEA's wall,
 /// whose uncertainty region is narrow however long the insert, with a window per base it reads
 /// past it. Inserted bases of 12, 19, 20, 24 and 40 (templated), and 40 found nowhere in the
 /// genome; `hi - lo` is the interval's width minus one, an end base of the insert that a gene's
@@ -458,17 +458,17 @@ fn umi(i: usize, salt: usize) -> String {
 }
 
 /// The flood cap counts fragments carrying the junction, and wild-type reads of a templated
-/// insert's source locus do not (FIXSPAN-1, the templated-insert case). The sample carries a
-/// homozygous SNV in the middle of the inserted segment's source locus, so the inserted copy
-/// carries it too and the windows wholly inside the insert that hold it are novel; 60 wild-type
-/// reads of the source locus, each its own molecule, carry it. At 40 and 100 bases such windows
-/// are a block of 18 and 23 k-mers, and each source read counted toward the cap, which fired (64
-/// molecules over 50) and discarded the four real recruits (lowfrag). A source read holds no base of either
-/// gene, and every window that crosses a wall holds one, so it no longer counts. Except by chance:
-/// at 40 bases the source locus's flank continues as GENEB begins for two bases, so its reads do
-/// spell the two windows holding GENEB's wall and those bases; a fragment counts toward the cap
-/// only on a qualifying block of crossing windows, which two are not. At 24 bases a window wholly
-/// inside the insert is too short a block to recruit anything (a guard).
+/// insert's source locus do not. The sample carries a homozygous SNV in the middle of the inserted
+/// segment's source locus, so the inserted copy carries it too and the windows wholly inside the
+/// insert that hold it are novel; 60 wild-type reads of the source locus, each its own molecule,
+/// carry it. At 40 and 100 bases such windows are a block of 18 and 23 k-mers, and were each source
+/// read counted toward the cap, it would fire (64 molecules over 50) and discard the four real
+/// recruits (lowfrag). A source read holds no base of either gene, and every window that crosses a
+/// wall holds one, so it does not count. Except by chance: at 40 bases the source locus's flank
+/// continues as GENEB begins for two bases, so its reads do spell the two windows holding GENEB's
+/// wall and those bases; a fragment counts toward the cap only on a qualifying block of crossing
+/// windows, which two are not. At 24 bases a window wholly inside the insert is too short a block
+/// to recruit anything (a guard).
 #[test]
 fn source_locus_reads_of_a_templated_insert_do_not_trip_the_flood_cap() {
     let dir = TempDir::new().unwrap();

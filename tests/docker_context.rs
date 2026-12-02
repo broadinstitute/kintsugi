@@ -1,8 +1,7 @@
 //! The release image builds from a copy of only some of the repository (docker/Dockerfile's `COPY`
 //! lines into the build stage), so a file the binary compiles in from outside `src/` must be
-//! copied there too. v0.1.31's image failed to build because `src/fusions/limits.rs` compiles in
-//! `docs/LIMITATIONS.md`, which the build stage did not have; every local and CI build had the
-//! whole tree and passed.
+//! copied there too: `src/fusions/limits.rs`, for one, compiles in `docs/LIMITATIONS.md`. Every
+//! local and CI build has the whole tree, so only the image build would miss such a file.
 
 use std::path::{Path, PathBuf};
 

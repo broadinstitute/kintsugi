@@ -69,7 +69,7 @@ pub(crate) struct End {
 /// side each end keeps. The four cases pair up consistently: `t[p[` with `]p]t`, and
 /// `t]p]` / `[p[t` each with themselves.
 ///
-/// `ins` is the bases between `x` and its mate on `x`'s forward strand (C6-009, usually empty),
+/// `ins` is the bases between `x` and its mate on `x`'s forward strand (usually empty),
 /// written next to `x`'s own base: `tINS[p[`, `tINS]p]`, `]p]INSt`, `[p[INSt`.
 pub(crate) fn alt(x: &End, y: &End, ref_base: char, ins: &str) -> String {
     let mate = format!("{}:{}", y.chrom, y.pos);
@@ -81,7 +81,7 @@ pub(crate) fn alt(x: &End, y: &End, ref_base: char, ins: &str) -> String {
     }
 }
 
-/// The `ALT`s of a breakend pair's two records, `ends.0`'s then `ends.1`'s (C6-009): [`alt`] with
+/// The `ALT`s of a breakend pair's two records, `ends.0`'s then `ends.1`'s: [`alt`] with
 /// `inserted`, the bases between the two ends that neither reference spells, read from `ends.0`
 /// toward `ends.1`. Each record writes them on its own forward strand. Leaving `ends.0`, the
 /// reading runs up its forward strand when it keeps its left (the bases as read) and down it when
@@ -162,10 +162,10 @@ pub(crate) struct JunctionBoundary {
     /// equal copies the placement rule could not tell apart (`Segment::copies`).
     pub info: [Vec<(&'static str, String)>; 2],
     /// The contig bases between the two ends that neither end's reference spells, read from
-    /// `ends.0` toward `ends.1` (C6-009): the stretch between crossed walls at the junction's own
+    /// `ends.0` toward `ends.1`: the stretch between crossed walls at the junction's own
     /// boundary, the gap between two segments elsewhere (between crossed walls too where the
-    /// anatomy's walk placed it, NF-1); empty where the ends meet or share bases. `N` for each base when the contig is not given. [`pair_alts`] writes them into both
-    /// records' `ALT`.
+    /// anatomy's walk placed it); empty where the ends meet or share bases. `N` for each base when
+    /// the contig is not given. [`pair_alts`] writes them into both records' `ALT`.
     pub inserted: Vec<u8>,
     /// Whether the walls' indel readings widened either end's `CIPOS` (`kmer_wall` module doc,
     /// step 5): the run's `indel readings` log line counts these boundaries.
@@ -174,7 +174,7 @@ pub(crate) struct JunctionBoundary {
 
 /// The boundaries of a decomposed junction contig, [`junction_ends`] order.
 ///
-/// **The breakpoint of record** (audit 6, C6-002). The boundary that IS the junction its walls
+/// **The breakpoint of record**. The boundary that IS the junction its walls
 /// describe (`walls`, `Anatomy::junction_boundary`: pair-key gene A's segment, then gene B's, each
 /// wall on its own side of the boundary on the contig) takes both ends from the walls: `POS` is
 /// `breakpoint_a`/`breakpoint_b` of the junction TSV as written there (1-based, the gene's last
@@ -187,17 +187,17 @@ pub(crate) struct JunctionBoundary {
 ///
 /// **Every other boundary** (a complex contig's further joins, the reciprocal junction of an
 /// `A::B::A'` contig, a sliver of one gene before its own arm) is placed by the same walk, run by
-/// the anatomy on its two segments' diagonals (`anatomy::PairWindows::place_joins`, audit 6
-/// DEC-7 (c), NF-1, the C6-002 residual): its segments' ends ARE that walk's walls (`Anatomy::
+/// the anatomy on its two segments' diagonals (`anatomy::PairWindows::place_joins`):
+/// its segments' ends ARE that walk's walls (`Anatomy::
 /// walled` says where it ran), so [`junction_ends`] writes each gene's last spelled base, and the
-/// bases both walls claim and the bases neither spells follow the one rule below. *Change after
-/// v0.1.26:* those boundaries kept their seed-bounded segment ends, so a variant within `k - 1`
-/// bases of a further join moved its `POS` by up to `k` bases with no `CIPOS`, and the gene's own
-/// bases between the shortened segment and the join were written into `ALT` as inserted. Where
-/// the walk could not run (a one-reference walk running to the contig's end), the boundary keeps
-/// its seed-bounded ends, exact, as before: no coordinate is invented. Without walls for the
-/// junction itself, its own boundary is one of these. The anatomy stays the source of
-/// `KS_CHAIN`, `KS_ANATOMY` and the complexity reasons, and reads the same wall-placed joins.
+/// bases both walls claim and the bases neither spells follow the one rule below. Seed-bounded
+/// segment ends would let a variant within `k - 1` bases of a further join move its `POS` by up
+/// to `k` bases with no `CIPOS`, and write the gene's own bases between the shortened segment and
+/// the join into `ALT` as inserted. Where the walk could not run (a one-reference walk running to
+/// the contig's end), the boundary keeps its seed-bounded ends, exact: no coordinate is invented.
+/// Without walls for the junction itself, its own boundary is one of these. The anatomy stays the
+/// source of `KS_CHAIN`, `KS_ANATOMY` and the complexity reasons, and reads the same wall-placed
+/// joins.
 ///
 /// The bases both sides claim at each boundary (`Anatomy::boundary_shared`: at the junction's own
 /// boundary the bases both walls claim, elsewhere the segments' overlap, which at a walled
@@ -213,11 +213,11 @@ pub(crate) struct JunctionBoundary {
 /// Bases neither side claims are not homology. At a walled boundary (the junction's own, or any
 /// other the anatomy's walk placed) they are the stretch between crossed walls (`b_start >
 /// a_end`: `g` contig bases neither reference spells, from untemplated bases or from a variant
-/// too close to the join for the wall walk to cross, C6-005). Both `POS` stay at the walls, each
+/// too close to the join for the wall walk to cross). Both `POS` stay at the walls, each
 /// side's last base its reference spells, and the true join lies within the stretch: each end can
 /// extend into it by up to `g` bases. Both records therefore carry `CIPOS` spanning it (`0,g` on
 /// an end that keeps its left, `-g,0` on one that keeps its right), with no `HOMLEN`/`HOMSEQ`.
-/// Both `ALT`s carry the stretch as inserted bases (`JunctionBoundary::inserted`, C6-009). Bases
+/// Both `ALT`s carry the stretch as inserted bases (`JunctionBoundary::inserted`). Bases
 /// between two segments at a boundary the walk did not place (no walls) leave both positions
 /// exact, and `ALT` carries them too.
 ///
@@ -226,10 +226,9 @@ pub(crate) struct JunctionBoundary {
 /// puts that end at (the reading the walk refused, or the one without a shift it took), and the
 /// bases such a reading of the other end leaves to neither gene: the hull with the interval the
 /// rule above writes ([`with_readings`]), so it only widens. `POS` and `ALT` keep the walk's own
-/// reading: one record spells one reading. *Change after v0.1.29 (audit 7 fix review F3-2):* an
-/// untemplated insertion the walk read as a deletion on a shifted diagonal had `POS` past the true
-/// join with no `CIPOS` reaching it; a real deletion a few bases from a join likewise had no
-/// `CIPOS` for the reading without it.
+/// reading: one record spells one reading. Without the hull, an untemplated insertion the walk
+/// read as a deletion on a shifted diagonal would have `POS` past the true join with no `CIPOS`
+/// reaching it, and a real deletion a few bases from a join no `CIPOS` for the reading without it.
 pub(crate) fn junction_boundaries(
     a: &Anatomy,
     contig: Option<&[u8]>,
@@ -274,7 +273,7 @@ pub(crate) fn junction_boundaries(
             let h = shared.len() as i64;
             // Bases neither wall claims, between crossed walls: the junction's own walls at its
             // boundary, the anatomy's wall-placed segment ends at every other boundary the walk
-            // placed (NF-1). A boundary the walk could not place has no walls to cross.
+            // placed. A boundary the walk could not place has no walls to cross.
             let g = match walled {
                 Some((wb, jw)) if wb == bi => jw.b_start.saturating_sub(jw.a_end) as i64,
                 _ if a.walled.get(bi) == Some(&true) => {
@@ -337,7 +336,7 @@ pub(crate) fn junction_boundaries(
                     info[i].push(("KS_PLACEMENT_AMBIGUOUS", String::new()));
                 }
             }
-            // The bases between the two ends (C6-009): the walls' stretch at the junction's own
+            // The bases between the two ends: the walls' stretch at the junction's own
             // boundary, the segments' gap elsewhere (empty when they meet or overlap).
             let gap = match walled {
                 Some((wb, jw)) if wb == bi => jw.a_end..jw.b_start.max(jw.a_end),
@@ -355,7 +354,7 @@ pub(crate) fn junction_boundaries(
 }
 
 /// The boundaries of junction `c`'s anatomy `a` ([`junction_ends`] order) that the VCF writes as
-/// ANOTHER junction of the pair, not as this one's (audit 6, C6-024).
+/// ANOTHER junction of the pair, not as this one's.
 ///
 /// **Rule.** A further boundary of the representative contig that another junction of the pair
 /// IS (the same walls on the same sides: `JunctionCall::carried_elsewhere`) is written once, as
@@ -500,7 +499,7 @@ fn with_readings(
     widened
 }
 
-/// The contig's bases over `r` (C6-009's inserted bases); `N` for each when the contig is not
+/// The contig's bases over `r` (a record's inserted bases); `N` for each when the contig is not
 /// given or does not reach, so `ALT` still says how many there are.
 fn contig_bases(contig: Option<&[u8]>, r: std::ops::Range<usize>) -> Vec<u8> {
     match contig.and_then(|c| c.get(r.clone())) {
@@ -509,8 +508,8 @@ fn contig_bases(contig: Option<&[u8]>, r: std::ops::Range<usize>) -> Vec<u8> {
     }
 }
 
-/// The one wall of a junction that has exactly one, for its single-breakend record (Mark,
-/// 2026-10-13, options 1 and B: every judged junction is written, so the VCF stays a complete
+/// The one wall of a junction that has exactly one, for its single-breakend record (every
+/// judged junction is written, so the VCF stays a complete
 /// account of what was assessed, and a BND pair needs two positions): the end at that wall, keeping the side
 /// its gene's bases lie on exactly as [`wall_boundary`] reads it (`fwd_a`: gene A keeps its left;
 /// `fwd_b`: gene B keeps its right), with its pair-key side (0 = gene A, 1 = gene B), which the
@@ -566,7 +565,7 @@ pub(crate) fn single_alt(x: &End, ref_base: char) -> String {
     }
 }
 
-/// A junction record's anatomy INFO (DEC-7 (a), C6-025): `KS_ANATOMY`, the verdict, then
+/// A junction record's anatomy INFO: `KS_ANATOMY`, the verdict, then
 /// `KS_ANATOMY_REASONS`, the anatomy's complexity reasons comma-separated in its own order, when
 /// it has any. `complex` means exactly "one or more reasons"; the reasons are what triggered it
 /// (the `KS_ANATOMY_REASONS` declaration lists every one). A `reciprocal` or `undetermined`
@@ -624,7 +623,7 @@ pub(crate) fn arm_ends(be: &Breakend, gene: &str) -> Option<(End, End)> {
 }
 
 /// The foreign end's `CIPOS` of a placed breakend whose boundary the consensus could not settle
-/// (audit 8 G1-1, `KmerPlace::boundary_uncertain`): the break is at `POS` or up to that many bases
+/// (`KmerPlace::boundary_uncertain`): the break is at `POS` or up to that many bases
 /// further along the segment (`0,u` on a segment that extends right, `-u,0` on one that extends
 /// left). `None` when the boundary is exact.
 pub(crate) fn foreign_cipos(be: &Breakend) -> Option<String> {
@@ -948,10 +947,9 @@ fn filter_description<HS: std::hash::BuildHasher + Sync>(
         "lowcoherence" if p.min_coherent > 0 => {
             Some(format!("--min-coherent-fragments {}", p.min_coherent))
         }
-        // The gate reads the independent molecules the support floor reads (audit 7 C7-004), so
-        // a junction whose verdict passed already has --min-contig-molecules of them: the gate
-        // can fail it only when set above that floor (docs audit send-back 3; with the floor
-        // off, at any value above 0).
+        // The gate reads the independent molecules the support floor reads, so a junction whose
+        // verdict passed already has --min-contig-molecules of them: the gate can fail it only
+        // when set above that floor (with the floor off, at any value above 0).
         "junction_span" | "junction_spanning" if n > p.min_fragments => {
             Some(format!("--min-junction-spanning-molecules {n}"))
         }
@@ -999,7 +997,7 @@ pub(crate) struct VcfInputs<'a, HS = std::collections::hash_map::RandomState> {
     pub verdicts: &'a HashMap<(u32, u32), Vec<JunctionVerdict>>,
     /// Each pair's representative junction (`assemble::representative_junction`, chosen once
     /// with the call card, the breakpoints TSV and the VAF anchor; for a gate-failed call whose
-    /// representative does not decompose, the next eligible junction that does, critic X-1): the
+    /// representative does not decompose, the next eligible junction that does): the
     /// junction a PASS call none
     /// of whose junctions clears the spanning gate is written through (`junction_span`).
     pub representatives: &'a HashMap<(u32, u32), usize>,
@@ -1014,7 +1012,7 @@ pub(crate) struct VcfInputs<'a, HS = std::collections::hash_map::RandomState> {
     pub anatomy: &'a HashMap<((u32, u32), usize), Anatomy>,
     pub contigs: &'a HashMap<(u32, u32), Vec<FusionContig>>,
     /// Every VAF the pass measured (empty when it did not run): each junction's records carry
-    /// their own junction's (`Vafs::at_junction`; audit 6 C6-023).
+    /// their own junction's (`Vafs::at_junction`).
     pub vafs: &'a super::vaf::Vafs,
     /// Whether VAF was requested (`--fusion-vaf-output`). Research-only: without it the VCF
     /// carries no VAF field ([`VAF_INFO_IDS`], [`VAF_FORMAT_IDS`]) and no definition of one.
@@ -1031,7 +1029,7 @@ pub(crate) struct VcfInputs<'a, HS = std::collections::hash_map::RandomState> {
     /// Every contig's claimed evidence (the verdict's own measurement), for the independent
     /// molecule count a junction record reports.
     pub contig_ev: &'a HashMap<(u32, u32), Vec<super::measure::ContigEvidence>>,
-    /// Each contig's reading: the frame `KS_CONTIG` is written in (audit 7 C7-062).
+    /// Each contig's reading: the frame `KS_CONTIG` is written in.
     pub geometry: &'a super::contig_geometry::Geometry,
     /// The call rows: which pair junction each named call is (`CallRow::named_junction`) and
     /// whether it conflicts with it (`orientation_conflict`), decided once for the calls TSV and
@@ -1089,11 +1087,11 @@ fn opt<T: ToString>(x: Option<T>) -> String {
 /// junctions passes it, that have a decomposed
 /// anatomy with at least one boundary. These are the VCF's call records (`--vcf-pass-only`
 /// writes exactly them), the junctions a named record's `KS_NAME_JUNCTION` may link, and the
-/// ones the report's call card labels (audit 6 C6-023).
+/// ones the report's call card labels.
 ///
 /// `n` is the junction's 1-based data row in `--fusion-junction-calls` (records in order, each
 /// record's junctions in order: that TSV's own loop), counted over EVERY junction whether it is
-/// a call or not (audit 6 C6-026), exactly as [`build_vcf`] numbers its junction records, so the
+/// a call or not, exactly as [`build_vcf`] numbers its junction records, so the
 /// card, the VCF and the TSV cannot disagree; it needs no VCF to be written.
 pub(crate) fn junction_events(
     records: &[FusionRecord],
@@ -1142,16 +1140,15 @@ pub(crate) fn junction_events(
     out
 }
 
-/// How many pair-path PASS calls the VCF writes no call record for (critic X1 of the audit 6
-/// review): a PASS call none of whose junctions [`junction_events`] names, because no junction
-/// it is written through (its junctions that pass the spanning gate; for a gate-failed call, each
-/// junction eligible to represent it, which phase 2 tries strongest first and the first that
-/// decomposes represents, critic X-1) decomposed against the reference into an anatomy boundary. Such a call
-/// is PASS in the calls parquet/TSV and absent from the VCF's PASS set: in a `Judged` VCF those
-/// junctions appear at most as non-call records from their walls (`undecomposed`, or
-/// `junction_span` for a gate-failed call's representative), else not at all. qc.json carries
-/// the count (`n_pass_calls_without_vcf_record`, when not 0) and the
-/// run warns on it, whether or not a VCF is written: `junction_events` needs none.
+/// How many pair-path PASS calls the VCF writes no call record for: a PASS call none of whose
+/// junctions [`junction_events`] names, because no junction it is written through (its junctions
+/// that pass the spanning gate; for a gate-failed call, each junction eligible to represent it,
+/// which phase 2 tries strongest first and the first that decomposes represents) decomposed against
+/// the reference into an anatomy boundary. Such a call is PASS in the calls parquet/TSV and absent
+/// from the VCF's PASS set: in a `Judged` VCF those junctions appear at most as non-call records
+/// from their walls (`undecomposed`, or `junction_span` for a gate-failed call's representative),
+/// else not at all. qc.json carries the count (`n_pass_calls_without_vcf_record`, when not 0) and
+/// the run warns on it, whether or not a VCF is written: `junction_events` needs none.
 pub(crate) fn pass_calls_without_vcf_record(
     records: &[FusionRecord],
     events: &HashMap<((u32, u32), usize), String>,
@@ -1233,9 +1230,8 @@ pub(crate) fn build_vcf<HS: std::hash::BuildHasher + Sync>(
     let mut recs: Vec<Rec> = Vec::new();
     // (pair key, junction index) -> its `J<n>` event, for the named records that are the same
     // junction (`KS_NAME_JUNCTION`). Only the junctions a call is written through (PASS, and a
-    // PASS call's `junction_span` representative), as before the rejected junctions were
-    // written: a named call names the call it repeats, and its PASS records do not change
-    // because a rejected junction now sits beside them.
+    // PASS call's `junction_span` representative): a named call names the call it repeats,
+    // and its PASS records do not change because a rejected junction sits beside them.
     let mut junction_event: HashMap<((u32, u32), usize), String> = HashMap::new();
     let contig_len: HashMap<&str, usize> = contigs.iter().map(|(n, l)| (n.as_str(), *l)).collect();
     // The call junctions and their events, as the report's call card labels them: the loop
@@ -1326,8 +1322,8 @@ pub(crate) fn build_vcf<HS: std::hash::BuildHasher + Sync>(
     // `J<n>`: n is the junction's data row in `--fusion-junction-calls` (records in order, each
     // record's junctions in order: that TSV's own loop), counted over EVERY junction, written
     // or not, so the ID opens the junction's own TSV row and does not move with the filter set
-    // (audit 6, C6-026: it counted only the junctions written, so a junction that was no call
-    // ahead of one that was shifted every later ID onto another candidate's row).
+    // (counting only the junctions written would shift every later ID onto another candidate's
+    // row whenever a junction that is no call comes first).
     let mut ordinal = 0usize;
     for (ri, r) in inp.records.iter().enumerate() {
         let pk = r.pair_key;
@@ -1368,7 +1364,7 @@ pub(crate) fn build_vcf<HS: std::hash::BuildHasher + Sync>(
             //
             // A junction with one wall (every `wall_na` junction; any other rejected one whose
             // contig places one wall) has neither: it is written as ONE single breakend from that
-            // wall (`known_wall_end`; Mark, 2026-10-13, options 1 and B), with the FILTER the rule
+            // wall (`known_wall_end`), with the FILTER the rule
             // below gives it, so the VCF stays a complete account of what was assessed. Never a
             // call record (no anatomy), so no call record changes and `--vcf-pass-only` holds none.
             let anat = inp.anatomy.get(&(pk, ji));
@@ -1434,10 +1430,10 @@ pub(crate) fn build_vcf<HS: std::hash::BuildHasher + Sync>(
             };
             planned.push(Some((ends, anat, filter)));
         }
-        // A boundary of a junction's anatomy that ANOTHER junction of the pair is (audit 6,
-        // C6-024: `JunctionCall::carried_elsewhere`) is written once, as that junction, when
-        // that junction is written (`written_elsewhere`). Rule for which written junction a
-        // shared join goes to, now that rejected junctions are written too (C6-026): a call's
+        // A boundary of a junction's anatomy that ANOTHER junction of the pair is
+        // (`JunctionCall::carried_elsewhere`) is written once, as that junction, when that
+        // junction is written (`written_elsewhere`). Rule for which written junction a shared
+        // join goes to, since rejected junctions are written too: a call's
         // record (PASS, or a PASS call's `junction_span`) defers only to another call's record
         // written from its anatomy, exactly as when only calls were written, so no PASS record
         // moves into a rejected junction's event. A junction decomposed but not a call defers to
@@ -1471,15 +1467,14 @@ pub(crate) fn build_vcf<HS: std::hash::BuildHasher + Sync>(
             let from_anatomy = anat.is_some();
             let contig = inp.contigs.get(&pk).and_then(|v| v.get(c.contig_idx));
             // A call's record: PASS, or a PASS call's `junction_span` representative, written
-            // from its anatomy: exactly the junction records of the calls-only VCF (v0.1.25's,
-            // and `--vcf-pass-only`'s). Every other junction record is a rejected candidate,
-            // written only in a `Judged` VCF (the default). A join a call shares with a rejected
-            // junction therefore stays with the call (its anatomy's boundaries), and the
-            // rejected junction's own record, from its walls, is its own join only and appears
-            // only without `--vcf-pass-only`.
+            // from its anatomy: exactly the junction records of a `--vcf-pass-only` VCF. Every
+            // other junction record is a rejected candidate, written only in a `Judged` VCF (the
+            // default). A join a call shares with a rejected junction therefore stays with the call
+            // (its anatomy's boundaries), and the rejected junction's own record, from its walls,
+            // is its own join only and appears only without `--vcf-pass-only`.
             let call = from_anatomy && is_call(&filter);
-            // A join this contig's own reciprocal twin is (audit 7 C7-008) is written by the twin,
-            // with the twin's verdict and count, whatever that verdict (audit 8 ACC-1; Mark: B):
+            // A join that is this contig's own reciprocal twin is written by the twin, with the
+            // twin's verdict and count, whatever that verdict:
             // the twin is that join measured as a junction of its own, so a failing twin's join is
             // not a PASS record of this call, and a `--vcf-pass-only` file leaves it out.
             let ct_of = |j: usize| {
@@ -1519,7 +1514,7 @@ pub(crate) fn build_vcf<HS: std::hash::BuildHasher + Sync>(
                 junction_event.insert((pk, ji), event.clone());
             }
             // The contig as written: 5'->3' where its junction reads a 5' partner, the contigs
-            // FASTA's sequence (audit 7 C7-062).
+            // FASTA's sequence.
             let contig_seq = contig.map(|ct| {
                 let cf = super::frame::ContigFrame::new(
                     inp.geometry.contig(pk, c.contig_idx).five_prime,
@@ -1794,7 +1789,7 @@ pub(crate) fn build_vcf<HS: std::hash::BuildHasher + Sync>(
                     (format!("{event}:0"), format!("{event}:1")),
                     &event,
                     // Judged, not a call: its PASS in the breakends TSV is structural, and normal
-                    // samples carry such breakends too (docs audit A4-10, Mark).
+                    // samples carry such breakends too.
                     "lone_breakend",
                     false,
                     &shared,
@@ -1858,7 +1853,7 @@ pub(crate) fn build_vcf<HS: std::hash::BuildHasher + Sync>(
             if c.thin_margin() {
                 shared.push(("KS_NAME_THIN", String::new()));
             }
-            // C7-051: a partner named through the body padding says so.
+            // A partner named through the body padding says so.
             if let Some(d) = c.partner_dist_to_tx.filter(|&d| d > 0) {
                 shared.push(("KS_NAME_OFF_TX", d.to_string()));
             }
@@ -2135,8 +2130,7 @@ mod tests {
 
     /// A junction with no own verdict was never judged, so it does not pass: of a PASS call's two
     /// junctions, both past the spanning floor, only the one whose own verdict passes is a call
-    /// record (an event). At f7d38ea the VCF read a missing verdict as passing, so the unjudged
-    /// junction was written as a call too.
+    /// record (an event); the unjudged junction is not written as a call.
     #[test]
     fn a_junction_with_no_verdict_is_not_a_call_record() {
         use super::super::emit::{FilterSet, FusionRecord};
@@ -2217,8 +2211,8 @@ mod tests {
         );
     }
 
-    /// A PASS call the VCF has no call record for is in the calls parquet/TSV only (critic X1 of
-    /// the audit 6 review). Both scope lines say so and name the qc.json count, so a reader of
+    /// A PASS call the VCF has no call record for is in the calls parquet/TSV only. Both scope
+    /// lines say so and name the qc.json count, so a reader of
     /// the VCF alone knows the PASS set may be larger and where to look.
     #[test]
     fn both_scope_lines_name_the_pass_calls_the_vcf_cannot_hold() {
@@ -2681,7 +2675,7 @@ mod tests {
         assert_eq!(b.info[1][2].1, "AC");
     }
 
-    /// A sense-score tie (audit 7 C7-047): G1 read in sense and G2 antisense over equal lengths,
+    /// A sense-score tie: G1 read in sense and G2 antisense over equal lengths,
     /// sharing 2 bases. Which end keeps the shared bases, and so each record's POS, is the same
     /// whichever strand the contig was stored on: the tie is broken by the genome (the segment
     /// at the lower chromosome, then position, is read first), not by the stored orientation.
@@ -2745,7 +2739,7 @@ mod tests {
         a
     }
 
-    /// C6-002. A substitution 10 bases before the junction ends gene A's last exact seed there:
+    /// A substitution 10 bases before the junction ends gene A's last exact seed there:
     /// its segment stops at contig 90 (chr1:1090) and a 10-base gap opens. The wall walk crosses
     /// the substitution: gene A's wall is chr1:1100, its reference spelling the contig up to
     /// offset 100. The junction is written from the walls, exactly (no CIPOS: nothing both
@@ -2786,7 +2780,7 @@ mod tests {
         assert_eq!(junction_boundaries(&a, None, None)[0].ends.1.pos, 5090);
     }
 
-    /// C6-002. Microhomology the walls see and the segments do not (a substitution shortened the
+    /// Microhomology the walls see and the segments do not (a substitution shortened the
     /// read-first segment): the bases both walls claim (`b_start..a_end`) are the junction's
     /// `HOMLEN`, and the named-breakend convention places them as for a segment overlap.
     #[test]
@@ -2824,7 +2818,7 @@ mod tests {
         );
     }
 
-    /// C6-002. Only the boundary the walls lie on is the junction. On an `A::B::A'` contig the
+    /// Only the boundary the walls lie on is the junction. On an `A::B::A'` contig the
     /// second boundary (B into A again, the reciprocal junction) keeps its segments' ends; a
     /// sliver of B before B's own arm (`A::B(sliver)::B`) puts B's wall at the arm, past the
     /// sliver, so the first boundary is not the walls' and keeps its ends too. A boundary of the
@@ -2878,7 +2872,7 @@ mod tests {
         );
     }
 
-    /// C6-024. An `A::B::A'` contig's second boundary (B into A again) that another junction of
+    /// An `A::B::A'` contig's second boundary (B into A again) that another junction of
     /// the pair is, is written by that junction alone, and only when that junction is written;
     /// the contig's own boundary (the one its walls lie on) is always written.
     #[test]
@@ -2951,7 +2945,7 @@ mod tests {
         assert_eq!(aba.boundary_at(0, 1, 190), None);
     }
 
-    /// C6-002. The walls' contig offsets come back out of the junction interval and overlap that
+    /// The walls' contig offsets come back out of the junction interval and overlap that
     /// `contig_geometry` builds from them, whichever way the walls fall: apart (microhomology),
     /// meeting, or crossed (bases neither spells).
     #[test]
@@ -2992,7 +2986,7 @@ mod tests {
         }
     }
 
-    /// C6-005 / C6-002. Crossed walls: a stretch of contig bases neither gene's reference spells
+    /// Crossed walls: a stretch of contig bases neither gene's reference spells
     /// lies between them (gene A spells the contig up to offset 97, gene B from 100: a
     /// substitution 3 bases before the junction, or 3 untemplated bases). Both POS stay at the
     /// walls, and both records carry CIPOS spanning the 3 bases, pointing away from the side each
@@ -3141,7 +3135,7 @@ mod tests {
         assert!(wall_boundary(&c, pk, &index, Some(&contig)).is_none());
     }
 
-    /// A one-wall junction's single breakend (Mark, 2026-10-13): from its one wall, keeping the
+    /// A one-wall junction's single breakend: from its one wall, keeping the
     /// side its gene's bases lie on, with that wall's pair-key side for the `ID`; `ALT` `t.` when
     /// it keeps its left, `.t` its right. Nothing with both walls (that is a BND pair) or with
     /// neither (no coordinate), nor from a wall with no side.
@@ -3222,7 +3216,7 @@ mod tests {
         assert_eq!(single_alt(&e(Retained::Right), 'G'), ".G");
     }
 
-    /// The `##FILTER` descriptions (audit 6, C6-032): the vocabulary's meaning, capitalised, with
+    /// The `##FILTER` descriptions: the vocabulary's meaning, capitalised, with
     /// the threshold in force; a gate the run switches off is not declared; `nobreakpoint` is the
     /// sequence rule.
     #[test]
@@ -3309,9 +3303,9 @@ mod tests {
         assert!(desc("mismatch", &params)
             .unwrap()
             .ends_with("; in force: --max-contig-mm-rate 0.005"));
-        // The spanning gate reads the molecules the support floor reads (audit 7 C7-004): at or
-        // below --min-contig-molecules it cannot fail a junction its verdict passed, so neither
-        // of its FILTERs can fire or is declared (docs audit send-back 3); above it, both are.
+        // The spanning gate reads the molecules the support floor reads: at or below
+        // --min-contig-molecules it cannot fail a junction its verdict passed, so neither of its
+        // FILTERs can fire or is declared; above it, both are.
         for id in ["junction_spanning", "junction_span"] {
             assert_eq!(desc(id, &params), None, "{id} at spanning 3, fragments 3");
             assert!(
@@ -3357,7 +3351,7 @@ mod tests {
         assert_eq!(junction_ends(&a), vec![b.ends.clone()]);
     }
 
-    /// C6-009: the bases between a pair's two ends that neither reference spells go into `ALT`
+    /// The bases between a pair's two ends that neither reference spells go into `ALT`
     /// (VCF 4.2 §5.4: `tINS[p[`, `]p]INSt`, `tINS]p]`, `[p[INSt`), each record reading them on its
     /// own forward strand. The spec's own example first, then the two self-paired forms, where
     /// the second record reads them reverse-complemented.
@@ -3401,7 +3395,7 @@ mod tests {
         assert_eq!(pair_alts(&e, b"ac", ('G', 'T'))[0], "GAC[2:200[");
     }
 
-    /// C6-009: a boundary carries the contig bases between its two ends, read from `ends.0` to
+    /// A boundary carries the contig bases between its two ends, read from `ends.0` to
     /// `ends.1`: the stretch between crossed walls at the junction's own boundary, the gap
     /// between two segments where no walls lie; nothing where the ends meet or share bases. The
     /// records' `ALT`s then rebuild the contig across the join on both strand combinations.
@@ -3463,7 +3457,7 @@ mod tests {
         assert_eq!(b.inserted, b"NNN".to_vec());
     }
 
-    /// C6-009 on a named breakend: its untemplated bases, read from the gene wall toward the
+    /// On a named breakend, its untemplated bases, read from the gene wall toward the
     /// partner, go into both records' `ALT`, on each record's forward strand.
     #[test]
     fn a_named_breakends_untemplated_bases_go_into_alt() {
@@ -3485,7 +3479,7 @@ mod tests {
         );
     }
 
-    /// DEC-7 (a), C6-025: `KS_ANATOMY=complex` means one or more complexity reasons, and the
+    /// `KS_ANATOMY=complex` means one or more complexity reasons, and the
     /// record lists them in `KS_ANATOMY_REASONS`, comma-separated in the anatomy's order; a
     /// `simple` anatomy carries none. The header's declarations say exactly what triggers each.
     #[test]

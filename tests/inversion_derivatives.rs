@@ -1,4 +1,4 @@
-//! An inversion with both of its junctions observed is drawn as one derivative (report RPT-3).
+//! An inversion with both of its junctions observed is drawn as one derivative.
 //!
 //! A paracentric inversion on one chromosome between GENEA (+) and GENEB (-): the stretch between
 //! a cut inside GENEA and a cut inside GENEB is turned round, and both junctions are sequenced.
@@ -6,7 +6,6 @@
 //! directions; the report withholds such a junction's derivative because the inversion needs a
 //! second junction. Here the second junction is observed, so the two are one derivative: the
 //! chromosome up to the first cut, the inverted stretch, and the chromosome from the second cut.
-//! At f7d38ea both derivatives were withheld as "the second junction is not observed".
 //!
 //! Synthetic: one 1 kb chromosome, six 110-base unaligned reads across each junction, half of
 //! them reverse-complemented; defaults with the breakend passes off.
@@ -46,19 +45,19 @@ fn an_inversion_with_both_junctions_observed_is_one_derivative() {
     inversion_with_both_junctions(0, 0);
 }
 
-/// FIXREP-1: the same inversion with microhomology at its breaks. A balanced inversion's two joins
+/// The same inversion with microhomology at its breaks. A balanced inversion's two joins
 /// mirror the same bases, so `fwd` bases shared at the first join (the bases after the first cut
 /// equal the complement of those before the second, read inward) are shared at the second too,
 /// and both junction contigs' pieces claim them: both junctions report `homology_len`, and the
-/// two junctions' break pairs coincide instead of nesting. At 3d04848 the strict nesting test
-/// then withheld both derivatives as "the second junction is not observed".
+/// two junctions' break pairs coincide instead of nesting, so a strict nesting test would
+/// withhold both derivatives as "the second junction is not observed".
 #[test]
 fn an_inversion_with_microhomology_at_its_breaks_is_one_derivative() {
     inversion_with_both_junctions(1, 0);
     inversion_with_both_junctions(2, 0);
 }
 
-/// FIXREP-1, the other side: the base before the first cut equals the complement of the base
+/// The other side: the base before the first cut equals the complement of the base
 /// after the second, so the shared base lies on the other side of each break.
 #[test]
 fn an_inversion_with_microhomology_on_the_other_side_is_one_derivative() {

@@ -15,10 +15,9 @@
 # WHAT TO WRITE INSTEAD. A threshold still needs its justification, and the rule is that
 # the REASONING is public and the MEASUREMENT is not. Write what the signal looks like and
 # why the line sits where it does ("a real junction places a large fraction of its
-# fragments; stray chimeric splits place a fixed few"), say "measured internally", and put
-# the figures, the cohort, the tiers and the run directory in kintsugi-private —
-# ALIGNMENT_FREE_BREAKENDS_VALIDATION.md and BREAKEND_CHAINING_VALIDATION.md are the
-# companions for the breakend work. Worked examples in docs use illustrative coordinates,
+# fragments; stray chimeric splits place a fixed few"), say "measured internally", and keep
+# the figures, the cohort, the tiers and the run directory in a private record outside this
+# repository. Worked examples in docs use illustrative coordinates,
 # not a real specimen's, and so do test fixtures.
 set -uo pipefail
 
@@ -117,8 +116,8 @@ check "measured TP/FP counts" '[0-9]+ *(TP|FP)\b|(TP|FP) */ *[0-9]|[0-9]+ of [0-
 # BENCHMARK DESIGN VOCABULARY. A threshold's justification belongs here; the benchmark that
 # measured it does not. These words describe how our validation sets are BUILT — a titrated
 # dilution series across depth tiers, cell lines labelled by letter — so they identify the
-# dataset even with every number removed. Say "measured internally" and put the design, the
-# tiers and the figures in kintsugi-private.
+# dataset even with every number removed. Say "measured internally" and keep the design, the
+# tiers and the figures in a private record outside this repository.
 check "benchmark design vocabulary" \
     'titration|dilution series|dilution tier|depth tier|\bd[0-9]{4,5}x\b|\bline[- ][A-F]\b|cell-line [A-F]\b'
 
@@ -156,7 +155,7 @@ check "internal dataset identifiers (2)" "$COHORTS2"
 # the internal cohorts this removed the surviving false positives"). These are the phrasings
 # that report an outcome, or point at a specific case from the data, rather than argue a
 # mechanism. Rewrite the sentence as the mechanism ("the failure shape: ..."), or say
-# "calibrated internally" and put the case in kintsugi-private.
+# "calibrated internally" and keep the case in a private record outside this repository.
 check "outcome / case-report prose" \
     'from the cohort|internal cohorts?|reference cohort|cohort measurement|measured cohort-wide|measured across|exactly as measured|surviving false.positive (population|class)|the reported (case|false.positive|phenotype|cohort)|the measured (case|pair)|(on|in) real (capture )?data|validated over'
 

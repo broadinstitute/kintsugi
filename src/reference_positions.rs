@@ -22,7 +22,7 @@
 //! hg38 has ~2.2 G unique 23-mers; all of them with positions is ~25 GB. A k-mer is stored iff
 //! `mix(hash) % sample_mod == 0` — the same `mix` the filter hashes with — and the query side
 //! applies the same test, so a lookup never asks for a k-mer that could not be there. The
-//! default, 4, is the stride of the default configuration (audit 7 C7-005): which short foreign arms
+//! default, 4, is the stride of the default configuration: which short foreign arms
 //! place depends on it, so `--require-artifact-fingerprints` refuses a sidecar built at any
 //! other, and provenance names the stride a run used. hg38's primary contigs at 4 make a file
 //! of ~9.7 GB, and a 40 bp foreign consensus carries ~4.5 sampled k-mers on average.
@@ -56,8 +56,8 @@ pub fn sampled(kmer_hash: u64, sample_mod: u32) -> bool {
 }
 
 /// One unique k-mer's place in the genome.
-// Consumed by cluster placement (docs/ALIGNMENT_FREE_BREAKENDS.md, phase B); until then the
-// loader is exercised by its tests only.
+// Read by cluster placement (docs/ALIGNMENT_FREE_BREAKENDS.md, "Placement from the cluster, not
+// the read"), named-tail placement and the named-tail certificate.
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hit {
@@ -157,7 +157,7 @@ impl ReferencePositions {
         }
         // The builder refuses a genome with no primary contig, so an empty table is a damaged or
         // foreign file: it places no k-mer and names no contig the named-tail certificate could
-        // scan. *Change after v0.1.26 (audit 7 D4-2):* it loaded, logging `contigs=none`.
+        // scan.
         if contigs.is_empty() {
             bail!(
                 "{} has no contigs: it places no k-mer and names no contig to scan. Rebuild it \
@@ -473,8 +473,8 @@ mod tests {
     }
 
     /// A free `meta` row the loader reads (`kmer_size`, `sample_mod`) must equal the fingerprinted
-    /// build parameter of the same name (audit 7 C7-080): an edited row used to pass the identity
-    /// check, which covers `build_params` but not these rows, and change every placement.
+    /// build parameter of the same name: the identity check covers `build_params` but not these
+    /// rows, so an edited row would otherwise pass it and change every placement.
     #[test]
     fn an_edited_meta_row_is_refused() {
         let dir = tempfile::tempdir().unwrap();
@@ -590,7 +590,7 @@ mod tests {
     }
 
     /// The builder refuses a genome with no nuclear primary contig: a sidecar of nothing would
-    /// let the named-tail certificate scan nothing (audit 7 D4-2 keeps this pinned).
+    /// let the named-tail certificate scan nothing.
     #[test]
     fn a_genome_without_primary_contigs_is_refused_at_build() {
         let dir = tempfile::TempDir::new().unwrap();
@@ -611,8 +611,8 @@ mod tests {
         assert!(!dir.path().join("x.duckdb").exists());
     }
 
-    /// Audit 7 D4-2: a sidecar whose `contigs` table is empty places nothing and names no contig
-    /// a certificate could scan; it is refused at open (it used to load, logging `contigs=none`).
+    /// A sidecar whose `contigs` table is empty places nothing and names no contig a certificate
+    /// could scan; it is refused at open.
     #[test]
     fn a_sidecar_with_no_contigs_is_refused_at_open() {
         let dir = tempfile::TempDir::new().unwrap();

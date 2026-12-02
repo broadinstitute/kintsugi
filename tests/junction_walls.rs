@@ -1,4 +1,4 @@
-//! A junction's walls next to a variant (audit 6, C6-005).
+//! A junction's walls next to a variant.
 //!
 //! The junction TSV's `breakpoint_a`/`breakpoint_b` are each gene's wall on the junction contig:
 //! where its reference stops spelling the contig, read base by base along the gene k-mers'
@@ -9,15 +9,15 @@
 //! - **A 1-bp deletion 8 bases from the junction**, on the 5' part or the 3' part. The gene
 //!   continues past it on a diagonal shifted by one base and the partner's reference explains
 //!   everything after the junction: both walls are the true junction and the interval is clean.
-//!   The wall walk used to ask the shifted diagonal to explain 80% of the next 20 bases, partner
-//!   sequence included, and stopped at the deletion (the 5' wall 8 bases short).
+//!   A walk that asked the shifted diagonal to explain 80% of the next 20 bases, partner
+//!   sequence included, would stop at the deletion (the 5' wall 8 bases short).
 //! - **A substitution 3 bases before the junction.** One mismatch is outweighed only by four
 //!   matches after it, and a variant there spells the same contig as three untemplated bases, so
 //!   the bases from it to the junction are spelled by neither reference as the model reads them:
 //!   the 5' wall stays at the last base before the substitution, the 3' wall is the true one, and
 //!   `junction_interval` spans the stretch (the true junction inside it). The VCF writes the
 //!   junction's two records at the walls and gives both a `CIPOS` spanning the stretch, so each
-//!   record's interval holds the true junction (audit 6, C6-005 with C6-002).
+//!   record's interval holds the true junction.
 
 #[allow(dead_code)]
 mod common;
@@ -519,15 +519,15 @@ fn on_reference(g: &Genome, gene: &str, (lo, hi): (i64, i64)) -> (i64, i64) {
     }
 }
 
-/// The indel readings in the VCF (`kmer_wall` module doc, step 5; audit 7 C7-105's near
+/// The indel readings in the VCF (`kmer_wall` module doc, step 5; the near
 /// regime). A 1-bp deletion with four gene bases between it and the junction, on the 5' part
 /// (`Del5(5)`) or the 3' part (`Del3(5)`). The wall walk takes the shift (four matches outweigh
-/// its one mismatch, +1.19 nats) and both walls are the true junction, as before; the reading
+/// its one mismatch, +1.19 nats) and both walls are the true junction; the reading
 /// without the shift, the gene ending at the deletion and four bases neither gene spells, is
-/// within 1/100 of it. Each record keeps `POS` at its wall (the walk's reading, C6-005) and now
+/// within 1/100 of it. Each record keeps `POS` at its wall (the walk's reading) and
 /// carries a `CIPOS` holding the other reading: the gene with the deletion reaches 5 bases back
 /// into its own sequence (the deleted base and the four after it), its partner 4 bases into the
-/// bases that reading leaves to neither. Before: no `CIPOS`.
+/// bases that reading leaves to neither.
 #[test]
 fn a_one_base_deletion_five_bases_from_the_junction_keeps_both_readings() {
     for v in [Variant::Del5(5), Variant::Del3(5)] {
@@ -562,14 +562,14 @@ fn a_one_base_deletion_five_bases_from_the_junction_keeps_both_readings() {
     }
 }
 
-/// F3-2 at a junction's own boundary (audit 7 fix review; `kmer_wall` module doc, step 5). Five
+/// A shift-explained insert at a junction's own boundary (`kmer_wall` module doc, step 5). Five
 /// untemplated bases between the 5' part and the 3' part that equal the 5' gene's own bases 4
 /// further on: with the look-ahead ending at the partner, the diagonal shifted by -4 explains
 /// them, the walk takes the shift and claims them (+2.56 nats), and the 5' wall is 9 reference
-/// bases past the true join, as before (C6-005: the walk's reading is written). The reading
-/// without the shift ends at the true join and is within 1/100: the 5' record's `CIPOS` now
+/// bases past the true join (the walk's reading is written). The reading
+/// without the shift ends at the true join and is within 1/100: the 5' record's `CIPOS`
 /// reaches back 9 bases to it, and the 3' record's 5 bases into the stretch that reading leaves
-/// to neither gene. Before: no `CIPOS` at either.
+/// to neither gene.
 #[test]
 fn an_untemplated_insertion_read_as_a_deletion_keeps_the_true_join_in_cipos() {
     let (g, rows, vcf) = run(Variant::Shift5(5));

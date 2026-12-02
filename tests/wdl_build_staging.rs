@@ -1,9 +1,8 @@
-//! The build WDLs stage the reference FASTA and its `.fai` side by side (audit 7 C7-087).
+//! The build WDLs stage the reference FASTA and its `.fai` side by side.
 //!
-//! *Change after v0.1.27:* the fusion-index, reference-k-mer and positions WDLs declared
-//! `fasta_index` but never placed it next to the FASTA, so an input localised into its own
-//! directory (Terra Data Repo gives every file one) left the builder without the `.fai` it opens.
-//! Each builder task now links both into `staged_ref/` under the FASTA's basename, as the fusions
+//! An input localised into its own directory (Terra Data Repo gives every file one) would leave
+//! the builder without the `.fai` it opens, so each builder task (fusion-index, reference-k-mer,
+//! positions) links both into `staged_ref/` under the FASTA's basename, as the fusions
 //! task does, and passes that link to `--fasta`.
 
 fn task_commands(wdl: &str) -> Vec<&str> {

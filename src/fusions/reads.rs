@@ -96,9 +96,7 @@ pub(super) fn qname_umi_raw(qname: &[u8]) -> Option<&[u8]> {
 
 /// The record's `RX` UMI, `None` when the tag is absent OR EMPTY. An empty `RX:Z:` names no
 /// molecule, so every UMI reader treats it as no tag: the read-name UMI is then used when the
-/// name carries one, exactly as for an untagged record. *Change after v0.1.26 (audit 7 D2-5):*
-/// an empty `RX` was read as a tag, so it blocked the read-name fallback and the census
-/// reported the sample's tags as coming from `RX`.
+/// name carries one, exactly as for an untagged record.
 pub(super) fn rx_umi(record: &bam::Record) -> Option<String> {
     aux_str(record, b"RX").filter(|u| !u.is_empty())
 }

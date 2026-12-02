@@ -1,8 +1,7 @@
-//! X-1: a second-pass recruit that is a molecule pass 1 already counted on the same contig adds
-//! nothing to the support floor. Ported from the external audit's regression test (its fixture,
-//! illustrative sequence throughout).
+//! A second-pass recruit that is a molecule pass 1 already counted on the same contig adds
+//! nothing to the support floor. Illustrative sequence throughout.
 //!
-//! C6-004: and a recruit the verdict does not credit (a recount of a pass-1 molecule, or one below
+//! And a recruit the verdict does not credit (a recount of a pass-1 molecule, or one below
 //! the reproducibility floor) does nothing else either: it extends no contig, so it cannot change
 //! which contig is judged or what that contig's arms measure, and it is neither drawn as a recruit
 //! nor merged into the evidence BAM. Its count stays disclosed.
@@ -296,11 +295,11 @@ fn recruits_do_not_recount_pass1_molecules() {
     assert_eq!(qc["umi_source"]["n_records_rx"], 6, "{qc}");
     assert_eq!(qc["umi_source"]["n_records_read_name"], 0, "{qc}");
     assert!(qc["umi_source"]["read_name_barcode"].is_null(), "{qc}");
-    // C6-048: RX varies here, so there is no constant to disclose and the key is not written.
+    // RX varies here, so there is no constant to disclose and the key is not written.
     assert!(qc["umi_source"].get("rx_constant").is_none(), "{qc}");
 }
 
-/// C6-048: one RX value on every record. Twenty molecules at twenty distinct starts, every
+/// One RX value on every record. Twenty molecules at twenty distinct starts, every
 /// record tagged with one placeholder value. The run says so (a warning, and
 /// `umi_source.rx_constant` in qc.json), and nothing else changes: the tag is not ignored, so it
 /// still counts molecules — one tag, at most one molecule, below the floor — and the source
@@ -439,10 +438,10 @@ fn xc_records(path: &Path) -> Vec<String> {
     out
 }
 
-/// C6-004, recount facet: the two recruits ARE the two pass-1 molecules (X-1), so the verdict does
+/// Recount facet: the two recruits ARE the two pass-1 molecules, so the verdict does
 /// not credit them, and nothing else may take them as new evidence either. They begin 40 and 33
-/// bases before the contig's GENEA arm, so before the fix they extended the judged contig by 40
-/// bases on molecules it had already counted, and were merged into the evidence BAM as
+/// bases before the contig's GENEA arm, so taken as evidence they would extend the judged contig
+/// by 40 bases on molecules it had already counted, and be merged into the evidence BAM as
 /// `XC`-tagged recruits. The contig is its assembled core, and the evidence BAM holds no recruit;
 /// the log says both were found and recognised (so "nothing recruited" cannot pass this).
 #[test]
@@ -470,8 +469,8 @@ fn recounted_recruits_neither_extend_the_contig_nor_enter_the_evidence_bam() {
     );
 }
 
-/// The H3-1 fixture: GENEA's last 120 bases fused to GENEB's first 60, carried by two alleles of
-/// the GENEA arm, so default repooling assembles two junction contigs with the same walls, which
+/// The two-allele fixture: GENEA's last 120 bases fused to GENEB's first 60, carried by two alleles
+/// of the GENEA arm, so default repooling assembles two junction contigs with the same walls, which
 /// merge into ONE junction:
 /// - X, the reference allele: FIVE molecules, GENEA parts 120/116/112/108/104 (five starts), the
 ///   longer contig (GENEA from offset 184, 176 bases);
@@ -518,9 +517,9 @@ fn two_allele_bam(dir: &Path, recruit: bool) -> PathBuf {
     path
 }
 
-/// C6-004 / H3-1: one uncredited, unreplicated, one-sided read must not decide which contig is
-/// judged. Before the fix the sub-floor recruit extended Y past X, Y became the junction's
-/// representative, and the call was judged on Y's two molecules: `lowfrag` instead of PASS,
+/// One uncredited, unreplicated, one-sided read must not decide which contig is judged. Were
+/// the sub-floor recruit to extend Y past X, Y would become the junction's representative, and
+/// the call would be judged on Y's two molecules: `lowfrag` instead of PASS,
 /// `partner_order` `index` instead of `5to3`, anatomy NA, and no VCF record. The junction's
 /// representative, verdicts, order and VCF records are the same with and without that read, and
 /// the same as with the second pass off; the read is still disclosed (`n_recruit_raw=1`).
@@ -616,13 +615,13 @@ fn a_sub_floor_recruit_does_not_choose_the_junction_representative() {
     assert!(xc.is_empty(), "{xc:?}");
 }
 
-/// The one reader C6-004 leaves as it was: the junction-VAF confirmation tier. A recruit's read
-/// carries the junction's own genome-novel k-mers whether or not the verdict credits it, so a
-/// sub-floor recruit soft-clipped at the junction still confirms as `alt` (it has no `SA` and the
-/// run has no `--reference`, so recruit membership is its only confirmation). The H3-1 junction,
-/// aligned: X's five molecules split at GENEA, five more at GENEB (the VAF needs five breakpoint
-/// reads on each side), Y's two at GENEA; the recruit reaches 18 bases into GENEB (a clip VAF
-/// reads, still no GENEB k-mer).
+/// The one reader that does take an uncredited recruit: the junction-VAF confirmation tier. A
+/// recruit's read carries the junction's own genome-novel k-mers whether or not the verdict credits
+/// it, so a sub-floor recruit soft-clipped at the junction still confirms as `alt` (it has no `SA`
+/// and the run has no `--reference`, so recruit membership is its only confirmation). The
+/// two-allele fixture's junction, aligned: X's five molecules split at GENEA, five more at GENEB
+/// (the VAF needs five breakpoint reads on each side), Y's two at GENEA; the recruit reaches 18
+/// bases into GENEB (a clip VAF reads, still no GENEB k-mer).
 #[test]
 fn the_vaf_recruit_tier_still_confirms_an_uncredited_recruit() {
     use bam::record::Cigar::{Match, SoftClip};
@@ -755,7 +754,7 @@ fn the_vaf_recruit_tier_still_confirms_an_uncredited_recruit() {
     assert_eq!(vaf[0]["alt_a"], "8", "{vaf:?}");
 }
 
-/// EVB-4: one junction fixture whose pass-1 molecules carry GENEA's last `a_arm` bases fused to
+/// One junction fixture whose pass-1 molecules carry GENEA's last `a_arm` bases fused to
 /// GENEB's first 100-106 (three molecules, three ends, one UMI each), plus two recruits (their own
 /// UMIs) carrying GENEA from `recruit_start` (and 7 bases later) to its end and only 10 bases of
 /// GENEB: zero GENEB k-mers, so pass 1 cannot admit them, and 10 junction C k-mers, so the second
@@ -789,18 +788,16 @@ fn extension_bam(dir: &Path, tag: &str, a_arm: usize, recruit_start: usize) -> P
     bam
 }
 
-/// EVB-4: the junction's walls and interval are read ONCE, on the contig as assembled (its core:
+/// The junction's walls and interval are read ONCE, on the contig as assembled (its core:
 /// k-mers two molecules agree on), and every consumer reads that one reading; the recruits'
 /// extension still adds their bases to the contig.
 ///
 /// - `moved`: the pass-1 molecules carry only 24 bases of GENEA (two GENEA k-mers, under the three
 ///   a run needs), so the assembled contig places no GENEA wall and no junction interval. The
-///   recruits extend its GENEA end by 76 bases, after which a GENEA wall would be read. Before the
-///   fix the verdict, the breakpoints and the interval read that post-extension wall (a wall from
-///   two single-read tails) while recruit credit had used the assembled contig's (none). Now
-///   everything reads the assembled contig's: `breakpoint_a` and `junction_interval` NA, and the
-///   contig is disclosed (`interval_moved_by_extension=1` on the junction row and in the FASTA,
-///   `n_interval_moved_by_extension` in qc.json).
+///   recruits extend its GENEA end by 76 bases, after which a GENEA wall would be read (a wall from
+///   two single-read tails). Everything reads the assembled contig's: `breakpoint_a` and
+///   `junction_interval` NA, and the contig is disclosed (`interval_moved_by_extension=1` on the
+///   junction row and in the FASTA, `n_interval_moved_by_extension` in qc.json).
 /// - `clean`: both arms long; the recruits extend GENEA by 50 bases and the walls do not move.
 ///   Walls 400 | 1401, the interval shifted by the 50 bases prepended, disclosure 0 and no qc.json
 ///   key.
@@ -854,9 +851,9 @@ fn the_verdict_reads_the_walls_of_the_contig_as_assembled() {
                  breakpoints must not take one from the recruits' tails: {row:?}"
             );
             assert_eq!(h["junction_interval"], "NA", "{tag}: {h:?}");
-            // Fix review F2-2: the verdict. At the defaults its one start fails `samestart`
+            // The verdict. At the defaults its one start fails `samestart`
             // first. With that gate relaxed it clears every other gate and is `wall_na` (no GENEA
-            // wall on the assembled contig), which v0.1.26 passed on the post-extension wall; it
+            // wall on the assembled contig), not the post-extension wall's verdict; it
             // is not a rescue case, so `rescue_would_pass` stays 0. The class is found by
             // `junction_filter=wall_na` with `interval_moved_by_extension=1` (OUTPUTS.md).
             assert_eq!(row["junction_filter"], "samestart", "{tag}: {row:?}");
@@ -925,7 +922,7 @@ fn the_verdict_reads_the_walls_of_the_contig_as_assembled() {
     }
 }
 
-/// Audit 8 G4-1 (Mark: A): a reference k-mer filter too small for its consumers (4 bits per
+/// A reference k-mer filter too small for its consumers (4 bits per
 /// k-mer: a clean junction loses its intact novel run about a quarter of the time) is refused
 /// under `--require-artifact-fingerprints`, the default configuration, as a positions sidecar at
 /// an undefault stride is; with the gate off the run proceeds and warns. Either way the run
@@ -994,9 +991,9 @@ fn an_undersized_reference_filter_is_refused_in_strict_mode_and_recorded() {
     }
 }
 
-/// Audit 8 G4-5: with `--fastq`, the startup refusals that need only the artifacts (here
-/// `--require-artifact-fingerprints` refusing an undersized reference filter, G4-1) run before the
-/// FASTQ is imported, as the argument checks do (C7-088): a misconfigured run fails in a second,
+/// With `--fastq`, the startup refusals that need only the artifacts (here
+/// `--require-artifact-fingerprints` refusing an undersized reference filter) run before the
+/// FASTQ is imported, as the argument checks do: a misconfigured run fails in a second,
 /// not after importing a whole library.
 #[test]
 fn artifact_refusals_come_before_the_fastq_import() {
@@ -1047,7 +1044,7 @@ fn artifact_refusals_come_before_the_fastq_import() {
     );
 }
 
-/// Audit 8 G3-1 (Mark: A): two pass-1 molecules (one short of the floor of three) and three
+/// Two pass-1 molecules (one short of the floor of three) and three
 /// recruit records at ONE contig footprint (the same short read at the same place, under three
 /// names) carrying `tags`. The recruits' tags are far from the pass-1 molecules' own, so none is a
 /// recount.
@@ -1111,8 +1108,8 @@ fn tied_run(
 }
 
 /// The same BAM gives the same verdict and outputs on every run, and in any record order or
-/// naming (audit 8 G3-1: the recruit list's order came from a per-process hash seed, and the
-/// count at the floor followed it). Two cases, each run several times and in two record orders:
+/// naming (were the recruit list's order to come from a per-process hash seed, the count at the
+/// floor would follow it). Two cases, each run several times and in two record orders:
 /// - a one-mismatch STAR of three tags (one recruit molecule split into three records, two with a
 ///   UMI misread): one molecule, under `--second-pass-min-recruit-molecules 2`, so `lowfrag` every time;
 /// - two DISTINCT tags and an untagged copy beside them: two molecules, so with the two pass-1
@@ -1157,15 +1154,15 @@ fn tied_recruits_give_one_answer_on_every_run_and_in_any_order() {
     }
 }
 
-/// REVIEW (v0.1.30, F1-4 B): the flood cap's verdict must not depend on whether the BAM carries
+/// The flood cap's verdict must not depend on whether the BAM carries
 /// a pass-1 molecule as one record or as two. Two BAMs of the SAME four molecules: two pass-1
 /// spanning molecules (below a floor of three on their own) and two fresh one-sided recruits
 /// (new tags, new places). In the second BAM each pass-1 molecule also arrives as a second,
 /// one-sided record under another name (a recount: same tag, overlapping footprint), as a
 /// consensus caller emits a chimeric molecule. The molecules are identical; only the record
 /// layout differs. With the cap at 3 (the mechanism is the same at 50), the first BAM credits
-/// both recruits (2 <= 3) and passes on 2 + 2 molecules; in the second the cap also counts the
-/// two recounts (4 > 3), discards the recruits and the call is lost.
+/// both recruits (2 <= 3) and passes on 2 + 2 molecules; were the cap to also count the second
+/// BAM's two recounts (4 > 3), it would discard the recruits and the call would be lost.
 #[test]
 fn review_the_flood_cap_does_not_depend_on_how_many_records_a_pass1_molecule_has() {
     let (gene_a, gene_b) = genes();

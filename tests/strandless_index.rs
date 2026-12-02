@@ -1,12 +1,11 @@
-//! Breakend chaining is refused on a fusion index without gene strand (audit 7 C7-067).
+//! Breakend chaining is refused on a fusion index without gene strand.
 //!
-//! *Change after v0.1.27:* a strandless (legacy) index silently switched off the panel-overlap
-//! demotion that keeps a foreign arm inside another panel gene out of chaining (it needs the gene
-//! spans only a stranded index loads), and the load warning said only that orientation was
-//! disabled. A current builder always writes strand and the version check refuses older indexes,
-//! so this needs --skip-version-check or an edited index, and breakend naming (on by default)
-//! already refused such an index; chaining alone (`--breakend-names false`) did not. Chaining now
-//! refuses it too, naming `--breakends false`.
+//! A strandless (legacy) index would silently switch off the panel-overlap demotion that keeps a
+//! foreign arm inside another panel gene out of chaining (it needs the gene spans only a stranded
+//! index loads). A current builder always writes strand and the version check refuses older
+//! indexes, so this needs --skip-version-check or an edited index. Breakend naming (on by
+//! default) and chaining alone (`--breakend-names false`) both refuse such an index, naming
+//! `--breakends false`.
 #[allow(dead_code)]
 mod common;
 use common::*;
@@ -171,7 +170,7 @@ fn chaining_is_refused_on_a_strandless_index() {
         out.to_str().unwrap(),
         "--sample-id",
         "S1",
-        // Naming already refuses a strandless index (it needs gene bodies); chaining alone did not.
+        // Naming refuses a strandless index (it needs gene bodies); this runs chaining alone.
         "--breakend-names",
         "false",
     ]);

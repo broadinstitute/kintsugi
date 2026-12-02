@@ -81,7 +81,7 @@ fn calls_tsv_columns_match() {
     assert_eq!(a, b, "calls TSV columns differ between code and OUTPUTS.md");
 }
 
-/// The calls TSV's ORDER (audit A5-10): its file interleaves the parquet's columns with its own,
+/// The calls TSV's ORDER: its file interleaves the parquet's columns with its own,
 /// so the two tables cannot state it; the "Column order in the file" list under Calls TSV does,
 /// and it must name every header column, in the header's order. Only the list sentence is read
 /// (up to the change note that follows it), and only backticked names that are column-shaped
@@ -166,7 +166,7 @@ fn parquet_fields_match() {
 }
 
 /// The parquet table's `type` cell is each field's Arrow type, `, nullable` appended when the
-/// schema lets it hold null (audit A5-26).
+/// schema lets it hold null.
 #[test]
 fn parquet_types_match() {
     let t = src("src/fusions/emit.rs");
@@ -511,7 +511,7 @@ fn const_pairs(file: &str, name: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The VCF's FILTER meanings are guarded like its ids (audit 6, C6-032). `nobreakpoint` states the
+/// The VCF's FILTER meanings are guarded like its ids. `nobreakpoint` states the
 /// rule the contig verdict applies, from the contig's sequence (`one_locus`: a gene's reference
 /// spells the contig straight across the junction), never the alignment rule it replaced; and
 /// OUTPUTS.md's FILTER table gives every id exactly the meaning `FILTER_IDS` carries (backticks
@@ -613,7 +613,7 @@ fn doc_cell_columns(heading: &str) -> Vec<String> {
         .collect()
 }
 
-/// The emit-only Background TSV (audit 7 C7-015) against its OUTPUTS.md table, in order.
+/// The emit-only Background TSV against its OUTPUTS.md table, in order.
 #[test]
 fn background_tsv_columns_match() {
     assert_eq!(
@@ -682,7 +682,7 @@ fn first_mentions(row: &str, names: &[String]) -> Vec<String> {
     out
 }
 
-/// The breakends TSV's `verdict` row states the order `Breakend::verdict` tests in (audit A6-8):
+/// The breakends TSV's `verdict` row states the order `Breakend::verdict` tests in:
 /// a test moved in the code, or a verdict added, fails here until the row says so. `lowfrag` is
 /// never written (sub-floor clusters have no row) and `PASS` is what remains.
 #[test]
@@ -711,8 +711,8 @@ fn breakend_verdict_order_matches_the_code() {
     );
 }
 
-/// The experimental SV events TSV's `call` row states the order the module tests in (audit
-/// A6-5, A6-18): `events::call` (floor, length, repeat context), then the background floor
+/// The experimental SV events TSV's `call` row states the order the module tests in:
+/// `events::call` (floor, length, repeat context), then the background floor
 /// (`background::apply`: no AF, then below the floor).
 #[test]
 fn sv_call_order_matches_the_code() {
@@ -765,9 +765,8 @@ fn vcf_doc_table_ids(header: &str) -> std::collections::BTreeSet<String> {
 }
 
 /// docs/VCF_OUTPUT.md, the VCF's own specification, names exactly the INFO, FORMAT and FILTER ids
-/// the writer can declare (docs audit A4-5: OUTPUTS.md's VCF section was guarded, this file by
-/// nothing). Its INFO table leaves the named-breakend keys (`KS_NAME_*`) to OUTPUTS.md, and its
-/// FILTER table adds `PASS`, which is no `##FILTER` id.
+/// the writer can declare. Its INFO table leaves the named-breakend keys (`KS_NAME_*`) to
+/// OUTPUTS.md, and its FILTER table adds `PASS`, which is no `##FILTER` id.
 #[test]
 fn vcf_output_md_names_every_header_id() {
     let set = |v: Vec<String>| v.into_iter().collect::<std::collections::BTreeSet<_>>();

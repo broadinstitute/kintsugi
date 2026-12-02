@@ -32,8 +32,8 @@ pub(super) fn fmt_opt(v: Option<f64>, decimals: usize) -> String {
 }
 
 /// One row of the calls TSV, in its column order. The parquet's columns are the same values,
-/// typed; the TSV adds the per-record VAF and contig columns. (The chimera-background columns
-/// moved to `write_fusion_background` after v0.1.28, audit 7 C7-015.)
+/// typed; the TSV adds the per-record VAF and contig columns. The chimera-background columns are
+/// in `write_fusion_background`.
 pub(super) fn write_fusion_tsv(
     rows: &[CallRow],
     vafs: &[Option<CallVaf>],
@@ -151,9 +151,8 @@ pub(super) fn write_fusion_tsv(
 /// `nocontig`, else the REPRESENTATIVE junction's own verdict (`representative`, the junction
 /// the row's vaf, contig_mm_*, panel_unique_arm and the breakpoints TSV describe), since
 /// `lowfrag` is the rollup label for every contig-level rejection. With no representative (no
-/// junction eligible) the dominant one, index 0 (most spanning fragments). *Change after
-/// v0.1.29 (docs audit A5-34):* it was always index 0, so a rejected row's reason and its
-/// measurements could describe two junctions.
+/// junction eligible) the dominant one, index 0 (most spanning fragments). Naming index 0
+/// always would let a rejected row's reason and its measurements describe two junctions.
 pub(super) fn filter_reason(
     filter: &FilterSet,
     verdicts: Option<&[super::filters::JunctionVerdict]>,
@@ -325,7 +324,7 @@ pub(crate) struct CallRow {
     pub(crate) supporting_fragments: i32,
     /// The pair path's per-read spanning count; `None` (NA) on a row the pair path never saw
     /// (bridged-only, named-only), whose `supporting_fragments` is its class's junction fragments
-    /// (audit 7 C7-048: it carried that fragment count too, under a per-read name).
+    /// (a fragment count, which a per-read name would misdescribe).
     pub(crate) n_spanning_reads: Option<i32>,
     pub(crate) n_coherent_fragments: i32,
     /// The CALL's verdict: `PASS` when any class passes, else the pair path's own verdict.
@@ -510,7 +509,7 @@ pub(crate) fn build_call_rows(
         }
     }
     // A row the bridges made counts the fragments of the bridge that describes it, the one
-    // `bridge_molecules` and `bridge_span` read (docs audit A5-16: it was the first bridge's);
+    // `bridge_molecules` and `bridge_span` read;
     // every bridge stays in `bridge_ids`, each with its own breakends-TSV row.
     for &i in &bridged_only {
         if let Some(b) = rows[i].bridge.as_ref() {
@@ -733,23 +732,20 @@ impl FusionRecord {
 }
 
 /// The VCF-style set of failed-filter IDs a `FusionRecord` carries — semantically a set of
-/// string tokens (the pair rollup, `from_contigs`, writes `PASS`, `lowfrag` or `nocontig`; the
-/// pair-level tokens it was built for, "chimera", "chimera_hub", ..., were removed), serialized as a `;`-joined string
-/// ("PASS" when empty) for the Parquet/TSV `filter` column. This newtype replaces the plain
-/// `String` the set operations used to re-parse (`.split(';')`) ad hoc at each read site: the
-/// set logic (`is_pass`/`has_filter`/`add`/`primary_filter`/`secondary_filters`) now lives here,
-/// once, and `FusionRecord`'s identically-named methods are thin delegations so every existing
-/// call site (`r.add_filter(..)`, `r.is_pass()`, etc.) is unchanged.
+/// string tokens (the pair rollup, `from_contigs`, writes `PASS`, `lowfrag` or `nocontig`),
+/// serialized as a `;`-joined string ("PASS" when empty) for the
+/// Parquet/TSV `filter` column. The set logic (`is_pass`/`has_filter`/`add`/`primary_filter`/
+/// `secondary_filters`) lives here, once, rather than each read site re-parsing a plain `String`
+/// (`.split(';')`), and `FusionRecord`'s identically-named methods are thin delegations
+/// (`r.add_filter(..)`, `r.is_pass()`, etc.).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct FilterSet(String);
 
 impl FilterSet {
     /// Precedence for the single-label compatibility view, highest priority first.
     ///
-    /// The four PAIR-level stages this ranked — chimera, chimera_hub, samelocus,
-    /// no_unique_anchor — are gone; filtering happens per CONTIG now. What remains is the
-    /// rollup of contig verdicts, so the ranking is between the two ways a pair can fail to
-    /// produce a call at all.
+    /// Filtering happens per CONTIG; a pair's filter is the rollup of its contig verdicts, so
+    /// the ranking is between the two ways a pair can fail to produce a call at all.
     const PRECEDENCE: [&'static str; 2] = ["nocontig", "lowfrag"];
 
     /// Roll a pair's CONTIG verdicts up into its own: one per junction, read on the junction's
@@ -969,15 +965,14 @@ pub(super) fn write_fusion_parquet(
 /// A seam is recorded at assembly, naming its contigs by their ordinals as assembled, and later
 /// passes change the list (a reciprocal twin inserted beside its original, repooling's split
 /// contigs, extension's longer ends). Each seam is resolved here, through the contigs' permanent
-/// IDs (`FusionContig::assembly_id`), to the ordinals the contigs have NOW (audit 8 G3-5: the
-/// recorded ordinals were written as they were, so after a twin a row could name the twin, or the
-/// next contig, in place of the two that overlap). `seam_status` says what the row can show:
-/// `as_assembled` (both contigs present, the left's last `overlap` bases are the right's first),
-/// `end_extended` (both present, but the second pass grew one past the join, so the overlap is no
-/// longer at their ends), or `contig_rebuilt` (repooling split a contig of the seam; its ordinal
-/// and its columns are `.`). The contigs are named as WRITTEN (audit 7 C7-062: 5'->3' where their
-/// junction reads a 5' partner): `left_rc` and `right_rc` say which written contig is reverse-
-/// complemented for the left's tail to meet the right's head.
+/// IDs (`FusionContig::assembly_id`), to the ordinals the contigs have NOW (written as recorded,
+/// after a twin a row could name the twin, or the next contig, in place of the two that overlap).
+/// `seam_status` says what the row can show: `as_assembled` (both contigs present, the left's last
+/// `overlap` bases are the right's first), `end_extended` (both present, but the second pass grew
+/// one past the join, so the overlap is no longer at their ends), or `contig_rebuilt` (repooling
+/// split a contig of the seam; its ordinal and its columns are `.`). The contigs are named as
+/// WRITTEN (5'->3' where their junction reads a 5' partner): `left_rc` and `right_rc` say which
+/// written contig is reverse-complemented for the left's tail to meet the right's head.
 pub(super) fn write_fusion_seams<HS: std::hash::BuildHasher + Sync>(
     path: &Path,
     seams: &HashMap<(u32, u32), Vec<crate::fusion_assembly::Seam>>,
@@ -985,7 +980,7 @@ pub(super) fn write_fusion_seams<HS: std::hash::BuildHasher + Sync>(
     index: &FusionIndex<HS>,
     k: usize,
     sample_id: &str,
-    // Each contig's reading, for the frame it is written in (audit 7 C7-062).
+    // Each contig's reading, for the frame it is written in.
     geometry: &super::contig_geometry::Geometry,
 ) -> Result<()> {
     use crate::fusion_assembly::{FusionContig, KmerGene};
@@ -1057,7 +1052,7 @@ pub(super) fn write_fusion_seams<HS: std::hash::BuildHasher + Sync>(
                     "contig_rebuilt"
                 }
             };
-            // The seam on the contigs AS WRITTEN (audit 7 C7-062): a contig written reverse-
+            // The seam on the contigs AS WRITTEN: a contig written reverse-
             // complemented turns its stored end around, so the left one is reverse-complemented
             // (`left_rc`) for its tail to meet the right's head, and the right's own turn adds to
             // the stored `right_rc`. `seam_status` above is the same either way. `.` for a
@@ -1117,8 +1112,8 @@ pub(super) fn write_fusion_seams<HS: std::hash::BuildHasher + Sync>(
 
 /// `--fusion-background-output`: the chimera-background statistics, one row per pair candidate
 /// (`records`, the calls parquet's population, in its order). EMIT-ONLY: no verdict, filter or
-/// other output reads them (audit 7 C7-015, Mark's option C: they left the calls TSV and the
-/// contigs FASTA header, the default outputs).
+/// other output reads them, and they are not in the calls TSV or the contigs FASTA header, the
+/// default outputs.
 ///
 /// - `typical_background_fragments`: the reads fit for two genes of this pair's sizes (`model` in
 ///   the QC JSON, R² beside it). A least-squares fit on log counts, so a typical (geometric-mean)
@@ -1215,7 +1210,7 @@ pub(super) fn assemble_and_write_contigs<HS: std::hash::BuildHasher + Sync>(
     // Every junction contig's facts from its own sequence; only the junction interval is
     // written here (`junction_interval=`), for `kintsugi genotype`.
     geometry: &super::contig_geometry::Geometry,
-    // The contig each call is described by: its representative junction's (audit 7 C7-013).
+    // The contig each call is described by: its representative junction's.
     call_contig: &HashMap<(u32, u32), usize>,
 ) -> Result<HashMap<(u32, u32), PairContigMetrics>> {
     // Per-pair contig summary for the TSV. Filled only when one of the two writers below is asked
@@ -1266,7 +1261,7 @@ pub(super) fn assemble_and_write_contigs<HS: std::hash::BuildHasher + Sync>(
             // Read-vs-contig agreement, per contig: do the reads that BUILT this contig actually
             // match it? Scored over the same `reads` set `assemble_fusion` consumed.
             // Reuse the caller's per-contig agreement stats rather than recomputing them:
-            // they are a filter input now, and a second derivation could disagree.
+            // they are a filter input, and a second derivation could disagree.
             let no_mm: Vec<crate::fusion_report::AlignStats> = Vec::new();
             let mm_per_contig: &Vec<crate::fusion_report::AlignStats> =
                 contig_mm.get(&pk).unwrap_or(&no_mm);
@@ -1290,8 +1285,8 @@ pub(super) fn assemble_and_write_contigs<HS: std::hash::BuildHasher + Sync>(
             let n_contigs_for_pair = contigs.len();
             let pair_has_junction = contigs.iter().any(|c| c.junction_pos.is_some());
             for (i, c) in contigs.iter().enumerate() {
-                // The contig as written: 5'->3' where its junction reads a 5' partner (audit 7
-                // C7-062; `frame`). The sequence, `junction=`, `junction_interval=` and the novel
+                // The contig as written: 5'->3' where its junction reads a 5' partner
+                // (`frame`). The sequence, `junction=`, `junction_interval=` and the novel
                 // runs below are in it; every count is frame-free.
                 let cf =
                     super::frame::ContigFrame::new(geometry.contig(pk, i).five_prime, c.seq.len());
@@ -1326,8 +1321,8 @@ pub(super) fn assemble_and_write_contigs<HS: std::hash::BuildHasher + Sync>(
                     .and_then(|v| v.get(i))
                     .copied()
                     .unwrap_or_default();
-                // All from the shared measurement — this used to call spanning_molecules
-                // again, a third derivation of numbers a filter now depends on.
+                // All from the shared measurement, not a further call to spanning_molecules: a
+                // filter depends on these numbers, and a third derivation could disagree.
                 // The number this contig REPORTS as `n_span=`. For the contig representing a
                 // junction, that is the junction's pair-wide union (the junction TSV's
                 // `n_spanning`); otherwise the contig's own count. Display only: the verdict
@@ -1435,13 +1430,13 @@ pub(super) fn assemble_and_write_contigs<HS: std::hash::BuildHasher + Sync>(
                     ),
                 };
                 // 1 when the second pass's extension would have moved this contig's walls or
-                // interval (EVB-4): the interval above and the verdict read it as assembled.
+                // interval: the interval above and the verdict read it as assembled.
                 let moved = match c.junction_pos {
                     None => "none",
                     Some(_) if geometry.moved_by_extension(pk, i) => "1",
                     Some(_) => "0",
                 };
-                // The contig this one is the reciprocal twin of (C7-008), `none` otherwise.
+                // The contig this one is the reciprocal twin of, `none` otherwise.
                 let twin_of = c
                     .twin_of
                     .map_or_else(|| "none".to_string(), |t| t.to_string());
@@ -1526,10 +1521,10 @@ mod call_row_tests {
     use super::*;
     use crate::fusions::filters::JunctionVerdict;
 
-    /// `filter_reason` names the REPRESENTATIVE junction's own rejection (docs audit A5-34): the
-    /// junction the row's vaf, contig_mm_*, panel_unique_arm and the breakpoints TSV describe. It
-    /// named junction 0 (most spanning fragments), which the representative need not be, so a
-    /// rejected row's reason and its measurements could describe two junctions.
+    /// `filter_reason` names the REPRESENTATIVE junction's own rejection: the junction the row's
+    /// vaf, contig_mm_*, panel_unique_arm and the breakpoints TSV describe. Junction 0 (most
+    /// spanning fragments) need not be the representative, so naming it could make a rejected
+    /// row's reason and its measurements describe two junctions.
     #[test]
     fn filter_reason_is_the_representative_junctions_own_rejection() {
         let v = [
@@ -1547,7 +1542,7 @@ mod call_row_tests {
         let f = FilterSet::from_contigs(v.len(), 0);
         assert_eq!(filter_reason(&f, Some(&v), Some(1)), "mismatch");
         assert_eq!(filter_reason(&f, Some(&v), Some(0)), "lowfrag");
-        // No representative (no eligible junction): the dominant junction, as before.
+        // No representative (no eligible junction): the dominant junction.
         assert_eq!(filter_reason(&f, Some(&v), None), "lowfrag");
     }
 
@@ -1893,10 +1888,10 @@ mod call_row_tests {
         )
     }
 
-    /// A bridged-only row is described by ONE bridge, its strongest (docs audit A5-16): its
-    /// `supporting_fragments` is that bridge's fragments, like `bridge_molecules` and `bridge_span`.
-    /// It was the first bridge's (lowest BR number), so a row could put one bridge's fragments
-    /// beside another's molecules. Every bridge stays listed in `bridge_ids`.
+    /// A bridged-only row is described by ONE bridge, its strongest: its `supporting_fragments`
+    /// is that bridge's fragments, like `bridge_molecules` and `bridge_span`, so a row never puts
+    /// one bridge's fragments (say the first, lowest BR number) beside another's molecules. Every
+    /// bridge stays listed in `bridge_ids`.
     #[test]
     fn a_bridged_rows_support_is_its_strongest_bridges() {
         let (gn, gc) = names();
@@ -2072,7 +2067,7 @@ mod seam_tests {
             .collect()
     }
 
-    /// Audit 8 G3-5: a seam names the two contigs whose ends overlap, whatever happened to the
+    /// A seam names the two contigs whose ends overlap, whatever happened to the
     /// pair's contig list after assembly. Here a reciprocal twin was inserted after contig 0, so
     /// the seam recorded between contigs 1 and 2 as assembled now lies between 2 and 3; every
     /// written row's left contig must end with its right contig's first k-1 bases.
@@ -2114,7 +2109,7 @@ mod seam_tests {
         }
     }
 
-    /// Audit 8 G3-5: a seam whose contig repooling rebuilt is marked, with no ordinal for the
+    /// A seam whose contig repooling rebuilt is marked, with no ordinal for the
     /// rebuilt side, never re-pointed at the contig now at that position; a seam whose left
     /// contig the second pass extended past the join is marked `end_extended`.
     #[test]
@@ -2152,7 +2147,7 @@ mod seam_tests {
         );
     }
 
-    /// Audit 7 C7-062: a seam names its contigs as WRITTEN. With either contig written reverse-
+    /// A seam names its contigs as WRITTEN. With either contig written reverse-
     /// complemented (its junction reads both genes antisense), `left_rc`/`right_rc` say which of
     /// the written contigs is reverse-complemented for the left's tail to meet the right's head,
     /// and that holds on the written sequences.

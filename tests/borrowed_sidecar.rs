@@ -1,10 +1,10 @@
-//! Audit 7 D4-2: the named-tail certificate scans the reference's nuclear primary contigs
+//! The named-tail certificate scans the reference's nuclear primary contigs
 //! (chr1-22, X, Y or 1-22, X, Y). A reference with none of them (contigs named by accession or
-//! scaffold) gives it nothing to scan, and an empty scan used to PASS every tail it had to
-//! search for. The positions-sidecar builder already refuses such a genome; the way around it was
-//! a sidecar built from a differently named FASTA, which the identity check only warned about.
+//! scaffold) gives it nothing to scan, and an empty scan would PASS every tail it had to
+//! search for. The positions-sidecar builder refuses such a genome; a sidecar built from a
+//! differently named FASTA would be the way around it.
 //!
-//! Now: breakend naming refuses a reference without primary contigs at startup, and an input
+//! So breakend naming refuses a reference without primary contigs at startup, and an input
 //! that shares no contig name with the others (the positions sidecar with anything, or any
 //! artifact with `--reference`) is refused like a naming mismatch. Synthetic sequence throughout.
 #[allow(dead_code)]
@@ -192,7 +192,7 @@ fn naming_refuses_a_reference_without_primary_contigs_at_startup() {
 
 /// With naming and chaining off the certificate never runs, but the borrowed sidecar still shares
 /// no contig name with the index, the filter, `--reference` or the BAM: refused by the identity
-/// check (it used to be a warning), before the index loads.
+/// check, before the index loads.
 #[test]
 fn a_borrowed_sidecar_sharing_no_contig_name_is_refused() {
     let fx = fixture();

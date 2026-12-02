@@ -1,8 +1,6 @@
-//! Every passing junction of a gene pair, in every pair-level view (audit 6 C6-023).
+//! Every passing junction of a gene pair, in every pair-level view.
 //!
-//! A pair with two passing junctions used to be described by one of them, chosen by two rules:
-//! the call card took the strongest, the breakpoints TSV, the report's modal block and the VAF
-//! anchor the one whose alignment-derived estimates spread least. Now the card and the
+//! A pair with two passing junctions is not described by one of them: the card and the
 //! breakpoints TSV list every passing junction, strongest first, labelled with the VCF's events;
 //! the calls TSV (one row per pair) says how many there are; and the order reads no alignment.
 //!
@@ -674,8 +672,8 @@ fn every_passing_junction_is_on_the_card_and_in_the_breakpoints_tsv() {
             );
         } else {
             // The stripped copy has no alignment, so no breakpoint estimate: NA on both sides of
-            // both junctions, which is what makes the nearness checks above vacuous here (audit 7
-            // C7-110), so it is asserted rather than assumed.
+            // both junctions, which is what makes the nearness checks above vacuous here, so it
+            // is asserted rather than assumed.
             assert!(
                 v.bp_rows.iter().all(|r| r.2 == "NA" && r.3 == "NA"),
                 "the stripped copy has no estimates: {:?}",
@@ -809,7 +807,7 @@ fn each_passing_junction_has_its_own_vaf() {
     }
 }
 
-/// VAF is written on a call's records only (audit 6, C6-026; Mark's decision). With the support
+/// VAF is written on a call's records only. With the support
 /// floor out of reach every junction is rejected (`lowfrag`), yet the VAF pass still measures
 /// each pair's representative junction (the VAF TSV has its row, with a VAF): its VCF records,
 /// written as judged candidates, carry no `KS_VAF`/`KS_VAF_CI`, and their `VF`/`AF` sample

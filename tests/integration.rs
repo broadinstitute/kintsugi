@@ -557,7 +557,7 @@ fn junction_fixture_span() -> String {
 /// bcl-convert style, so a FASTQ written with these names carries the same molecules.
 ///
 /// The four reads are byte-identical — one footprint — so the UMI is what makes them four
-/// molecules. Assembly coverage counts OBSERVATIONS, one molecule read from one end (C6-010):
+/// molecules. Assembly coverage counts OBSERVATIONS, one molecule read from one end:
 /// four untagged copies of one read are ONE observation (one molecule by footprint, the identity
 /// every molecule count already used, read from one end) and would assemble nothing.
 fn junction_fixture_qname(i: usize) -> String {
@@ -646,21 +646,19 @@ fn build_two_isoform_fusion_fixture_umi(
         // least MIN_KMER_COVERAGE = 2 observations), but only the strong one clears a threshold
         // set between them.
         //
-        // STAGGERED STARTS, and the stagger is load-bearing. These used to be byte-identical
-        // copies of one sequence, which place at one contig offset — positionally ONE molecule
-        // however many records there are. That was invisible while `--min-contig-molecules`
-        // counted `n_span` (records), and made every contig `lowfrag` the moment the floor
-        // moved to independent molecules. A fixture whose "8 fragments" are 8 copies cannot
-        // test a support floor; it tests a record count.
+        // STAGGERED STARTS, and the stagger is load-bearing. Byte-identical copies of one sequence
+        // place at one contig offset — positionally ONE molecule however many records there are —
+        // and the floor counts independent molecules. A fixture whose "8 fragments" are 8 copies
+        // cannot test a support floor; it tests a record count.
         //
         // 4 apart because `DUP_WINDOW` is 2 and grouping is single-linkage: a 1 bp stagger
-        // would chain every read into one group and reproduce the original problem. Strong: two
+        // would chain every read into one group, one molecule again. Strong: two
         // records per start, 8 records, 4 independent molecules; weak: one record per start, 2
         // records, 2. The two records at a start are copies of one read (one footprint; with a
         // tag, the same tag at the same start), and assembly coverage counts observations, one
-        // molecule read from one end (C6-010): copies collapse, so the first 4 bases, which only
+        // molecule read from one end: copies collapse, so the first 4 bases, which only
         // the first start's records carry, are not assembled and each contig begins at its
-        // second start. The weak junction's two records used to share one start: one
+        // second start. The weak junction's two records must not share one start: that is one
         // observation, which assembles nothing.
         for (tag, s, n) in [("s", &strong, 8), ("w", &weak, 2)] {
             for i in 0..n {
@@ -830,7 +828,7 @@ fn build_junction_fixture_inner(
     (index, bam_path)
 }
 
-/// Audit 7 C7-103: the mismatch ceiling end to end, on a contig with a NONZERO rate, both sides
+/// The mismatch ceiling end to end, on a contig with a NONZERO rate, both sides
 /// of it, no branch. The junction fixture plus a fifth molecule carrying one substitution: the
 /// consensus is the four clean ones', so the contig's mm_rate R is above 0; `--max-contig-mm-rate
 /// R` admits it (the ceiling admits its exact value) and a ceiling just below R rejects it
@@ -916,7 +914,7 @@ fn the_mismatch_ceiling_admits_its_value_and_rejects_below_it_end_to_end() {
     );
 }
 
-/// Audit 7 C7-104: `highdup` end to end. The junction read six times, five copies of one
+/// `highdup` end to end. The junction read six times, five copies of one
 /// molecule (one UMI) and one of another: two molecules among six spanning records, `dup_ratio`
 /// = 1 - 2/6 = 0.6667 (the assembler counts the two observations, so the contig assembles). A
 /// ceiling of 0.5 rejects the contig `highdup`, 0.8 admits it, and the default (1.0) never
@@ -1115,7 +1113,7 @@ fn fusion_junction_contig_assertions(
     };
 
     // Coherence is a CONTIG filter that TAGS. The row must survive with its measurements
-    // intact — this filter used to drop the pair entirely, which left nothing to inspect.
+    // intact — dropping the pair would leave nothing to inspect.
     let coh = run_ceiling("coh", "--min-coherent-fragments", "1000000");
     assert!(
         coh.contains("contig_filter=lowcoherence"),
@@ -1216,9 +1214,9 @@ fn fusion_junction_contig_assertions(
     );
 }
 
-// ── Reverse-strand breakpoint invariance (audit refutation) ───────────────────
+// ── Reverse-strand breakpoint invariance ───────────────────
 //
-// An external audit claimed the fusion breakpoint math is wrong for reverse-strand
+// A plausible-looking claim is that the fusion breakpoint math is wrong for reverse-strand
 // reads: that `record.seq()` returns the reverse complement of the reference for a
 // 0x10 read, so adding in-read k-mer offsets to `record.pos()` points the wrong way,
 // and that flag 0x10 is never consulted.
@@ -1235,7 +1233,7 @@ fn fusion_junction_contig_assertions(
 // spanning read (the faithful on-disk representation of a read at a given locus,
 // whatever strand it came from) is run once as a forward record (flags 0) and once as a
 // reverse record (flags 0x10). The emitted breakpoints must be identical AND land on the
-// known junction coordinate. If the audit's claimed bug were real, the 0x10 run would
+// known junction coordinate. If the claim were true, the 0x10 run would
 // produce a different (smeared/shifted) breakpoint.
 #[test]
 fn fusions_reverse_strand_breakpoint_invariant() {
@@ -1295,12 +1293,10 @@ fn fusions_reverse_strand_breakpoint_invariant() {
     //   breakpoint_a = pos + last_a + k  = 150 + 7 + 23 = 180
     //   breakpoint_b = pos + first_b     = 150 + 30      = 180
     //
-    // These are 0-BASED. They were 181 while `SpanningReadData.pos` held `record.pos() + 1`,
-    // which made spanning-read estimates 1-based while concordant-mate estimates (from
-    // `SingleGeneReadData`, always 0-based) were not — the two sources feed the same estimate
-    // vector, so the mixed origin added a systematic 1 bp of spread. Both are now 0-based, which
-    // is also the origin the VAF path already assumed (`derive_junction_anchor` fetches with
-    // these values and compares them against `record.pos()`/`cigar().end_pos()`).
+    // These are 0-BASED, as are the concordant-mate estimates (`SingleGeneReadData`): the two
+    // sources feed the same estimate vector, so a mixed origin would add a systematic 1 bp of
+    // spread. 0-based is also the origin the VAF path assumes (`derive_junction_anchor` fetches
+    // with these values and compares them against `record.pos()`/`cigar().end_pos()`).
     let read_seq: Vec<u8> = bcr[50..80]
         .bytes()
         .chain(abl1[0..30].bytes())
@@ -1370,7 +1366,7 @@ fn fusions_reverse_strand_breakpoint_invariant() {
         "forward-strand breakpoints must equal the known junction at {EXPECTED_BP}"
     );
     // The reverse-strand read is byte-identical reference-forward SEQ at the same pos,
-    // so it must yield the identical, correct breakpoints — the audit's claimed
+    // so it must yield the identical, correct breakpoints — the claimed
     // strand-dependent breakage does not exist.
     assert_eq!(
         rev, fwd,
@@ -2027,8 +2023,8 @@ fn an_output_that_cannot_be_written_fails_the_run() {
         }
     }
 
-    // Every write to /dev/full fails with ENOSPC. Before, the buffered writer's final flush
-    // happened in `Drop`, which discards the error, and the run exited 0.
+    // Every write to /dev/full fails with ENOSPC. A final flush left to
+    // `Drop` would discard the error, and the run would exit 0.
     #[cfg(target_os = "linux")]
     {
         let full = run(Path::new("/dev/full"));
@@ -2114,8 +2110,7 @@ fn fusions_threads_deterministic() {
 /// The HTML report's metric explorer plots CONTIGS, so the report must actually carry a
 /// per-contig array — and each point must carry metrics measured on its own contig.
 ///
-/// There was no test over the HTML report at all, so the whole embedded-JSON path was
-/// unexercised: the report is generated by a code path no other output shares, and a
+/// The report is generated by a code path no other output shares, and a
 /// serialisation change or an empty array renders as a normal-looking page with an empty
 /// plot. That is exactly the "test suite passes while the bug is live" shape — an empty
 /// scatter looks like a quiet sample, not like a broken report.
@@ -2226,13 +2221,12 @@ fn fusions_html_report_carries_per_contig_points() {
             c["n_placed"].is_i64(),
             "placed-fragment count is the denominator the span count is read against"
         );
-        // Every field the report's contig table reads must be present, or the cell renders
-        // as `undefined` in a page that otherwise looks fine. The column list in
-        // `fusion_report_template.html` (`COLS`) and this list are the same contract.
-        // Every per-contig measurement the report renders. Kept in step with the FASTA
-        // header deliberately: three separate times a metric was added to the FASTA and
-        // never reached the report, so the one view built for comparing metrics could not
-        // show the metric being compared. This list is that contract.
+        // Every field the report's contig table reads must be present, or the cell renders as
+        // `undefined` in a page that otherwise looks fine. The column list in
+        // `fusion_report_template.html` (`COLS`) and this list are the same contract. Every
+        // per-contig measurement the report renders. Kept in step with the FASTA header
+        // deliberately: a metric added to the FASTA that never reached the report would leave the
+        // one view built for comparing metrics unable to show it. This list is that contract.
         for k in [
             "contig_idx",
             "contig_filter",
@@ -2260,9 +2254,7 @@ fn fusions_html_report_carries_per_contig_points() {
                  the minimum-fragment threshold gates on"
             );
             // Duplicate grouping is derived from the same molecule set as n_span, so it
-            // must be present exactly where n_span is. The FASTA carried these before the
-            // report did — a gap that made the metric unusable in the one view built for
-            // comparing metrics.
+            // must be present exactly where n_span is.
             assert!(
                 c["n_span_dedup"].is_i64(),
                 "a junction contig must report its deduplicated molecule count: {c}"
@@ -2290,10 +2282,9 @@ fn fusions_html_report_carries_per_contig_points() {
 /// A Junction-calls row must report ITS OWN contig's verdict, not its pair's rollup.
 ///
 /// `FilterSet::from_contigs` is any-pass: one qualifying contig makes the whole pair read PASS.
-/// The report's junction table displayed that rollup in its `verdict` column, so every weak
-/// isoform of a strong pair was labelled PASS — while the pileup, reading the per-contig verdict
-/// for the very same contig, said `lowfrag`. Clicking a row moved the reader from one panel's
-/// answer to the other's with no sign that either had changed subject.
+/// Displaying that rollup in the junction table's `verdict` column would label every weak
+/// isoform of a strong pair PASS — while the pileup, reading the per-contig verdict for the
+/// very same contig, says `lowfrag`.
 ///
 /// The threshold below is set ABOVE this contig's spanning count deliberately: with everything
 /// PASS the assertion cannot tell a correct per-contig verdict from an inherited rollup that
@@ -2405,12 +2396,9 @@ fn fusions_junction_row_verdict_is_its_own_contigs() {
 /// Breakpoint statistics must be computed on EVERY run, not only when a flag that displays
 /// them was passed.
 ///
-/// They used to be gated on the consensus filters (`--max-breakpoint-std` and friends) plus
-/// the output flags. Those filters are gone, but `reorient_five_prime_three_prime` still
-/// reads `gene_a_is_5prime` from these stats on every run — so gating them on an output flag
-/// would make the reported PARTNER ORDER depend on which outputs were requested. That is the
-/// same coupling junction-first calling removed for the call set: a run's answer must not
-/// change because a display flag was or was not passed.
+/// `reorient_five_prime_three_prime` reads `gene_a_is_5prime` from these stats on every run — so
+/// gating them on an output flag would make the reported PARTNER ORDER depend on which outputs were
+/// requested: a run's answer must not change because a display flag was or was not passed.
 #[test]
 fn fusions_breakpoint_stats_are_computed_without_any_output_flag() {
     let dir = TempDir::new().unwrap();
@@ -2591,16 +2579,16 @@ fn build_fusion_index_panel_unique_genes_exempts_repeat_embedded_gene() {
 
 /// Breakpoint estimates must not depend on gene_index numbering.
 ///
-/// `gene_a`/`gene_b` are just gene_index order, which an index rebuild renumbers — but the
-/// concordant-pair fallback in `compute_breakpoint_stats` used to key its junction-facing
-/// alignment edge on that label (gene-A => aln_end, gene-B => aln_start). Renumbering then
-/// handed the SAME gene's mates the opposite edge, throwing those estimates ~a read length
+/// `gene_a`/`gene_b` are just gene_index order, which an index rebuild renumbers — so the
+/// concordant-pair fallback in `compute_breakpoint_stats` must not key its junction-facing
+/// alignment edge on that label (gene-A => aln_end, gene-B => aln_start). Renumbering would then
+/// hand the SAME gene's mates the opposite edge, throwing those estimates ~a read length
 /// off the junction and inflating the breakpoint std — enough to flip a borderline call
 /// across the consensus gate on byte-identical reads, purely from swapping two gene indices.
 ///
 /// Builds the SAME panel twice, differing ONLY in which of the two chromosome names each gene's
 /// sequence carries (genes are numbered in a fixed chromosome order, so that is what assigns
-/// gene_index; the FASTA's own order no longer does, audit 7 C7-062), runs the same reads through
+/// gene_index; the FASTA's own order does not), runs the same reads through
 /// both (each BAM naming its build's chromosomes), and requires each gene's breakpoint/std to be
 /// identical.
 ///
@@ -2856,14 +2844,15 @@ fn write_fasta_1seq(dir: &Path, file: &str, name: &str, seq: &str) -> std::path:
 /// A k-mer shared by two genes on ONE chromosome must not be re-claimed as a UNIQUE k-mer
 /// by a gene on a LATER chromosome.
 ///
-/// The extraction loop marked within-chromosome cross-gene collisions `MULTI_GENE` and then
-/// pruned them from the per-chromosome map *before* merging into the global one, so the
-/// global map never learned the k-mer was ambiguous. The next chromosome's gene hit
-/// `or_insert` and took sole ownership — a paralog k-mer became a genuine-looking unique
-/// anchor for an unrelated gene, and every read carrying it voted for that gene.
+/// Were within-chromosome cross-gene collisions (`MULTI_GENE`) pruned from the per-chromosome
+/// map *before* merging into the global one, the global map would never learn the k-mer is
+/// ambiguous, and the next chromosome's gene would take sole ownership — a paralog k-mer would
+/// become a genuine-looking unique anchor for an unrelated gene, and every read carrying it would
+/// vote for that gene.
 ///
-/// Fixture: `SHARED` appears in GENE_A and GENE_B on chr1, and is the ENTIRE body of GENE_C
-/// on chr2. Correct behaviour leaves GENE_C with zero k-mers; the bug gives it all of them.
+/// Fixture: `SHARED` appears in GENE_A and GENE_B on chr1, and is the ENTIRE body of GENE_C on
+/// chr2. Correct behaviour leaves GENE_C with zero k-mers; pruning before the merge gives it all of
+/// them.
 #[test]
 fn fusion_index_ambiguous_kmers_are_not_reclaimed_on_a_later_chromosome() {
     let dir = TempDir::new().unwrap();
@@ -2958,8 +2947,8 @@ fn fusion_index_ambiguous_kmers_are_not_reclaimed_on_a_later_chromosome() {
 
 /// An annotation whose contig naming disagrees with the reference (Ensembl `1` vs UCSC
 /// `chr1`) must fail loudly. The extraction loop iterates FASTA contigs and skips those
-/// carrying no genes, so a total mismatch previously produced a structurally valid index
-/// with zero k-mers on a green run — and nothing downstream noticed.
+/// carrying no genes, so a total mismatch would otherwise produce a structurally valid index
+/// with zero k-mers on a green run — and nothing downstream would notice.
 #[test]
 fn fusion_index_rejects_annotation_fasta_contig_mismatch() {
     let dir = TempDir::new().unwrap();
@@ -3169,9 +3158,9 @@ fn an_empty_panel_gene_fails_the_build_unless_waived() {
 }
 
 /// The `--genes` panel is read to its last line or not at all. A byte that is not UTF-8 (a
-/// Latin-1 accent in a comment) or a read error used to end the panel at that line, silently:
-/// every later gene was absent from the index while `genes_file_sha256` certified the whole
-/// file. The build now fails naming the file and the line; a clean panel builds as before.
+/// Latin-1 accent in a comment) or a read error must not end the panel at that line silently
+/// (every later gene absent from the index while `genes_file_sha256` certifies the whole file).
+/// The build fails naming the file and the line; a clean panel builds.
 #[test]
 fn a_panel_file_that_is_not_utf8_fails_the_build_naming_the_line() {
     let dir = TempDir::new().unwrap();
@@ -3271,7 +3260,7 @@ fn index_table_rows(index: &Path, table: &str) -> Vec<String> {
 /// caller's tie-breaker wherever two genes score equally, and the fingerprint hashes the gene
 /// table in index order, so neither may depend on hash-map iteration order (seeded per process),
 /// on the thread count, or on the order of the annotation's rows. Genes are numbered by
-/// chromosome in a fixed order (1-22, X, Y, M, then by name; not the FASTA's, audit 7 C7-062),
+/// chromosome in a fixed order (1-22, X, Y, M, then by name; not the FASTA's),
 /// then start, end and name.
 #[test]
 fn rebuilding_an_index_from_the_same_inputs_gives_the_same_index() {
@@ -3635,22 +3624,18 @@ fn min_distinct_starts_rejects_a_contig_whose_molecules_share_one_start() {
 /// The contigs FASTA and the junction TSV must report the SAME spanning count for the contig
 /// that represents a junction.
 ///
-/// They did not. `junction_calls` merges contigs that are one junction assembled twice and
-/// reports `n_spanning` as the union over them; the junction verdict used that, while the
-/// FASTA's per-contig verdict used the representative contig's own share. So a junction split
-/// by assembly jitter could clear `--min-contig-molecules` as a junction and fail it as a
-/// contig — the pair rollup said PASS and no contig in the FASTA did. Several comments claimed
-/// the two "cannot disagree about which contigs are calls".
-///
-/// The symptom: a true fusion passing the junction gate with no PASSing contig. This
-/// asserts the invariant those comments assert, which nothing checked.
+/// `junction_calls` merges contigs that are one junction assembled twice and reports
+/// `n_spanning` as the union over them. Were the junction verdict to use that while the FASTA's
+/// per-contig verdict used the representative contig's own share, a junction split by assembly
+/// jitter could clear `--min-contig-molecules` as a junction and fail it as a contig: a true
+/// fusion passing the junction gate with no PASSing contig. This asserts the invariant.
 ///
 /// LIMITATION, stated because it would otherwise read as a regression guard it is not: this
 /// fixture assembles each junction into ONE contig (`n_contigs_merged = 1`), so the union and
-/// the contig's own share are equal and the test passes with the fix reverted. It guards the
+/// the contig's own share are equal and the test cannot see them diverge. It guards the
 /// contract — any future divergence on data that does merge fails here — but the merged
 /// path itself is not exercised by a fixture. Constructing a fixture where the assembler
-/// splits one junction in two needs a coverage cliff mid-contig and was not attempted.
+/// splits one junction in two needs a coverage cliff mid-contig and is not built.
 #[test]
 fn the_fasta_and_the_junction_tsv_agree_on_a_junction_s_spanning_count() {
     let dir = TempDir::new().unwrap();
@@ -3818,10 +3803,10 @@ fn build_unplaced_mate_fixture(dir: &Path) -> (std::path::PathBuf, std::path::Pa
 /// A mate that reached the evidence set but did not place on the contig must still reach the
 /// report, with its sequence and SAM record.
 ///
-/// `report_reads` admits records by QNAME rather than by locus, so this read was always in
-/// memory; `align_mate` returned `None` for it and it was dropped, leaving the detail panel
-/// showing a single read where a pair had been clicked. Only `n_unaln` recorded that anything
-/// was missing, and nothing carried the read itself.
+/// `report_reads` admits records by QNAME rather than by locus, so this read is in memory
+/// even though `align_mate` returns `None` for it; dropping it would leave the detail panel
+/// showing a single read where a pair had been clicked, with only `n_unaln` recording that
+/// anything was missing.
 #[test]
 fn a_mate_that_does_not_place_still_reaches_the_report() {
     let dir = TempDir::new().unwrap();
@@ -3888,16 +3873,12 @@ fn a_mate_that_does_not_place_still_reaches_the_report() {
 /// The report and the contigs FASTA must agree, per contig, on every number a verdict is made
 /// from — and on the verdict itself.
 ///
-/// This is the invariant that kept breaking. The report used to re-derive `ContigEvidence` for
-/// itself: its own `spanning_molecules` call, its own `dedup_molecules`, its own
-/// `footprint_diversity`, its own `longest_gene_run` — the same formulas over the same inputs,
-/// written twice. Twice that produced a visible contradiction: a junction row reading PASS whose
-/// pileup read `lowfrag`, and a junction passing the gate while its representative contig failed.
-/// Both were "two computations that were supposed to agree, and didn't".
-///
-/// They now come from one measurement handed to the report, so a divergence is no longer
-/// something correctness of both copies has to prevent. This test asserts the join is exact
-/// rather than approximately right, and would have caught either historical bug.
+/// The report does not re-derive `ContigEvidence` for itself (its own `spanning_molecules`,
+/// `dedup_molecules`, `footprint_diversity`, `longest_gene_run`): the same formulas over the
+/// same inputs, written twice, can contradict each other visibly (a junction row reading PASS
+/// whose pileup reads `lowfrag`, a junction passing the gate while its representative contig
+/// fails). The numbers come from one measurement handed to the report; this test asserts the
+/// join is exact rather than approximately right.
 /// `--fusion-repool-flips` must be INERT on a pool nothing contradicts.
 ///
 /// The flag rebuilds contigs, and every verdict downstream is computed from them, so the failure
@@ -4084,8 +4065,8 @@ fn the_report_and_the_fasta_agree_on_every_contig() {
     type FastaView = (String, String, String, String, String, String, String);
     let mut fasta: std::collections::HashMap<usize, FastaView> = std::collections::HashMap::new();
     // Gene-label flips are emitted twice -- into the FASTA header, which the benchmark harness
-    // reads, and into the report, which a human reads. Two emissions of one measurement is the
-    // shape that has diverged here before, so they are compared.
+    // reads, and into the report, which a human reads. Two emissions of one measurement can
+    // diverge, so they are compared.
     let mut flip_hdr: std::collections::HashMap<usize, String> = std::collections::HashMap::new();
     for line in std::fs::read_to_string(&fa).unwrap().lines() {
         if !line.starts_with('>') {
@@ -4110,13 +4091,11 @@ fn the_report_and_the_fasta_agree_on_every_contig() {
                 // Read-vs-contig agreement, a FILTER INPUT (--max-contig-mm-rate).
                 //
                 // SCOPE, because this is narrower than it looks: it compares the FASTA against
-                // the report`s per-contig SUMMARY rows. The divergence fixed alongside this test
-                // was in the PILEUP`s `mm` (REPORT.align[pair][i].mm) -- the number the contig
-                // header and fragment panel render, which showed `0.0440 over 5 read(s)` where
-                // the caller had `0.00364 over 4`. The two are built by different paths, so this
-                // assertion does NOT cover that one: pointing the pileup lookup at the wrong
-                // contig (`v.first()`) leaves this test green. The pileup-level assertion is
-                // still missing.
+                // the report`s per-contig SUMMARY rows. The PILEUP`s `mm`
+                // (REPORT.align[pair][i].mm) -- the number the contig header and fragment panel
+                // render -- is built by a different path, so this assertion does NOT cover it:
+                // pointing the pileup lookup at the wrong contig (`v.first()`) leaves this test
+                // green. The pileup's `mm` is checked below.
                 kv("mm_reads="),
                 kv("mm_ambig="),
             ),
@@ -4175,11 +4154,11 @@ fn the_report_and_the_fasta_agree_on_every_contig() {
 
     // ---- the PILEUP`s mm: what the contig header and the fragment panel actually render ----
     //
-    // A DIFFERENT PATH from the summary rows above, and the one that was wrong. `Pileup::mm` used
-    // to be recomputed here by `contig_align_stats` over a read set the report rebuilt itself, so
-    // it could print a rate above the ceiling, over a different read count, for a contig the
-    // caller had measured under it and passed -- a reader compares the printed rate against the threshold
-    // and concludes the filter ignored itself. It is now the caller`s own AlignStats, threaded in.
+    // A DIFFERENT PATH from the summary rows above. Recomputed by `contig_align_stats` over a
+    // read set the report rebuilt itself, `Pileup::mm` could print a rate above the ceiling, over
+    // a different read count, for a contig the caller had measured under it and passed -- a
+    // reader compares the printed rate against the threshold and concludes the filter ignored
+    // itself. It is the caller`s own AlignStats, threaded in.
     //
     // Keyed on `contig_idx` (the caller`s ordinal), never on a position in this list: the report
     // keeps a SUBSET of the caller`s contigs, so a list position selects another contig`s stats.
@@ -4206,7 +4185,7 @@ fn the_report_and_the_fasta_agree_on_every_contig() {
             );
             // The rows and the number above them describe different populations: the pileup
             // draws every fragment that FITS the contig, `mm` covers only the ones this contig
-            // WON. Each row now carries which side it is on, and the header carries the count
+            // WON. Each row carries which side it is on, and the header carries the count
             // -- taken before the MAX_ALIGNED cut, so it may exceed what is drawn but can never
             // fall short of it.
             let frags = p["frags"].as_array().expect("frags");
@@ -4284,17 +4263,17 @@ fn the_report_and_the_fasta_agree_on_every_contig() {
 ///
 /// This is the case the untagged test above cannot reach. `ContigEvidence::independent` takes the
 /// smaller of `n_footprints` and the tag count, and on untagged data there is no tag count, so
-/// `independent() == n_footprints` and a site reading either one looks correct. The report DID
-/// read `n_footprints` — for two releases, while the caller read `independent()` — and every
-/// fixture here was untagged, so the consistency test above stayed green throughout.
+/// `independent() == n_footprints` and a site reading either one looks correct. A report
+/// reading `n_footprints` while the caller reads `independent()` would pass every untagged
+/// fixture, so the consistency test above cannot see it.
 ///
 /// One shared `RX` across records that stagger to four footprints separates them: position says
 /// 4, the tag says 1 molecule copied four times, `independent()` says 1. With the floor at 4 the
 /// caller rejects the contig, and a report reading `n_footprints` would show it as PASS.
 /// The shape found in a real library: one PCR family spanning a chimeric junction, its UMI in the read NAMES
 /// (`:GGT+CAA` / `:CAA+GGT`, one duplex molecule seen from both strands) and no `RX` tag
-/// anywhere. Until the QNAME fallback existed this data scored `n_umis=NA`, the one molecule
-/// counted as several footprints, and a support floor met by duplicates passed a false
+/// anywhere. Without the QNAME fallback this data would score `n_umis=NA`, the one molecule
+/// would count as several footprints, and a support floor met by duplicates would pass a false
 /// positive built out of one physical fragment.
 #[test]
 fn a_qname_umi_collapses_a_pcr_family_the_footprints_overcount() {
@@ -4313,7 +4292,7 @@ fn a_qname_umi_collapses_a_pcr_family_the_footprints_overcount() {
         "--min-supporting-fragments",
         "1",
         // A floor the FOOTPRINTS clear (the strong junction staggers to 4) and one distinct
-        // duplex molecule cannot. The verdict flipping to lowfrag IS the fix.
+        // duplex molecule cannot. The verdict reading lowfrag is the point.
         "--min-contig-molecules",
         "2",
         "--fusion-contigs-output",
@@ -4379,7 +4358,7 @@ fn the_report_and_the_fasta_agree_when_the_umi_undercuts_the_footprints() {
         html.to_str().unwrap(),
     ]);
 
-    // The FASTA's verdict per contig, plus the two counts that must now disagree with each other.
+    // The FASTA's verdict per contig, plus the two counts that must disagree with each other.
     let mut fasta: std::collections::HashMap<usize, (String, String, String)> =
         std::collections::HashMap::new();
     for line in std::fs::read_to_string(&fa).unwrap().lines() {
@@ -4442,9 +4421,9 @@ fn the_report_and_the_fasta_agree_when_the_umi_undercuts_the_footprints() {
 /// The report and the junction TSV must describe the SAME junctions — same isoform indices,
 /// same representative contigs, same breakpoint columns.
 ///
-/// The report used to build its own junction set with a second `junction_calls` call. This
-/// asserts the two agree now that there is one set, and would catch a report that merged
-/// junctions differently or numbered its isoforms differently from the TSV the benchmark reads.
+/// The report and the TSV share one junction set. This asserts the two agree, and would catch a
+/// report that merged junctions differently or numbered its isoforms differently from the TSV the
+/// benchmark reads.
 ///
 /// SCOPE — read before trusting this to cover the 5'->3' swap, because it does NOT.
 /// `junction_calls` takes the gene loci as arguments and `modal_breakpoints` attributes sides by
@@ -4455,9 +4434,9 @@ fn the_report_and_the_fasta_agree_when_the_umi_undercuts_the_footprints() {
 /// `NA`, so the breakpoint assertions below compare "NA" to "NA". Inverting the swap in
 /// `write_fusion_html_report` leaves this test green; that was checked, not assumed.
 ///
-/// What it does cover is the junction-set join, which is the part that was actually duplicated.
-/// Covering the swap needs a fixture with a reoriented pair AND `bp_a != bp_b` — worth building
-/// if the swap ever changes, and dishonest to imply is covered until then.
+/// What it does cover is the junction-set join, which is the part a second computation would
+/// duplicate. Covering the swap needs a fixture with a reoriented pair AND `bp_a != bp_b` — worth
+/// building if the swap ever changes, and dishonest to imply is covered until then.
 #[test]
 fn the_report_and_the_junction_tsv_describe_the_same_junctions() {
     let dir = TempDir::new().unwrap();
@@ -4535,8 +4514,8 @@ fn the_report_and_the_junction_tsv_describe_the_same_junctions() {
     );
 }
 
-/// The chimera-background statistics are diagnostics, not deliverables (audit 7 C7-015, Mark's
-/// option C): `expected_background` and `enrichment` are not in the calls TSV and `score` is not
+/// The chimera-background statistics are diagnostics, not deliverables:
+/// `expected_background` and `enrichment` are not in the calls TSV and `score` is not
 /// in the contigs FASTA header. They are written, honestly named, to the emit-only
 /// `--fusion-background-output` TSV, one row per pair candidate, and say NA rather than a number
 /// when the background model did not fit.
@@ -4621,7 +4600,7 @@ fn the_background_statistics_are_a_diagnostic_output_and_na_without_a_fitted_mod
 /// Breakend chaining reads two sequence inputs: the positions sidecar (foreign placement) and
 /// the reference (the gene-side walls). When chaining is on and either is missing, the run must
 /// refuse AT STARTUP and name the ways forward — never spend the BAM scan first and fail minutes
-/// in. The aligner's split-read route no longer exists: asking for it is refused with a message
+/// in. There is no aligner split-read route: asking for it is refused with a message
 /// that says so. Turning chaining off is the supported way to run without either input.
 #[test]
 fn breakends_without_their_sequence_inputs_refuse_before_the_scan() {
@@ -4723,7 +4702,7 @@ fn breakends_without_their_sequence_inputs_refuse_before_the_scan() {
         &["--breakend-placement sa was removed"],
     );
 
-    // Naming is also on with --reference-kmers and needs the same two inputs (F-008), so the
+    // Naming is also on with --reference-kmers and needs the same two inputs, so the
     // run that needs neither turns both classes off.
     let mut off = base.to_vec();
     off.extend(["--breakends", "false", "--breakend-names", "false"]);
@@ -5166,7 +5145,7 @@ fn breakend_calls_are_identical_whatever_the_alignment_says() {
         );
         assert_eq!(tsv_col(header, row, "foreign_extends"), fx_dir, "{row}");
         assert_eq!(tsv_col(header, row, "placement"), "kmer");
-        // The aligner's counts are no longer kept.
+        // The aligner's counts are not kept.
         assert_eq!(tsv_col(header, row, "n_sa_placed"), "NA");
         assert_eq!(tsv_col(header, row, "n_mate_corroborated"), "NA");
     }
@@ -5332,7 +5311,7 @@ fn breakend_molecules_come_from_tags_and_sequence_not_read_names() {
 }
 
 /// The report's own track must carry `C` — verified end to end, not just at `gene_track`.
-/// Everything else about novelty was tested at a level BELOW the report: the unit tests call
+/// Everything else about novelty is tested at a level BELOW the report: the unit tests call
 /// `gene_track` directly, and the other integration tests read the contigs FASTA and the
 /// novel-k-mers TSV. None of them would notice the filter failing to reach `build_pileup`.
 #[test]
@@ -5504,9 +5483,9 @@ fn the_fusions_wdl_delivers_the_named_breakends_tsv() {
     }
 }
 
-/// The fusions WDL delivers the provenance sidecar (Mark, 2026-11-05): Kintsugi writes it on every
+/// The fusions WDL delivers the provenance sidecar: Kintsugi writes it on every
 /// run beside the parquet, named by replacing `.parquet` (docs/OUTPUTS.md, "How output files are
-/// named"), and before this the workflow dropped it. Always delivered, so a plain `File`; its name
+/// named"). Always delivered, so a plain `File`; its name
 /// is the parquet's with the ending replaced.
 #[test]
 fn the_fusions_wdl_delivers_the_provenance_sidecar() {
@@ -5528,7 +5507,7 @@ fn the_fusions_wdl_delivers_the_provenance_sidecar() {
     }
 }
 
-/// The fusions WDL delivers the run record (v0.1.31): Kintsugi writes it on every run, after every
+/// The fusions WDL delivers the run record: Kintsugi writes it on every run, after every
 /// other output, named by replacing `.parquet` (docs/OUTPUTS.md, "Run record"). Always delivered,
 /// so a plain `File`.
 #[test]
@@ -5635,7 +5614,7 @@ fn every_flag_the_reference_kmers_wdl_passes_is_a_real_kintsugi_flag() {
     );
 }
 
-/// The same check for the fusion-index builder — the one WDL that had no flag scrape.
+/// The same check for the fusion-index builder.
 #[test]
 fn every_flag_the_build_index_wdl_passes_is_a_real_flag() {
     let wdl = std::fs::read_to_string(concat!(
@@ -5699,9 +5678,9 @@ fn seed_novel_first_without_a_filter_is_refused() {
 }
 
 /// `--fusion-novel-kmers-output` and an explicit `--second-pass true` need `--reference-kmers`,
-/// and are refused before any input is read (docs audit A7-25, A7-26). The novel k-mers output
-/// wrote an empty file without the filter (novelty is judged against it), and `--second-pass true`
-/// failed only after pass 1 and assembly had run.
+/// and are refused before any input is read. Without the filter the novel k-mers
+/// output would be an empty file (novelty is judged against it), and `--second-pass true` would
+/// fail only after pass 1 and assembly had run.
 #[test]
 fn novel_kmers_output_and_second_pass_without_a_filter_are_refused_at_startup() {
     let dir = TempDir::new().unwrap();
@@ -5752,7 +5731,7 @@ fn novel_kmers_output_and_second_pass_without_a_filter_are_refused_at_startup() 
 /// The flag reorders assembly seeds, which is the most invasive thing in this file: it changes
 /// contigs, so it changes verdicts. This pins the OTHER half of that claim, that a run without it
 /// is unchanged, by comparing the contigs FASTA of a default run against itself across the code
-/// path that now carries the seeding parameter.
+/// path that carries the seeding parameter.
 #[test]
 fn without_seed_novel_first_the_contigs_are_unchanged() {
     let dir = TempDir::new().unwrap();
@@ -5931,11 +5910,10 @@ fn the_report_carries_the_same_fl_tag_the_evidence_bam_does() {
 /// `--marker-metrics` reaches BOTH numbers a reader compares: the caller's `contig_mm_*` and the
 /// report's own `Pileup::mm`.
 ///
-/// The report recomputes `mm` over the reads each contig won, and that recomputation did not
-/// apply the marker filter the caller applies — so with the flag on, the call row and the pileup
-/// header showed two different mismatch rates for one contig, while the pileup dimmed the very
-/// rows whose mismatches it was still counting. Both now go through
-/// `ContigMarkers::counts`.
+/// The report recomputes `mm` over the reads each contig won; without the marker filter the
+/// caller applies, the call row and the pileup header would show two different mismatch rates
+/// for one contig with the flag on, while the pileup dimmed the very rows whose mismatches it
+/// was still counting. Both go through `ContigMarkers::counts`.
 #[test]
 fn marker_metrics_reaches_the_reports_own_mismatch_rate() {
     let dir = TempDir::new().unwrap();
@@ -6001,7 +5979,7 @@ fn marker_metrics_reaches_the_reports_own_mismatch_rate() {
             "the report must record the flag it was run with"
         );
         // The fixture has to actually contain something excludable, or every assertion below
-        // holds vacuously and this test proves nothing. It did, in its first draft.
+        // holds vacuously and this test proves nothing.
         let foreign: i64 = v["align"]
             .as_object()
             .expect("align")
@@ -6154,13 +6132,13 @@ fn marker_support_excludes_foreign_molecules_from_the_support_counts() {
 }
 
 /// One N (a no-call) in one read of a call held at the 3-molecule support floor must not cost
-/// the call (C6-001).
+/// the call.
 ///
 /// An N at either junction-flanking base sits inside every marker window of a clean junction,
 /// so the read carries no marker. It did not observe a DIFFERENT base there either, and the
 /// marker label is only `Foreign` for an observed disagreement. Labelled `Foreign`,
-/// `--marker-support` (a default) dropped the molecule before the floor counted it,
-/// and the call went PASS -> lowfrag in the parquet, the calls TSV and the VCF.
+/// `--marker-support` (a default) would drop the molecule before the floor counted it,
+/// and the call would go PASS -> lowfrag in the parquet, the calls TSV and the VCF.
 ///
 /// Defaults: inputs and outputs only. GENEA(+) on chr1 joined to GENEB(+) on chr2 by
 /// three molecules with distinct starts and UMIs, unmapped (as a FASTQ import is) and alternately
@@ -6369,8 +6347,8 @@ fn a_no_call_at_the_junction_does_not_make_a_floor_molecule_marker_foreign() {
     assert_eq!(field(&contig, "n_span_dedup"), "3", "{contig}");
     // And the marker machinery is live on it: the same read with a CALLED different base at the
     // same position is placed across the markers and labelled `Foreign` (an observed
-    // disagreement; whether that alone should cost a floor molecule is CALL-A1-10, decided
-    // separately — this asserts only that the read is examined).
+    // disagreement; whether that alone should cost a floor molecule is not
+    // this test's question — this asserts only that the read is examined).
     let (_, _, contig, _) = run("called", Some((0, b'*')));
     assert_eq!(field(&contig, "n_span_foreign"), "1", "{contig}");
 
@@ -6579,10 +6557,9 @@ fn the_molecules_tsv_reproduces_the_contig_counts_it_explains() {
     }
 }
 
-/// The binary's DEFAULTS are the default configuration. This is the contract Phase 2 of
-/// the extraction established: a bare `kintsugi fusions` invocation runs the default
-/// settings, and changing any default is a change to the method — it should fail a
-/// test, not slip through as a tidy-up.
+/// The binary's DEFAULTS are the default configuration. The contract: a bare `kintsugi fusions`
+/// invocation runs the default settings, and changing any default is a change to the method — it
+/// should fail a test, not slip through as a tidy-up.
 ///
 /// Asserted from `--help` because that is the same surface a user reads: if help says the
 /// default is X, the parser's default IS X (clap renders them from one definition).
@@ -6597,13 +6574,13 @@ fn the_call_changing_defaults_are_pinned() {
         ("--min-arm-kmer-run", "6"),
         ("--min-distinct-starts", "2"),
         ("--max-contig-mm-rate", "0.005"),
-        // Audit 7 C7-104: `off`, what 1.0 was in effect (it could never fire).
+        // `off`: a ceiling of 1.0 could never fire.
         ("--max-contig-dup-ratio", "off"),
         ("--junction-boundaries", "true"),
         ("--marker-metrics", "true"),
         ("--marker-support", "true"),
         ("--seed-novel-first", "true"),
-        // C6-099-DUP: upstream duplicate marking is honoured; keeping duplicate-flagged
+        // Upstream duplicate marking is honoured; keeping duplicate-flagged
         // records is opt-in and not the default configuration.
         ("--keep-duplicate-flagged", "false"),
         ("--allow-duplicate-primary-records", "false"),
@@ -7346,7 +7323,7 @@ fn genotype_reference_tiers_corroborate_without_driving_the_verdict() {
         "a lowercase (soft-masked) reference must give the same genotype result"
     );
 
-    // X-3: the reference is digested per contig (SAM M5, case-blind) and recorded; the two runs
+    // The reference is digested per contig (SAM M5, case-blind) and recorded; the two runs
     // record the same content. The BAM header carries no M5, so the content is disclosed as not
     // compared. A header whose `@SQ M5` names other bases is refused.
     let rc = |t: &str| {
@@ -7397,12 +7374,12 @@ fn genotype_reference_tiers_corroborate_without_driving_the_verdict() {
     );
     assert!(err.contains("different bases"), "{err}");
 
-    // GS-7: the reads side of the same rule. FASTQ may carry lowercase bases (BAM cannot: its
-    // 4-bit encoding decodes uppercase), and the recovery tier's anchor compared the read as
-    // stored with the uppercased template, so a lowercase junction read in the template's own
-    // orientation lost its forward anchor. The same reads as FASTQ, upper- and lowercased, must
-    // give the same result, the recovered fragment included. `broken` gets a mate with no arm
-    // k-mers, since a paired FASTQ needs one; the comparison is FASTQ against FASTQ.
+    // The reads side of the same rule. FASTQ may carry lowercase bases (BAM cannot: its 4-bit
+    // encoding decodes uppercase), and a recovery-tier anchor comparing the read as stored with the
+    // uppercased template would cost a lowercase junction read in the template's own orientation
+    // its forward anchor. The same reads as FASTQ, upper- and lowercased, must give the same
+    // result, the recovered fragment included. `broken` gets a mate with no arm k-mers, since a
+    // paired FASTQ needs one; the comparison is FASTQ against FASTQ.
     let junction_read = format!("{}{}", &genome[bp_a - 40..bp_a], &genome[bp_b..bp_b + 40]);
     let mut broken = junction_read.clone().into_bytes();
     for off in [35usize, 45] {
@@ -7505,11 +7482,11 @@ fn genotype_reference_tiers_corroborate_without_driving_the_verdict() {
     );
 }
 
-/// GS-3 / GS-4 end to end: a bridge one of whose arms has no usable straddle keeps its results
+/// End to end: a bridge one of whose arms has no usable straddle keeps its results
 /// row, `unassessable`, with the reason as a warning, even when its other arm is plainly
 /// present in the sample; and listing the arms the other way round gives the same row. A
-/// bridge beside it, both arms intact, is unaffected. Before, the first bridge had no row at
-/// all, and an unassessable arm could read as `not_detected` depending on arm order.
+/// bridge beside it, both arms intact, is unaffected. An unassessable arm never reads as
+/// `not_detected`, whatever the arm order.
 #[test]
 fn genotype_bridge_with_an_unassessable_arm_keeps_its_row() {
     let dir = TempDir::new().unwrap();
@@ -7620,7 +7597,7 @@ fn genotype_bridge_with_an_unassessable_arm_keeps_its_row() {
             "the reason is given:\n{t}"
         );
     }
-    // F-005 / O-2: the results and the report name the build as `--version` does.
+    // The results and the report name the build as `--version` does.
     let v = run_kintsugi(&["--version"]);
     let line = String::from_utf8_lossy(&v.stdout).trim().to_string();
     let line = line.strip_prefix("kintsugi ").unwrap();
@@ -7647,7 +7624,7 @@ fn genotype_bridge_with_an_unassessable_arm_keeps_its_row() {
         .contains("no usable straddle"));
 }
 
-/// Audit 7 C7-038: a corroborating mate in an arm shows that the fragment is a whole junction
+/// A corroborating mate in an arm shows that the fragment is a whole junction
 /// molecule, not a stray k-mer hit or a chimera of one read; it does not show the molecule is
 /// the sample's own. Carryover and index-hopped molecules are whole molecules and carry their
 /// mates too. The help and the report say so, and nothing claims carryover cannot reproduce it.
@@ -7674,7 +7651,7 @@ fn the_corroborating_mate_is_not_claimed_to_exclude_carryover() {
     }
 }
 
-/// Audit 7 C7-097 (option C), the `fusions` side: qc.json counts the calling records whose CIGAR
+/// Hard-clipped records, the `fusions` side: qc.json counts the calling records whose CIGAR
 /// hard-clips bases (`n_hard_clipped_records`), always written, 0 included.
 #[test]
 fn fusions_qc_counts_hard_clipped_records() {
@@ -7767,8 +7744,8 @@ fn fusions_qc_counts_hard_clipped_records() {
     assert_eq!(qc_of("soft", false)["n_hard_clipped_records"], 0);
 }
 
-/// Audit 7 C7-097 (option C): a primary record with hard-clipped bases (CIGAR `H`) lost those
-/// bases before genotype could scan them. The TSV counts such records, and when there are any,
+/// A primary record with hard-clipped bases (CIGAR `H`) has lost those bases before genotype
+/// can scan them. The TSV counts such records, and when there are any,
 /// each `not_detected` verdict is qualified by a warning naming it.
 #[test]
 fn genotype_counts_hard_clipped_records_and_qualifies_not_detected() {
@@ -7853,7 +7830,7 @@ fn genotype_counts_hard_clipped_records_and_qualifies_not_detected() {
     );
 }
 
-/// Audit 7 C7-096: a bridge whose arms tie on every count (neither found in the sample, the
+/// A bridge whose arms tie on every count (neither found in the sample, the
 /// commonest follow-up outcome) reports the same arm as the weaker one whichever order its
 /// breakend_ids list them in. Two arms whose signatures differ in size, no reads for either.
 #[test]
@@ -7932,7 +7909,7 @@ fn a_tied_bridge_reports_the_same_weaker_arm_in_either_order() {
     }
 }
 
-/// Audit 7 C7-039: a bridge row describes one population, its weaker arm. A control removes
+/// A bridge row describes one population, its weaker arm. A control removes
 /// k-mers from the stronger arm only (GENEC's, carried by three molecules; GENED's by two), so
 /// the row's `subtracted_kmers` is the weaker arm's own count (0), not the two arms' sum, and
 /// each arm field states its own subtraction (`sub=`).
@@ -8002,7 +7979,7 @@ fn genotype_bridge_row_counts_the_weaker_arms_subtraction() {
         .unwrap_or_else(|| panic!("a row for the bridge:\n{t}"))
         .split('\t')
         .collect();
-    // Audit 7 C7-095: the depth columns say their unit, reads, in a row whose other counts are
+    // The depth columns say their unit, reads, in a row whose other counts are
     // fragments.
     for c in ["depth_min_reads", "depth_median_reads", "depth_max_reads"] {
         assert!(header.contains(&c), "{c} in {header:?}");
@@ -8206,10 +8183,9 @@ fn fusions_fastq_input_matches_ubam() {
         "temp uBAM not cleaned up: {leftovers:?}"
     );
 
-    // `--reads-output` under `--fastq` (F-036): the evidence BAM is built from the import's
-    // header. That header used to be empty, the evidence header then began with a blank
-    // line, and htslib's NULL header was dereferenced — a segfault that also left the
-    // temporary uBAM and the evidence staging directory behind. The evidence BAM of an
+    // `--reads-output` under `--fastq`: the evidence BAM is built from the import's
+    // header, which must not be empty (an empty one gives the evidence header a blank first
+    // line and htslib a NULL header to dereference). The evidence BAM of an
     // unaligned input is legitimate (unmapped records, as from a `samtools import` uBAM),
     // so the combination must work, carry the same fragments as the BAM run, and leave
     // nothing behind.
@@ -8356,7 +8332,7 @@ fn fusions_fastq_input_matches_ubam() {
 
 /// A BAM writer that fails while closing must fail the run. rust-htslib closes in `Drop` and
 /// discards the error, and the last BGZF block is written at that close, so a full disk there
-/// used to cost the file its tail silently. The run is given a file-size limit of zero (with
+/// would cost the file its tail silently. The run is given a file-size limit of zero (with
 /// SIGXFSZ ignored, so a write fails with EFBIG instead of killing the process): the small
 /// `--fastq` import is buffered entirely until its close, which is the write that fails.
 #[cfg(unix)]
@@ -8514,7 +8490,7 @@ fn second_pass_recruits_junction_crossing_single_gene_fragments() {
         };
         // TWO independent full-spanning molecules (two distinct starts = 2 footprints; the two
         // records at a start are copies of one read) — one short of a floor of 3. Assembly
-        // coverage counts observations, and copies of one read are one (C6-010), so the contig
+        // coverage counts observations, and copies of one read are one, so the contig
         // begins at the second start, gene_a[244]: the 4 bases before it are on one observation
         // only.
         for i in 0..4 {
@@ -8576,7 +8552,7 @@ fn second_pass_recruits_junction_crossing_single_gene_fragments() {
     };
 
     // WITHOUT the second pass: two independent molecules, floor of three — lowfrag.
-    // Explicitly OFF: since v0.1.8 the second pass defaults ON whenever
+    // Explicitly OFF: the second pass defaults ON whenever
     // --reference-kmers is supplied (this run supplies it).
     let plain = run("plain", &["--second-pass", "false"]);
     let calls = std::fs::read_to_string(plain.join("f.calls.tsv")).unwrap();
@@ -8815,7 +8791,7 @@ fn second_pass_recruits_junction_crossing_single_gene_fragments() {
 
     // THE REPRODUCIBILITY FLOOR: with min-recruits above the recruit count, the
     // recruits lose verdict credit (back to lowfrag, n_recruited=0) and, like a flood,
-    // everything else (C6-004): an uncredited recruit is one-sided evidence the caller
+    // everything else: an uncredited recruit is one-sided evidence the caller
     // itself refused to count, so it extends no contig (it would change what is judged),
     // is not drawn as a recruit and is not merged into the evidence BAM. Only its count
     // stays, disclosed as n_recruit_raw.
@@ -8874,8 +8850,7 @@ fn second_pass_recruits_junction_crossing_single_gene_fragments() {
 /// Every command that reads a fusion index checks its k against the index's recorded k, as
 /// `fusions` does. Queried at the wrong k an index answers confidently and wrongly (near-empty or
 /// chance matches written as a valid result), so a mismatch is refused, and so is an index that
-/// records no k — before, `extract-gene`, `scan-read` and `lookup-kmer` never checked, and
-/// `shared-kmers` and `diagnose-fusion` skipped the check when the k could not be read.
+/// records no k.
 #[test]
 fn diagnostic_commands_refuse_an_index_built_at_another_k() {
     let dir = TempDir::new().unwrap();
@@ -9073,7 +9048,7 @@ fn a_pair_junction_with_microhomology_declares_it() {
             "--anatomy-pad",
             "50",
             // One molecule read four times (one footprint, four tags): the junction gate counts
-            // molecules (audit 7 C7-004), and this test is about the record, not the gate.
+            // molecules, and this test is about the record, not the gate.
             "--min-junction-spanning-molecules",
             "1",
             "--vcf-output",
@@ -9174,7 +9149,7 @@ fn vcf_output_writes_the_junction_as_an_oriented_bnd_pair() {
         "--anatomy-pad",
         "0",
         // One molecule read four times (one footprint, four tags): the junction gate counts
-        // molecules (audit 7 C7-004), and this test is about the record, not the gate.
+        // molecules, and this test is about the record, not the gate.
         "--min-junction-spanning-molecules",
         "1",
         "--vcf-output",
@@ -9362,7 +9337,7 @@ fn vcf_output_requires_a_reference() {
 
 /// Breakend naming is a call class, on whenever --reference-kmers is given, like chaining: a run
 /// without --reference stops at startup and names the opt-out instead of silently dropping every
-/// named-breakend call (it used to switch itself off with no message).
+/// named-breakend call.
 #[test]
 fn breakend_naming_without_the_reference_refuses_instead_of_switching_off() {
     let dir = TempDir::new().unwrap();
@@ -9603,7 +9578,7 @@ fn vcf_nspan_is_independent_molecules_on_umi_duplicates() {
     );
 }
 
-/// Two gene pairs on one chromosome, for the VCF's junction IDs (audit 6, C6-026). GENEA::GENEB
+/// Two gene pairs on one chromosome, for the VCF's junction IDs. GENEA::GENEB
 /// assembles a strong junction (8 fragments, 4 independent molecules) and a weak one at another
 /// breakpoint (2 fragments), built as `build_two_isoform_fusion_fixture` builds its two;
 /// GENEC::GENED assembles one strong junction (8). GENEA::GENEB has the more support (10 against
@@ -9654,10 +9629,10 @@ fn build_two_pair_fusion_fixture(dir: &Path) -> (std::path::PathBuf, std::path::
         let mut writer = bam::Writer::from_path(&bam_path, &header, bam::Format::Bam).unwrap();
         // Staggered starts 4 apart, as the two-isoform fixture lays them out: the strong
         // junctions two records per start (8 records, 4 molecules), the weak one ONE record per
-        // start (2 records, 2 molecules). Assembly coverage counts observations (audit 6,
-        // C6-010), and two records at one start are copies of one read: a weak junction whose
-        // two records shared a start was one observation and assembled nothing, so the row the
-        // test needs ahead of GENEC::GENED's call did not exist.
+        // start (2 records, 2 molecules). Assembly coverage counts observations,
+        // and two records at one start are copies of one read: a weak junction whose two records
+        // shared a start would be one observation and assemble nothing, so the row the test
+        // needs ahead of GENEC::GENED's call would not exist.
         for (tag, s, n) in [
             ("s", &ab_strong, 8),
             ("w", &ab_weak, 2),
@@ -9699,15 +9674,15 @@ fn build_two_pair_fusion_fixture(dir: &Path) -> (std::path::PathBuf, std::path::
 
 /// `J<n>`, the ID of a VCF junction event, is the junction's data row in
 /// `--fusion-junction-calls` (docs/VCF_OUTPUT.md, "Columns"), so the documented cross-reference
-/// opens that junction's own row (audit 6, C6-026). It used to count only the junctions the VCF
-/// wrote: a junction that was no call, ahead of one that was, shifted every later ID by one, and
-/// the cross-reference opened another candidate's row. Each junction record must name the TSV row
+/// opens that junction's own row. Counting only the junctions the VCF writes, a junction that is
+/// no call, ahead of one that is, would shift every later ID by one, and the cross-reference would
+/// open another candidate's row. Each junction record must name the TSV row
 /// of its own gene pair and isoform; the fixture puts GENEA::GENEB's weak junction (no call) at
 /// row 2, ahead of GENEC::GENED's call at row 3.
 ///
-/// And the `nobreakpoint` declaration states the rule the verdict applies (audit 6, C6-032): one
-/// locus, not a junction, because a gene's reference spells the contig across it — never the
-/// alignment rule the alignment-free changes removed.
+/// And the `nobreakpoint` declaration states the rule the verdict applies: one
+/// locus, not a junction, because a gene's reference spells the contig across it — never an
+/// alignment rule.
 #[test]
 fn vcf_junction_ids_are_the_junction_tsv_rows() {
     let dir = TempDir::new().unwrap();
@@ -9814,7 +9789,7 @@ fn vcf_junction_ids_are_the_junction_tsv_rows() {
         "{vcf}"
     );
 
-    // C6-032: the declaration says what the verdict reads, the contig's sequence. The pass-only
+    // The declaration says what the verdict reads, the contig's sequence. The pass-only
     // file declares only what it can hold, and it holds no rejected junction.
     let decl = vcf
         .lines()
@@ -9920,15 +9895,12 @@ fn run_vcf_modes(dir: &Path, tag: &str, args: &[&str]) -> (String, String) {
     (default, pass_only)
 }
 
-/// The VCF's PASS records are the calls, and writing the rejected candidates beside them (audit 6,
-/// C6-026) changes none of them: on each fixture below the `--vcf-pass-only` file's records are
-/// byte-identical to the ones v0.1.25's candidate (3c9fbf5) wrote, whose hashes are pinned here
-/// (the two-isoform fixtures' contigs moved once since, under C6-010; `PINNED_PASS_RECORDS` says
-/// how and how that was verified), and the default file's PASS records are those same lines
-/// (`run_vcf_modes`). The rejected records are additions; a PASS record that moves is a
-/// regression in the deliverable a consumer selects with `bcftools view -f PASS`. On these
-/// fixtures every junction that is a call comes before any that is not, so even the `J<n>`
-/// ordinals cannot move.
+/// The VCF's PASS records are the calls, and writing the rejected candidates beside them changes
+/// none of them: on each fixture below the `--vcf-pass-only` file's records match the count and
+/// hash pinned in `PINNED_PASS_RECORDS`, and the default file's PASS records are those same lines
+/// (`run_vcf_modes`). The rejected records are additions; a PASS record that moves is a regression
+/// in the deliverable a consumer selects with `bcftools view -f PASS`. On these fixtures every
+/// junction that is a call comes before any that is not, so even the `J<n>` ordinals cannot move.
 #[test]
 fn vcf_pass_records_are_unchanged_by_the_rejected_records() {
     let dir = TempDir::new().unwrap();
@@ -9984,7 +9956,7 @@ fn vcf_pass_records_are_unchanged_by_the_rejected_records() {
             &fx,
             &index,
             &bam,
-            // One molecule: the junction gate counts molecules (audit 7 C7-004).
+            // One molecule: the junction gate counts molecules.
             &[
                 "--anatomy-pad",
                 "0",
@@ -10075,7 +10047,7 @@ fn vcf_pass_records_are_unchanged_by_the_rejected_records() {
         ),
     );
 
-    // (fixture, PASS records, fnv64 of their lines) as 3c9fbf5 wrote them.
+    // (fixture, PASS records, fnv64 of their lines), as pinned.
     let want: Vec<(String, usize, u64)> = PINNED_PASS_RECORDS
         .iter()
         .map(|(t, n, h)| (t.to_string(), *n, *h))
@@ -10089,13 +10061,9 @@ fn vcf_pass_records_are_unchanged_by_the_rejected_records() {
 }
 
 /// `vcf_pass_records_are_unchanged_by_the_rejected_records`: each fixture's PASS record count and
-/// the fnv64 of those lines, as written at 3c9fbf5 (before the rejected records existed) — except
-/// the three two-isoform fixtures, re-pinned at 36e7998 (audit 6, C6-010): assembly coverage
-/// counts observations, and that fixture's strong junction has two records per start, so the
-/// bases only the first start's copies carry are no longer assembled and each contig begins at
-/// its second start, 116 bp instead of 120. Verified by reconstruction: prepending the four
-/// bases to every record's `KS_CONTIG` (`TCCC` on J1, `AGTA` on J2) reproduces the 3c9fbf5 hashes
-/// exactly, so POS, CIPOS/HOMLEN, the counts and every other field are the ones 3c9fbf5 wrote.
+/// the fnv64 of those lines. On the three two-isoform fixtures assembly coverage counts
+/// observations, and the strong junction has two records per start, so the bases only the first
+/// start's copies carry are not assembled and each contig begins at its second start (116 bp).
 const PINNED_PASS_RECORDS: &[(&str, usize, u64)] = &[
     ("junction", 2, 461595498862630440),
     ("homology", 2, 8362096619462487872),
@@ -10298,7 +10266,7 @@ fn assert_vcf_matches_junction_tsv(vcf: &str, jtsv: &str) -> HashMap<usize, Stri
 /// junction TSV's reason in `FILTER`, so a reviewer can tell "filtered" from "never seen", and its
 /// PASS records are exactly the junction TSV's passing rows. Two isoforms of one pair: under the
 /// fixture configuration the weak one clears the contig verdict and fails the per-junction
-/// spanning gate (`junction_spanning`, which used to vanish from the VCF); with the support floor
+/// spanning gate (`junction_spanning`, still written to the VCF); with the support floor
 /// at 3 it is `lowfrag`. The declarations state the threshold in force, and neither run's PASS
 /// record changes.
 #[test]
@@ -10386,14 +10354,13 @@ fn vcf_writes_rejected_junctions_with_the_tsv_reason_in_filter() {
 /// A junction with one wall: gene B's arm is 24 bases, two k-mers, one base under the anatomy's
 /// segment floor, so the contig does not decompose, and too short for gene B's wall walk, so the
 /// junction TSV has no `breakpoint_b`. With neither an anatomy boundary nor both walls
-/// (`wall_boundary`) there is no BND pair for it. It cleared every gate until the missing-wall
-/// guard: with `breakpoint_b` NA it is `wall_na`, so the call does not pass, and it is not the PASS
-/// call the VCF has no record for (critic X1 of the audit 6 review, which this test pinned end to
-/// end until then). A PASS junction now always has both walls, so X1 is reached only by one that
-/// does not decompose, written `undecomposed` from its walls (the unit test
+/// (`wall_boundary`) there is no BND pair for it. With `breakpoint_b` NA the missing-wall guard
+/// makes it `wall_na`, so the call does not pass, and it is not a PASS call the VCF has no record
+/// for. A PASS junction always has both walls, so a PASS call without a VCF record is reached only
+/// through one that does not decompose, written `undecomposed` from its walls (the unit test
 /// `an_undecomposed_junction_is_placed_from_its_walls`).
 ///
-/// The one-wall VCF record (Mark, 2026-10-13, option 1 then option B): every judged, non-PASS
+/// The one-wall VCF record: every judged, non-PASS
 /// junction with exactly one wall is written, as ONE VCF 4.2 single breakend from the wall it has
 /// (gene A's, chr1:400, `+`, keeping its left: `ALT` `t.`), with its OWN reason in `FILTER`, the
 /// partner's position unresolved, so the VCF stays a complete account of what was assessed. At
@@ -10704,7 +10671,7 @@ fn cram_without_a_reference_is_refused() {
 }
 
 /// The reference k-mer filter build FAILS on a contig it cannot read, as the index build does.
-/// Skipping it left the contig's k-mers out of the filter, so its sequence would read as
+/// Skipping it would leave the contig's k-mers out of the filter, so its sequence would read as
 /// genome-novel in every sample. The failed build leaves a previous filter at --output as it was,
 /// and no staging file beside it.
 #[test]

@@ -1,9 +1,8 @@
-//! The fusion index is an input: every command opens it read-only (audit 7 C7-084).
+//! The fusion index is an input: every command opens it read-only.
 //!
-//! *Change after v0.1.27:* `fusions` and the diagnostic commands opened it read-write, so a
-//! read-only index (a deployment's locked copy) was refused, a mistyped `--index` given to
-//! a diagnostic command created an empty DuckDB file before being refused, and two runs on one
-//! index conflicted on DuckDB's write lock (which is why runners copied the index once per process).
+//! Opened read-write, a read-only index (a deployment's locked copy) would be refused, a mistyped
+//! `--index` given to a diagnostic command would create an empty DuckDB file before being
+//! refused, and two runs on one index would conflict on DuckDB's write lock.
 
 #[allow(dead_code)]
 mod common;

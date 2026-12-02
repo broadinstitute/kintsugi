@@ -58,8 +58,8 @@
 //! the VAF and the reference rescue would be silently empty. Sides that share no contig under
 //! either rule cannot be compared. Where the run joins the two by contig name — the positions
 //! sidecar against any other input (the BAM header included), any artifact against
-//! `--reference` — that is refused too (*change after v0.1.26, audit 7 D4-2:* it was a warning,
-//! which let a sidecar built from a differently named FASTA through). The remaining pairs (the
+//! `--reference` — that is refused too (a warning would let a sidecar built from a differently
+//! named FASTA through). The remaining pairs (the
 //! BAM header against the index or the filter, the index against the filter) only warn.
 //!
 //! Separately, every chromosome the index's gene table names must be present, under that name,
@@ -76,10 +76,10 @@
 //!
 //! Refuses, where a run without it only warns: an artifact with no build fingerprint; one
 //! fingerprinted under schema 1 (no per-contig `M5`); a positions sidecar whose recorded
-//! `sample_mod` (sampling stride) is not the default, or is unrecorded (audit 7
-//! C7-005); and a reference k-mer filter too small for its consumers (one whose estimated
+//! `sample_mod` (sampling stride) is not the default, or is unrecorded; and a reference k-mer
+//! filter too small for its consumers (one whose estimated
 //! false-positive rate puts a clean junction's intact novel run over its miss budget, i.e. built
-//! at too few `--bits-per-kmer`; audit 8 G4-1). The first three are checked here (`check_run`);
+//! at too few `--bits-per-kmer`). The first three are checked here (`check_run`);
 //! the filter's size is checked where the filter loads (`fusions::detect_fusions`).
 
 use std::collections::BTreeMap;
@@ -91,7 +91,7 @@ use duckdb::Connection;
 
 /// The version of the fingerprint material. A file stamped under a newer schema is refused
 /// rather than checked against the wrong rules.
-/// Schema 2 (X-3) adds each contig's sequence digest (SAM `M5`) to the material; schema-1
+/// Schema 2 adds each contig's sequence digest (SAM `M5`) to the material; schema-1
 /// artifacts stay readable, with their content `unverified`.
 pub(crate) const FINGERPRINT_SCHEMA: &str = "2";
 const FINGERPRINT_SCHEMA_NAMES_ONLY: &str = "1";
@@ -432,7 +432,7 @@ pub(crate) struct Assembly {
     /// header; none for an artifact stamped under schema 1 or before fingerprints.
     pub(crate) md5: BTreeMap<String, String>,
     /// For a BAM header: the `@SQ` lines whose `M5` is not a 32-hex digest, so not in `md5` and
-    /// not compared (`sq_m5_and_malformed`). Provenance names them (fix review F4-5).
+    /// not compared (`sq_m5_and_malformed`). Provenance names them.
     pub(crate) md5_malformed: Vec<String>,
 }
 
@@ -684,7 +684,7 @@ pub(crate) fn stamp(
 /// Refuse an artifact whose free `meta` row `key` (read by the loader to configure itself) differs
 /// from the fingerprinted build parameter of the same name, for every key in `keys` that the
 /// build parameters record. The fingerprint covers `build_params`, not these rows, so an edited
-/// row used to pass the identity check and change every answer (audit 7 C7-080). An artifact
+/// row would otherwise pass the identity check and change every answer. An artifact
 /// with no `build_params` (built before fingerprints) has nothing to compare against and passes
 /// here; `--require-artifact-fingerprints` refuses it.
 pub(crate) fn check_meta_rows_match_build_params(
@@ -1006,8 +1006,7 @@ impl RunIdentity {
 }
 
 fn bam_content_value(bam: &std::result::Result<Assembly, String>) -> String {
-    // The @SQ lines whose M5 was not a digest (fix review F4-5: provenance said no line carried
-    // one, naming the dropped tags only in the log).
+    // The @SQ lines whose M5 was not a digest, named here rather than only in the log.
     let malformed = |a: &Assembly| {
         let shown: Vec<&str> = a.md5_malformed.iter().take(5).map(String::as_str).collect();
         format!(
@@ -1149,10 +1148,9 @@ fn bam_assembly(bam: &Path) -> std::result::Result<Assembly, String> {
 
 /// `SN -> M5` (lowercased) for every `@SQ` line of a SAM header text that carries a well-formed
 /// `M5` (32 hex digits). A malformed `M5` is not a digest of anything: that contig's content is
-/// not compared, with a warning naming the tag (audit 7 C7-082; it used to be compared as a digest
-/// and the run refused with "holds different bases", blaming the reference).
-/// Also returns the `@SQ` names whose `M5` was malformed, in header order (provenance names them:
-/// fix review F4-5).
+/// not compared, with a warning naming the tag (compared as a digest, it would refuse the run
+/// with "holds different bases", blaming the reference).
+/// Also returns the `@SQ` names whose `M5` was malformed, in header order (provenance names them).
 fn sq_m5_and_malformed(header: &str) -> (BTreeMap<String, String>, Vec<String>) {
     let mut out = BTreeMap::new();
     let mut malformed = Vec::new();
@@ -1284,7 +1282,7 @@ pub(crate) fn check_run(args: &crate::cli::FusionsArgs) -> Result<RunIdentity> {
         }
         Some(fa) => Ok(digest_reference(fa, args.threads as usize)?),
     };
-    // FASTQ input is checked before its import (audit 8 G4-5): it has no header to compare, as
+    // FASTQ input is checked before its import: it has no header to compare, as
     // the imported uBAM would say.
     let bam = match args.bam.as_deref() {
         Some(p) => bam_assembly(p),
@@ -1368,7 +1366,7 @@ pub(crate) fn check_run(args: &crate::cli::FusionsArgs) -> Result<RunIdentity> {
         );
     }
 
-    // The sidecar's sampling stride decides which short foreign arms can place (audit 7 C7-005):
+    // The sidecar's sampling stride decides which short foreign arms can place:
     // the default configuration uses one stride, and a sidecar built at another is a different caller.
     if let Some(rp) = &reference_positions {
         let default = crate::reference_positions::DEFAULT_SAMPLE_MOD.to_string();
@@ -1453,9 +1451,8 @@ pub(crate) fn check_run(args: &crate::cli::FusionsArgs) -> Result<RunIdentity> {
     // joins one of them to another by contig name, that is not a warning: the positions sidecar
     // (its placements name contigs the certificate and the walls then fetch from --reference;
     // a sidecar of another naming places into nothing, or certifies against nothing) and any
-    // artifact against --reference (every artifact's contigs are looked up there). *Change after
-    // v0.1.26 (audit 7 D4-2):* a sidecar borrowed from a differently named FASTA was only warned
-    // about. The sidecar against ANY other input is refused, the BAM header included. A BAM
+    // artifact against --reference (every artifact's contigs are looked up there). The sidecar
+    // against ANY other input is refused, the BAM header included. A BAM
     // header disjoint from the fusion index or the k-mer filter, and the index against the
     // filter, stay warnings (--reference, when given, is compared with each of them too); the
     // index's gene chromosomes must still be in the BAM header (`gene_chroms_present`).
@@ -1529,12 +1526,11 @@ pub(crate) fn check_run(args: &crate::cli::FusionsArgs) -> Result<RunIdentity> {
     // foreign tails on any of its chromosomes: the nuclear primary contigs of the FASTA it was
     // built from (`fusions::is_primary_contig`, the builder's own filter; its stamped assembly
     // lists every contig of that FASTA). With --vcf-output every one of them must be in
-    // --reference, refused here, a second in. *Change after the first C7-073 fix (fix review
-    // F4-1):* the whole stamped assembly was compared, so a sidecar built from a FASTA with
-    // unplaced or decoy contigs was refused beside a primary-only --reference, for contigs no tail
-    // can be placed on. *Change after v0.1.27 (audit 7 C7-073):* a sidecar
+    // --reference, refused here, a second in. Only those contigs: comparing the whole stamped
+    // assembly would refuse a sidecar built from a FASTA with unplaced or decoy contigs beside a
+    // primary-only --reference, for contigs no tail can be placed on. Unchecked, a sidecar
     // sharing only some chromosomes with --reference (a full-genome sidecar beside a panel-only
-    // reference) passed, and a tail placed outside the reference stopped the VCF writer after the
+    // reference) would let a tail placed outside the reference stop the VCF writer after the
     // other outputs were written, discarding the staged evidence BAM.
     if args.vcf_output.is_some() {
         if let (Some(pos), Ok(refasm)) = (reference_positions.as_ref(), &reference) {
@@ -1837,7 +1833,7 @@ mod tests {
     }
 
     /// Provenance's `bam_content` names malformed `M5` tags instead of saying no `@SQ` line
-    /// carries one (fix review F4-5: the dropped tag was named only in the log).
+    /// carries one (or naming the dropped tag only in the log).
     #[test]
     fn bam_content_names_malformed_m5_tags() {
         let mut a = asm(&[("chr1", 100), ("chr2", 50)]);
@@ -1869,9 +1865,9 @@ mod tests {
         assert_eq!(m["chr3"], "ffffffffffffffffffffffffffffffff");
     }
 
-    /// An `M5` that is not a 32-hex digest is not compared as one (audit 7 C7-082): `M5:unknown`
-    /// used to be compared with the reference's digest and the run refused with "holds different
-    /// bases", blaming the reference for a malformed header tag.
+    /// An `M5` that is not a 32-hex digest is not compared as one: compared with the reference's
+    /// digest, `M5:unknown` would refuse the run with "holds different bases", blaming the
+    /// reference for a malformed header tag.
     #[test]
     fn a_malformed_m5_tag_is_not_compared() {
         let h = "@SQ\tSN:chr1\tLN:100\tM5:unknown\n\
@@ -2045,7 +2041,7 @@ mod tests {
         assert!(e.contains("does not match"), "{e}");
     }
 
-    /// F-005 / O-2: the building binary's commit and dirty flag are stamped and read back, and
+    /// The building binary's commit and dirty flag are stamped and read back, and
     /// they are disclosure only: they sit outside the fingerprint, so an artifact built by another
     /// commit (here, the rows rewritten) still verifies, and the fingerprint of one build
     /// configuration does not depend on which commit built it. An artifact stamped before the

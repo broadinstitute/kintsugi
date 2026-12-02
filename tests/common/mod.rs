@@ -28,7 +28,7 @@ pub fn run_kintsugi_env(args: &[&str], env: &[(String, String)]) -> std::process
 /// htslib's own reference lookup pointed at an empty local directory: `REF_PATH` and
 /// `REF_CACHE` name `<dir>/no-refs`, so a CRAM decoded without an explicitly set reference finds
 /// nothing there and, with `REF_PATH` set, never falls back to a network service. A run that
-/// decodes a CRAM under this environment did so with the reference it was given (audit 6 C6-029).
+/// decodes a CRAM under this environment did so with the reference it was given.
 pub fn no_reference_lookup_env(dir: &Path) -> Vec<(String, String)> {
     let empty = dir.join("no-refs");
     std::fs::create_dir_all(&empty).unwrap();
@@ -182,8 +182,8 @@ pub fn parquet_query_str(path: &Path, column: &str, where_clause: &str) -> Strin
 /// features) and pin them EXPLICITLY so each test keeps measuring exactly what it measured.
 /// A flag the test passes itself wins: `fusions_args` drops the pinned copy.
 const PINNED: &[(&str, &str)] = &[
-    // The junction gate counts the representative contig's independent molecules (audit 7
-    // C7-004); it counted spanning fragment names, where this was 5. 3 keeps the separation the
+    // The junction gate counts the representative contig's independent molecules. 3 keeps the
+    // separation the
     // fixtures were built for: the two-isoform pair's strong junction (8 fragments, 4 molecules)
     // passes and its weak one (2 fragments, 2 molecules) does not.
     ("--min-junction-spanning-molecules", "3"),

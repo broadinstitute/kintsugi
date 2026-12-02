@@ -15,10 +15,10 @@
 //! - **tag** = the raw `RX` UMI as sequenced, with the halves of a duplex UMI sorted
 //!   (`normalise_umi`) so both strands of one molecule agree. A bcl-convert style UMI in the
 //!   read name's last colon field is accepted when there is no `RX` (a sequenced UMI either
-//!   way). An empty `RX` is no `RX` (*change after v0.1.26, audit 7 D2-5:* it blocked the
-//!   read-name fallback). Never the consensus caller's read name: it embeds the aligner's coordinates, and one
-//!   chimeric molecule, having no stable alignment, arrives as several "consensus" reads with
-//!   one UMI and different names.
+//!   way). An empty `RX` is no `RX`, so it does not block the read-name fallback. Never the
+//!   consensus caller's read name: it embeds the aligner's coordinates, and one chimeric
+//!   molecule, having no stable alignment, arrives as several "consensus" reads with one UMI and
+//!   different names.
 //! - **footprint** = the WHOLE fragment's projected extent in junction-relative coordinates: a
 //!   junction read oriented gene-left with its first foreign base at index `j` occupies
 //!   `[-j, len - j)` (its own sequence places it), and each of the fragment's other reads that
@@ -27,11 +27,10 @@
 //!   sits. Two fragments could be one molecule when both ends agree within `DUP_WINDOW`; the
 //!   count is of fragments no two of which could be (the pair path's `footprint_diversity`).
 //!   From the junction reads alone, fixed-length reads that start within `DUP_WINDOW` of each
-//!   other share one footprint whatever their mates say, so distinct molecules collapsed into one
-//!   (*change after v0.1.26, audit 6 RPT-5:* breakend and named counts took the junction reads'
-//!   extents only, which is NOT the pair path's rule). A mate that does not place (it lies past
-//!   the arm, or the arm has no sequence there) adds nothing: the footprint is then the junction
-//!   reads' alone, as before.
+//!   other share one footprint whatever their mates say, so distinct molecules would collapse into
+//!   one; the pair path's rule reads the whole fragment too. A mate that does not place (it lies
+//!   past the arm, or the arm has no sequence there) adds nothing: the footprint is then the
+//!   junction reads' alone.
 //! - **independent** = min(distinct footprints, distinct tags + untagged fragments); with no
 //!   tag anywhere, footprints alone.
 //!
@@ -47,7 +46,7 @@ use crate::fusion_junctions::{
 };
 
 /// The molecule tag of one record: a non-empty `RX` first, else a sequenced UMI in the read
-/// name's last colon field (`reads::umi_tag`; an empty `RX` is no tag, audit 7 D2-5);
+/// name's last colon field (`reads::umi_tag`; an empty `RX` is no tag);
 /// normalised; empty when the record carries none.
 pub(crate) fn record_umi(record: &bam::Record) -> String {
     super::reads::umi_tag(record)
@@ -70,12 +69,12 @@ pub(crate) fn record_umi_and_source(record: &bam::Record) -> (String, bool) {
 /// (`reads::qname_umi_is_barcode`), and every name-derived tag is then ignored (those records
 /// count as untagged, by footprint alone — the pre-UMI behaviour, strictly more permissive).
 ///
-/// The decision is made ONCE, here, on RAW values, over the whole sample. It used to be re-made by
-/// each counter on its own records, on NORMALISED values: breakends and naming over their candidate
-/// subset, the second pass over its recruits. Normalising sorts a duplex UMI's halves so the two
-/// strands of one molecule agree — which is exactly what made one molecule's family look like a
-/// barcode: a cluster of 20+ records of a single molecule normalises to one value, the guard
-/// fired, the tag was dropped, and the copies counted by footprint as many independent molecules.
+/// The decision is made ONCE, here, on RAW values, over the whole sample — not by each counter on
+/// its own records (breakends and naming over their candidate subset, the second pass over its
+/// recruits) on NORMALISED values. Normalising sorts a duplex UMI's halves so the two strands of
+/// one molecule agree — which would make one molecule's family look like a barcode: a cluster of
+/// 20+ records of a single molecule normalises to one value, so the guard would fire, the tag
+/// would be dropped, and the copies would count by footprint as many independent molecules.
 /// On raw values the two strand orders of a real duplex UMI are two values, so real duplex data —
 /// even a single-molecule sample — never trips it; and sample-wide, a cluster cannot decide for
 /// itself what the sample's names mean.
@@ -83,17 +82,17 @@ pub(crate) fn record_umi_and_source(record: &bam::Record) -> (String, bool) {
 /// Never a reason to refuse input: data without `RX` is supported, and qc.json discloses which
 /// source the run's tags came from (`umi_source`).
 ///
-/// **One `RX` value on every record** (audit 6 C6-048) is asked the same "one value or more than
+/// **One `RX` value on every record** is asked the same "one value or more than
 /// one" question, on raw values, and is DISCLOSED, never acted on: a warning in the log and
 /// `umi_source.rx_constant` in qc.json ([`UmiCensus::rx_constant`]). The tag is still every
 /// counter's molecule identity — [`UmiCensus::ignores`] never ignores an `RX` value — so a
-/// placeholder `RX` keeps collapsing every molecule count to at most one per tag, as it always
-/// did; the run now says so instead of reporting low support silently. Why not ignore it as the
+/// placeholder `RX` collapses every molecule count to at most one per tag, and the run says so
+/// rather than reporting low support silently. Why not ignore it as the
 /// read-name barcode is ignored: which `RX` values count as one molecule decides second-pass
 /// credit (`second_pass::fragment_umis`, the recount), so ignoring it would change the calls and
 /// the evidence BAM on any input it fires on. Not a refusal either: a constant `RX` is unusual
 /// input, not invalid SAM. (Several primary records under one read name and mate ARE invalid
-/// SAM, and are refused by default since audit 6 C6-047: `read_policy::DuplicatePrimaries`.)
+/// SAM, and are refused by default: `read_policy::DuplicatePrimaries`.)
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct UmiCensus {
     /// Calling records carrying a non-empty `RX` tag (the tag every counter reads first).
@@ -102,7 +101,7 @@ pub(crate) struct UmiCensus {
     pub(crate) n_name: u64,
     /// Calling records with neither.
     pub(crate) n_none: u64,
-    /// Calling records whose `RX` is present but empty (audit 7 D2-5). Not a tag: each is also
+    /// Calling records whose `RX` is present but empty. Not a tag: each is also
     /// counted under the source it falls back to, `n_name` or `n_none`.
     pub(crate) n_rx_empty: u64,
     /// The first raw name value seen, and whether any other raw value was seen. "One value or
@@ -117,7 +116,7 @@ pub(crate) struct UmiCensus {
 
 impl UmiCensus {
     /// Count one record. The caller passes calling records only (`read_policy`). An empty `RX`
-    /// is no tag (audit 7 D2-5): counted in `n_rx_empty`, then under the source the record
+    /// is no tag: counted in `n_rx_empty`, then under the source the record
     /// falls back to, as every molecule counter reads it.
     pub(crate) fn observe(&mut self, record: &bam::Record) {
         let rx = match record.aux(b"RX") {
@@ -171,7 +170,7 @@ impl UmiCensus {
 
     /// The one raw `RX` value every `RX`-carrying calling record holds, when there is one and it
     /// is not empty: the read-name barcode's rule (`reads::qname_umi_is_barcode`: at least 20
-    /// records, one raw value) asked of `RX`. DISCLOSURE ONLY (C6-048, see the type's doc):
+    /// records, one raw value) asked of `RX`. DISCLOSURE ONLY (see the type's doc):
     /// logged as a warning and written to qc.json as `umi_source.rx_constant`;
     /// [`UmiCensus::ignores`] and [`UmiCensus::source`] do not read it, and the tag still counts
     /// molecules.
@@ -181,8 +180,7 @@ impl UmiCensus {
             .then_some(self.first_rx.as_deref())
             .flatten()
             // An empty `RX` is no tag: every counter normalises it to untagged and counts those
-            // records by footprint, so nothing is collapsed and there is nothing to disclose
-            // (EVB-3).
+            // records by footprint, so nothing is collapsed and there is nothing to disclose.
             .filter(|v| !v.is_empty())
             .map(|v| String::from_utf8_lossy(v).into_owned())
     }
@@ -229,13 +227,13 @@ pub(crate) struct UmiSourceQc {
     pub(crate) n_records_read_name: u64,
     pub(crate) n_records_none: u64,
     /// Calling records whose `RX` is present but empty: no tag, each also counted under
-    /// `n_records_read_name` or `n_records_none` (audit 7 D2-5). Always written, 0 included.
+    /// `n_records_read_name` or `n_records_none`. Always written, 0 included.
     pub(crate) n_records_rx_empty: u64,
     /// The read-name value ignored as a sample barcode, if any.
     pub(crate) read_name_barcode: Option<String>,
     /// The one `RX` value every `RX`-carrying record holds (`UmiCensus::rx_constant`), disclosed,
     /// NOT ignored: molecules are still counted by it. Written only when there is one, so a
-    /// sample whose `RX` varies has the same qc.json as before the key existed.
+    /// sample whose `RX` varies carries no `rx_constant` key.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) rx_constant: Option<String>,
 }
@@ -289,7 +287,7 @@ pub(crate) fn independent_molecules(reads: &[JunctionRead<'_>]) -> MoleculeCount
 /// How far the arm reaches either side of its junction, in bases: past the farthest a fragment
 /// crossing the junction can end. A fragment's far end lies within one fragment length of the
 /// junction, and 1 kb is several capture-library inserts; a mate past it does not place and the
-/// footprint keeps the junction reads' extent (the count as before RPT-5, never fewer bases).
+/// footprint keeps the junction reads' extent (never fewer bases).
 /// Longer would only read more reference per breakend: a k-mer placement on 2 kb of sequence
 /// does not find a chance match.
 pub(crate) const ARM_REACH: usize = 1_000;
@@ -410,7 +408,7 @@ fn count_extents<'a>(
 /// Which molecule each read of one pair's assembly pool is: ids parallel to `reads`, equal for
 /// reads of one molecule. [`assembly_observations`] splits each molecule into the ends it was
 /// read from, and the assembler counts a k-mer's coverage in those observations
-/// (`fusion_assembly::MIN_KMER_COVERAGE`, C6-010).
+/// (`fusion_assembly::MIN_KMER_COVERAGE`).
 ///
 /// The grouping is by EXACT tag, and it is not the identity the molecule counts use. The counts
 /// (`independent_molecules` here, `ContigEvidence::independent` on the pair path) never
@@ -547,7 +545,7 @@ pub(crate) fn assembly_molecules(reads: &[super::AsmRead], k: usize) -> Vec<usiz
 /// Which OBSERVATION each read of one pair's assembly pool is: ids parallel to `reads`, equal
 /// for reads of one observation. The assembler counts a k-mer's coverage in observations
 /// (`fusion_assembly::MIN_KMER_COVERAGE`), so copies of one read never vouch for its bases twice,
-/// while a fragment read from both ends does (C6-010).
+/// while a fragment read from both ends does.
 ///
 /// An observation is one molecule ([`assembly_molecules`]) read from one of its two outer ends.
 /// A read's 5' end sits at one end of its molecule and reads inward, so every read from that end
@@ -659,7 +657,7 @@ mod tests {
         c
     }
 
-    /// BE-2: a read-name "UMI" that is one value across 20+ records is a barcode; varying values,
+    /// A read-name "UMI" that is one value across 20+ records is a barcode; varying values,
     /// or too few records to tell, are UMIs.
     #[test]
     fn a_name_umi_that_never_varies_is_a_barcode() {
@@ -681,11 +679,11 @@ mod tests {
         assert_eq!(census(&[]).name_barcode(), None);
     }
 
-    /// X-2: the decision is on RAW values. The two strands of one duplex molecule carry its UMI
+    /// The decision is on RAW values. The two strands of one duplex molecule carry its UMI
     /// halves in opposite order, so a family of one molecule's copies is TWO raw values, never a
-    /// barcode — although it normalises to one, which is what made the old per-counter guard
-    /// (normalised values, the counter's own subset) discard a real UMI and count one molecule's
-    /// copies as independent molecules.
+    /// barcode — although it normalises to one, so a guard on normalised values (the counter's
+    /// own subset) would discard a real UMI and count one molecule's copies as independent
+    /// molecules.
     #[test]
     fn one_duplex_molecule_is_two_raw_values_and_never_a_barcode() {
         let names: Vec<String> = (0..24)
@@ -718,7 +716,7 @@ mod tests {
         assert_eq!(qc.read_name_barcode, None);
     }
 
-    /// C6-048: one `RX` value on 20+ records is disclosed (`rx_constant`), and nothing else
+    /// One `RX` value on 20+ records is disclosed (`rx_constant`), and nothing else
     /// changes: the census never ignores an `RX` value, the source stays `RX`, and the read-name
     /// barcode decision is untouched. Too few records, or a second raw value anywhere (including
     /// in another scan task), is not a constant.
@@ -767,12 +765,11 @@ mod tests {
         assert!(qc.get("rx_constant").is_none(), "{qc}");
     }
 
-    /// Audit 7 D2-5: an `RX` tag that is present but empty is no tag. 24 records with `RX:Z:`
+    /// An `RX` tag that is present but empty is no tag. 24 records with `RX:Z:`
     /// and a sequenced UMI in the read name (the two strand orders of one duplex value, so not a
     /// barcode) take the read-name UMI exactly as untagged records do: the census reports
     /// `read_name`, every record's tag is its name UMI, and qc.json counts the empty `RX`
-    /// records. They used to count as `RX` records, report `RX`, and carry an empty tag (counted
-    /// by footprint alone), so the read-name fallback never ran.
+    /// records.
     #[test]
     fn an_empty_rx_is_no_tag_and_the_read_name_umi_is_used() {
         let names: Vec<String> = (0..24)
@@ -808,7 +805,7 @@ mod tests {
         );
     }
 
-    /// D2-5: an empty `RX` with no read-name UMI is an untagged record (source `none`, counted by
+    /// An empty `RX` with no read-name UMI is an untagged record (source `none`, counted by
     /// footprint); the empty-`RX` count is in qc.json, and is written as 0 when there are none.
     #[test]
     fn an_empty_rx_without_a_name_umi_is_untagged_and_counted() {
@@ -891,7 +888,7 @@ mod tests {
         g
     }
 
-    /// C6-010: the assembly pool's molecules. Mates are one molecule; fragments group by tag
+    /// The assembly pool's molecules. Mates are one molecule; fragments group by tag
     /// (both duplex orders, normalised upstream); untagged fragments group by footprint, both
     /// outer ends within DUP_WINDOW, read off the reads' bases.
     #[test]
@@ -951,7 +948,7 @@ mod tests {
         assert_eq!(groups(&back), want);
     }
 
-    /// C6-010: the assembly pool's observations, one molecule read from one end. Copies of a
+    /// The assembly pool's observations, one molecule read from one end. Copies of a
     /// read collapse: the same tag at the same start, the other duplex strand's read of the same
     /// end, a copy starting 2 bases in, a copy with an error in its first k bases, an untagged
     /// copy. A fragment's two mates stay two, even when they cover exactly the same bases. A
@@ -1000,7 +997,7 @@ mod tests {
         assert_eq!(groups(&back), want);
     }
 
-    /// C6-010: on a fragment shorter than its reads, both mates read through the insert into the
+    /// On a fragment shorter than its reads, both mates read through the insert into the
     /// same tail (here poly-G, as a two-colour sequencer reads past the fragment end), spelled
     /// the same way round at the same offsets. The tail is not the molecule: the relation is
     /// read on the insert (`AsmRead::clip`), so the two mates stay two observations, as
@@ -1045,7 +1042,7 @@ mod tests {
         );
     }
 
-    /// EVB-3: an empty `RX` is no tag (every counter normalises it to untagged), so one empty
+    /// An empty `RX` is no tag (every counter normalises it to untagged), so one empty
     /// value on every record is not a constant tag to disclose: no warning, no `rx_constant`.
     #[test]
     fn an_empty_rx_on_every_record_is_not_a_constant_tag() {
@@ -1070,7 +1067,7 @@ mod tests {
         assert_eq!(c.independent, 2);
     }
 
-    /// RPT-5. Fixed-length junction reads starting within the copy window share one footprint;
+    /// Fixed-length junction reads starting within the copy window share one footprint;
     /// their mates, placed on the arm, give each fragment its whole extent. Mates on the foreign
     /// side and on the gene side, either strand.
     #[test]

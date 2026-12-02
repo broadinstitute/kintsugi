@@ -38,8 +38,8 @@
   h1{font-size:20px;margin:0 0 2px} .sub{color:var(--ink2);font-size:13px;margin:0}
   h2{font-size:15px;margin:0 0 2px} .note{color:var(--ink2);font-size:12.5px;margin:0 0 10px}
   .card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px 16px 14px;margin-top:16px}
-  /* auto-fit rather than a fixed count: the tile set grows (junction_gate was added after
-     this was written at 6), and a hard-coded column count strands the extra on its own row. */
+  /* auto-fit rather than a fixed count: the tile set grows, and a hard-coded column count
+     strands the extra on its own row. */
   .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:12px;margin-top:16px}
   .kpi{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 14px}
   .kpi .v{font-size:24px;font-weight:650;letter-spacing:-.5px} .kpi .l{color:var(--ink2);font-size:12px;margin-top:2px}
@@ -560,7 +560,7 @@ function joinCells(F,R,w,x0,x1,y0,y1){const out=new Map();
   return out;}
 /* The x-axis labels [left, right]: the gene shown first is the junction's own 5' gene whenever
    its contig's sense reading (J.sense) or the pair's one order (J.order "pair") named it, so a
-   reciprocal-type contig is still labelled by its own junction (audit 6 C6-036); with neither,
+   reciprocal-type contig is still labelled by its own junction; with neither,
    nothing claims a 5' gene and the labels say none. */
 function joinPrimes(J){return J.sense||J.order==="pair"?["5′","3′"]:[null,null];}
 if(typeof module!=="undefined")module.exports={joinRC,joinView,joinCoord,joinHits,joinBins,joinRelate,joinWordSet,joinStack,joinCross,joinCells,joinPrimes};
@@ -854,7 +854,7 @@ function fillRow(tr,cols,cells){
   cols.forEach(([k,l,cls],i)=>{const td=document.createElement("td");if(cls)td.className=cls;td.innerHTML=cells[i];tr.appendChild(td);});}
 // Composed filter sub-reasons (the "why" beyond the primary verdict) as small muted chips.
 // Full glossary: docs/FUSION_FILTER.md (pair filter values) + docs/OUTPUTS.md.
-/* The four pair-level filters are gone; a pair's verdict is now a ROLLUP of its contigs'.
+/* A pair's verdict is a ROLLUP of its contigs'.
    `lowfrag` = contigs assembled but none carried enough spanning molecules;
    `nocontig` = nothing with a junction assembled at all. */
 const REASONDOC={lowfrag:"fewer than --min-contig-molecules INDEPENDENT molecules span this contig's junction — the count is min(n_footprints, n_umis+n_no_umi) plus n_recruited, not n_span, which counts copies",nocontig:"no contig with an A→B junction assembled for this pair",junction_gate:"no assembled junction reached --min-junction-spanning-molecules independent molecules spanning it (n_independent: copies collapsed, credited recruits included)",
@@ -959,10 +959,9 @@ $("#verdict").textContent=RECS.length
    +(nOwn?` · ${nOwn} bridged/named evidence pileup(s)`:"");}
 // The counts, in the Sample QC section. PASS counts every call class; the tile says how many of
 // each, so a sample whose only call is a bridged fusion or a named breakend never reads "0 PASS".
-/* Contigs past the per-pair cap (C7-074): the report drops non-junction contigs beyond
+/* Contigs past the per-pair cap: the report drops non-junction contigs beyond
    max_report_contigs per pair from the pileups and the contig table (every junction contig keeps
-   its table row), so every count of contigs says how many were assembled (audit 8 G5-4: the note
-   said at most that many per pair were shown). */
+   its table row), so every count of contigs says how many were assembled. */
 function contigsCapNote(){const n=(REPORT.contigs||[]).length,a=M.n_contigs_assembled;
   return a!=null&&a>n?`<div class="l" style="font-size:11px">of ${a.toLocaleString("en-US")} assembled; past ${M.max_report_contigs} per pair only junction contigs are shown</div>`:"";}
 function drawKpis(){
@@ -1018,7 +1017,7 @@ function cardHTML(r){
      :`<span class="pill" style="background:var(--g3);color:#0b0b0b" title="no read joins the two genes: the two junctions (each gene to the segment between them) are seen in separate reads, and no read spans the segment, so the gene pair is inferred from the junctions' adjacency, not observed">bridged: gene pair inferred</span>`);}
   if(r.orientation_conflict===true)flags.push(`<span class="pill" style="background:var(--crit)" title="the named breakend is one of the pair path's passing junctions (same walls, same sides) and reads its 5'->3' order the other way; the row keeps the pair path's">orientation conflict: named ${esc(r.named_orientation||"?")}</span>`);
   const pj=r.pair_junction;
-  // The pair's listed junctions (audit 6 C6-023): every passing junction, the representative
+  // The pair's listed junctions: every passing junction, the representative
   // first, then strongest first, each labelled with its VCF event (J<n>). With more than one, the
   // representative is marked: the one the support floor's verdict and the calls TSV's row are
   // read on.
@@ -1037,13 +1036,13 @@ function cardHTML(r){
   const floorPill=j=>PJS.length>1&&j.representative?` <span class="pill" style="background:var(--pass)" title="${esc(FF.pill)}">floor judged here</span>`:"";
   // Breakpoints, per class that found the call. Pair: each listed junction's contig walls.
   const bps=[];
-  // The pair junction the call's named breakend is (audit 6 C6-111), marked on its own line.
+  // The pair junction the call's named breakend is, marked on its own line.
   const nbOn=j=>r.named_is_pair_junction&&r.named_id&&j.event&&j.event===r.named_junction_event?` <span style="color:var(--muted)">= named ${esc(r.named_id)}, the same junction</span>`:"";
   for(const j of PJS)bps.push(`${jl(j)}<b>${esc(j.gene_a)}</b> ${bpTxt(j.chrom_a,j.bp_a)} · <b>${esc(j.gene_b)}</b> ${bpTxt(j.chrom_b,j.bp_b)} <span style="color:var(--muted)">(pair: contig ${j.contig_idx} walls)</span>${floorPill(j)}${nbOn(j)}${j.panel_unique_arm?` <span style="color:var(--muted)">(${esc(j.panel_unique_arm)}: identified by panel-unique k-mers only, the coordinate is the annotated copy's; any copy of its sequence)</span>`:""}`);
   const br=recBridge(r);
   if(br)bps.push(`<b>${esc(br.gene_a)}</b> wall ${esc(br.wall_a||"—")} · <b>${esc(br.gene_b)}</b> wall ${esc(br.wall_b||"—")} · inferred segment ${esc(br.bridge_chrom)}:${br.bridge_start.toLocaleString("en-US")}–${br.bridge_end.toLocaleString("en-US")} (${bridgeSpanText(br.span)}; no read spans it) <span style="color:var(--muted)">(bridged ${esc(br.id)})</span>`);
   const nb=NBBYID[r.named_id];
-  // A named breakend that IS one of the pair's passing junctions (audit 6 C6-111): one DNA
+  // A named breakend that IS one of the pair's passing junctions: one DNA
   // junction found by two routes, not a second fusion. Said on the named line and on the
   // junction's own line; the named call keeps its own record and count.
   const nbSame=nb&&r.named_is_pair_junction;
@@ -1267,7 +1266,7 @@ function trackRow(s,tr,bl){for(let i=0;i<tr.length;i++){const ch=tr[i];if(ch==="
   const t=ce("text",{x:i*baseW+baseW/2,y:bl,"text-anchor":"middle",fill:c});t.setAttribute("class","gtrack");t.textContent=ch;s.appendChild(t);}}
 function renderMate(s,m,y,seq,L){for(let k=0;k<m.aln.length;k++){const col=m.start+k;if(col<0||col>=L)continue;const ch=m.aln[k];if(ch==="-")continue;
   // A no-call is greyed, not painted as a mismatch — it is absence of evidence, and
-  // colouring it like disagreement is what made N-heavy reads look like a second locus.
+  // colouring it like disagreement would make N-heavy reads look like a second locus.
   const v=baseCmp(ch,seq[col]);
   if(v==="mm")rect(s,col*baseW,y,baseW,prowH-2,css("--mm"),1);
   else if(v==="nocall")rect(s,col*baseW,y,baseW,prowH-2,css("--muted"),1);}
@@ -1288,10 +1287,9 @@ function reconRead(m){let out="";const im={};(m.ins||[]).forEach(([c,b])=>im[c]=
    Everything mateMarkup emits before the first aligned base has to be padded for here, or the
    track slides left by that width and every label reads against the wrong base. Two things sit
    there: adapter read-through (the read's 3' end, which is the LEFT of stored SEQ on the
-   reverse strand — the case that surfaced this) and the soft-clipped lead flank, which had the
-   same bug quietly before read-through existed. Padded on the right too, so the two rows are
+   reverse strand) and the soft-clipped lead flank. Padded on the right too, so the two rows are
    the same length and wrap identically. */
-/* The read's `fl` track (the evidence BAM's `FL`, on the read as sequenced: C6-042), aligned
+/* The read's `fl` track (the evidence BAM's `FL`, on the read as sequenced), aligned
    under the read as PRINTED.
    fl is one char per k-mer WINDOW over the read as sequenced, so it is `k-1` short of the read
    and the trailing bases begin no window — the same shortfall `mateTrack` pads for.
@@ -1321,12 +1319,12 @@ function flTrack(m,readLen){
   // forward case — the track runs out k-1 short of the read either way, because the last k-1
   // bases start no window.
   //
-  // PADDING ON THE LEFT WAS WRONG BY EXACTLY k-1. It made every label on a reverse-aligned read
-  // render k-1 columns right of where it belonged, so the FL track and the contig-projected
-  // track disagreed by a CONSTANT offset on every arm at once. That reads as a misaligned read
-  // — the two tracks are meant to be compared, and a fixed 22-column shift looks like the read
-  // sitting in the wrong place rather than like a bug in this line. Verified on a k=23 read:
-  // corrected, the A blocks land at [(42,13),(56,1)] in both tracks and B at (73,12) in both.
+  // PADDING ON THE LEFT WOULD BE WRONG BY EXACTLY k-1. Every label on a reverse-aligned read
+  // would render k-1 columns right of where it belongs, so the FL track and the
+  // contig-projected track would disagree by a CONSTANT offset on every arm at once. That reads
+  // as a misaligned read — the two tracks are meant to be compared, and a fixed 22-column shift
+  // looks like the read sitting in the wrong place rather than like a bug in this line. Checked
+  // on a k=23 read: the A blocks land at [(42,13),(56,1)] in both tracks and B at (73,12) in both.
   return (m.orient==="-") ? [...fl].reverse().join("")+".".repeat(k-1)
                           : fl+".".repeat(k-1);
 }
@@ -1443,8 +1441,7 @@ function mateOverlap(fr,L){
    SELF-CONTAINED on purpose: sample, pair and contig lead the block, because `mate1.cigar`
    pasted into a ticket or a notebook means nothing without knowing which contig it sat on.
    Built from the SAME helpers the panel renders from (fragCounts, mateMarkup, mateTrack,
-   flTrack), so a copied metric cannot disagree with the one on screen — the divergence this
-   report has already been fixed for four times over. */
+   flTrack), so a copied metric cannot disagree with the one on screen. */
 function fragMetricsTSV(fr,A,seq,L){
   const FC=fragCounts(fr,seq,L),ov=mateOverlap(fr,L),out=[];
   const p=(k,v)=>out.push(k+"\t"+(v==null?"":v));
@@ -1503,8 +1500,8 @@ function showFragDetail(fr,A,seq,L){const host=$("#fragDetail");host.innerHTML="
   const n=document.createElement("div");n.className="fname";n.textContent=fr.name;host.appendChild(n);
   const md=document.createElement("div");md.className="meta";md.textContent=`${LBL(A.pair)} · ${fr.mates.length} mate(s) · ${armd} · contig ${fr.start}–${fr.end} · mismatch ${mm} · ins ${insn} · del ${dels}`+(fr.spans?" · spans junction":"")+(fr.n_unaln?` · ${fr.n_unaln} mate off-contig`:"")+(fr.unmeasured?` · NOT MEASURED${wonByText(fr,A.pair)}`:``)+(fitsBetterText(fr)?` · ${fitsBetterText(fr)}`:``);host.appendChild(md);
   // The reason to open this panel is usually the two k-mer tracks below disagreeing. Say up
-  // front how many columns disagree and where, from the CALLER's count -- reading it off the
-  // rendered tracks by eye is what this panel was previously left to.
+  // front how many columns disagree and where, from the CALLER's count, rather than leave the
+  // reader to count them off the rendered tracks by eye.
   {const fc=fr.flip_cols||[];
    const fd=document.createElement("div");fd.className="meta";
    fd.style.color=fc.length?"var(--chim)":"var(--muted)";
@@ -1586,8 +1583,8 @@ function showFragDetail(fr,A,seq,L){const host=$("#fragDetail");host.innerHTML="
       +(m.fl?` · tracks: contig-projected, then FL (read's own k-mers)`:"");
     const b=document.createElement("button");b.className="cpy";b.textContent="copy";b.onclick=()=>{copyText(sq);b.textContent="copied";setTimeout(()=>b.textContent="copy",900);};cap.appendChild(b);host.appendChild(cap);
     // A fixed-width gutter label on ALL THREE rows (read, contig-projected track, FL
-    // track). Identical width everywhere, so columns stay aligned — the constraint that
-    // previously ruled out labels (444db77); a uniform prefix satisfies it.
+    // track). Identical width everywhere, so columns stay aligned — the constraint any label
+    // must meet; a uniform prefix satisfies it.
     const GUT=(s)=>`<span style="color:var(--muted);user-select:none">${s.padEnd(5,"\u00a0")}</span>`;
     const d=document.createElement("div");d.className="seq";d.innerHTML=GUT("read")+mk.html;host.appendChild(d);
     const dt=document.createElement("div");dt.className="seq";dt.style.margin="-6px 0 2px";dt.title="per-k-mer gene track, read off the CONTIG at the columns this read covers";dt.innerHTML=GUT("ctg")+trackHTML(tr);host.appendChild(dt);
@@ -1595,8 +1592,8 @@ function showFragDetail(fr,A,seq,L){const host=$("#fragDetail");host.innerHTML="
     // carries. Deliberately adjacent to the contig-projected track, because the interesting
     // reads are the ones where the two DISAGREE — an other-gene k-mer sitting in a soft-clipped
     // flank has no contig column, so it is invisible above and present here.
-    // Labeled via the uniform gutter above (a NON-uniform prefix was the alignment bug
-    // 444db77 fixed); the caption also names the rows.
+    // Labeled via the uniform gutter above (a NON-uniform prefix would misalign the columns);
+    // the caption also names the rows.
     const flt=flTrack(m,sq.length);
     if(flt){const fd=document.createElement("div");fd.className="seq";fd.style.margin="-2px 0 8px";fd.style.opacity=".85";
       fd.title="FL tag — this READ's own k-mers (A/B = gene A/B, lower case = rescued at edit distance 1, . = neither gene, N = masked base)";
@@ -1951,14 +1948,14 @@ function drawPileup(key){const host=$("#pileup"),info=$("#pileInfo"),off=$("#off
     `<b>${!own&&c.supporting_fragments!=null?c.supporting_fragments:A.n_frag}</b> ${own?"member fragment(s)":"supporting fragments"}${!own&&c.supporting_fragments!=null?ppNote:``} → <b>${A.n_frag_aligned}</b> fragment(s) align to this contig`+
     // Rendering caps, disclosed: the pileup embeds a bounded number of fragments per contig and
     // of contigs per pair. Every junction contig is in the All contigs table; other contigs past
-    // the per-pair cap are not (C7-074), and the counts say so.
+    // the per-pair cap are not, and the counts say so.
     ((A.frags||[]).length<A.n_frag_aligned?` <span style="color:var(--crit)">(${(A.frags||[]).length} of ${A.n_frag_aligned} drawn, sampled across the contig with junction-spanning reads kept; at most ${REPORT.meta.max_aligned_fragments||(A.frags||[]).length} per contig are embedded, and every count here is over all ${A.n_frag_aligned})</span>`:``)+
     (()=>{const pc=REPORT.meta.pair_contigs_assembled||{},nAll=pc[key]!=null?pc[key]:(REPORT.contigs||[]).filter(x=>x.pair===key).length;
       return nAll>arr.length?` · <span style="color:var(--crit)">pileups for ${arr.length} of this pair's ${nAll} contigs (at most ${REPORT.meta.max_report_contigs||arr.length} per pair; junction contigs are all in the All contigs table, other contigs past the cap are not in this report: the contigs FASTA lists every one)</span>`:``;})()+
     (A.n_offtgt_total?` · <b>${A.n_offtgt_total}</b> off-contig (mate elsewhere — listed below)`:``)+
-    // Fitting a contig and being one of its reads are different claims, and the panel used to
-    // make only the first. A row here that another contig won still sits in the pileup, and
-    // the header's read count came from a set the reader could not see.
+    // Fitting a contig and being one of its reads are different claims: a row here that
+    // another contig won still sits in the pileup, so the header counts such rows apart
+    // from the contig's measured set.
     ((A.frags||[]).some(f=>f.recruited)?` · <b style="color:#8b5cf6">${A.frags.filter(f=>f.recruited).length}</b> recruited by the second pass <span style="color:var(--muted)">(purple rows — junction C-k-mer evidence pass 1 could not see; counted toward the support floor, excluded from mm/agreement)</span>`:``)+
     (A.n_fits_better?` · <b>${A.n_fits_better}</b> with a mate that fits a sibling contig better `
       +`<span style="color:var(--muted)">(by sequence: its mismatches here are implausible at this contig's own rate and a sibling explains it better — faded mate, dotted outline; counts unchanged)</span>`:``)+
@@ -2464,8 +2461,8 @@ function pathOtherEnds(P,key,BE){
     const k=`${r.b.gene_wall}|${r.b.foreign}`;if(seen.has(k)){seen.get(k).also.push(r.b);continue;}seen.set(k,r);out.push(r);}
   out.ownSeen=ownSeen;return out;}
 /* A bridge's signed span (the breakends TSV's bridge_span) in words: bases of reference the
-   arms bracket, or, at 0 and below, that they abut or overlap and bracket none (audit 7 C7-069:
-   a negative span was printed as "-3 bp of reference"). */
+   arms bracket, or, at 0 and below, that they abut or overlap and bracket none (never a
+   negative count of reference bases). */
 function bridgeSpanText(span){return span>0?`${span.toLocaleString("en-US")} bp of reference`:span===0?"the arms abut: no reference base between them":`the arms overlap ${(-span).toLocaleString("en-US")} bp: no reference base between them`;}
 function drawPathSafe(A,key){try{drawPath(A,key);}catch(e){console.error("genome path failed:",e);
   const body=$("#pathBody");if(body)body.innerHTML=`<p class="note" style="color:var(--crit)">The genome path failed to draw: ${esc(e&&e.message||e)}.</p>`;}}
@@ -2791,7 +2788,7 @@ function refreshPicker(){const sel=$("#pilePick"),ty=$("#pileType").value,q=($("
   // named route is listed under it; the other verdicts are the pair path's own.
   let list=REPORT.calls.filter(c=>hasPile(c.pair)&&(!ty||(ty==="PASS"?isCallPass(c):c.filter===ty))&&pairMatches(c,q));
   // Every PASS call first, and always listed: the cap trims only the rest. Alphabetical within
-  // each group; a PASS call used to sit at an alphabetical rank past the cap.
+  // each group, so no PASS call sits at an alphabetical rank past the cap.
   const total=list.length;list.sort((a,b)=>(isCallPass(b)-isCallPass(a))||(a.pair<b.pair?-1:a.pair>b.pair?1:(b.supporting_fragments-a.supporting_fragments)));
   const nPassListed=list.filter(isCallPass).length;const shown=list.slice(0,Math.max(PICK_CAP,nPassListed));
   if(curCall&&!shown.some(c=>c.pair===curCall)){const cc=CALLBYPAIR[curCall];if(cc)shown.unshift(cc);}
@@ -2899,10 +2896,10 @@ function headRow(cols,{sortKey:sk,sortDir:sd,onSort}={}){const tr=document.creat
   return tr;}
 
 /* ---- table: one row per CONTIG ------------------------------------------------
-   The contig is the call, so it is the row. This table used to be one row per gene
-   PAIR, which collapsed a clean junction and the two ragged arms beside it into a
-   single line carrying only the representative contig's numbers — the arms were
-   invisible and a pair could read as clean because its best piece was.
+   The contig is the call, so it is the row. One row per gene PAIR would collapse a
+   clean junction and the two ragged arms beside it into a single line carrying only
+   the representative contig's numbers — the arms invisible and a pair reading as
+   clean because its best piece was.
    Every column below is measured on the contig itself; `pair` is an attribute of it.
    It opens on the passing contigs and those near the floor; "all contigs" lifts that. */
 const COLS=[["pair","pair","l"],["contig_idx","contig"],["role","role","l"],
@@ -2925,7 +2922,7 @@ function drawTableControls(){const el=$("#tblControls");el.innerHTML="";
   el.appendChild(mk("passing + near floor",!tblAll,()=>{tblAll=false;render();},`contigs whose verdict is PASS, or with ≥${NEAR} independent molecules`));
   el.appendChild(mk("all contigs",tblAll,()=>{tblAll=true;render();}));
   el.appendChild(Object.assign(document.createElement("span"),{className:"note",textContent:"·",style:"margin:0"}));
-  // Verdicts are the CONTIG verdicts now, not the pair rollup.
+  // Verdicts are the CONTIG verdicts, not the pair rollup.
   ["PASS","lowfrag","shortarm","mismatch","highdup","samestart","lowcoherence","nojunction"].forEach(f=>
     el.appendChild(mk(f,fFilt===f,()=>{fFilt=fFilt===f?null:f;render();},REASONDOC[f]||"")));
   el.appendChild(mk("junction only",jxOnlyTbl,()=>{jxOnlyTbl=!jxOnlyTbl;render();}));
@@ -3008,7 +3005,7 @@ const JCOLS=[["jpair","junction","l"],["isoform","isoform"],["contig_idx","conti
 let jcSort="n_spanning",jcSortDir=-1,jcScope="near";const JC_CAP=500;
 /* A junction row reads in ITS OWN 5'->3' order (the junction TSV's gene_a/gene_b), never the
    call's: a reciprocal call has a junction each way. `junction @` indexes the contig as written,
-   5'->3' in that order where the junction names a 5' partner (audit 7 C7-062). */
+   5'->3' in that order where the junction names a 5' partner. */
 const JLBL=j=>j.five_prime?`${j.gene_a}::${j.gene_b}`:`${j.gene_a} / ${j.gene_b}`;
 const jVal=(j,k)=>k==="jpair"?JLBL(j):k==="bp_a_j"?j.bp_a:j[k];
 function findContigIx(pair,ci){const arr=REPORT.align[pair];if(!arr)return 0;const i=arr.findIndex(p=>p.contig_idx===ci);return i>=0?i:0;}
@@ -3168,11 +3165,11 @@ function drawQC(){drawKpis();const el=$("#qcBody");if(!el)return;
     ["records with an empty RX (n_records_rx_empty)",U.n_records_rx_empty==null?"–":num(U.n_records_rx_empty),"records whose RX tag is present but empty: no tag, counted above under the read-name UMI or none they fall back to"],
     ["read-name value ignored as a sample barcode",U.read_name_barcode==null?"none":esc(U.read_name_barcode),"read_name_barcode: one raw read-name value on many records, taken for a sample barcode rather than a UMI"],
     ["one RX value on every record",U.rx_constant==null?"none":esc(U.rx_constant)+` <span class="pill" style="background:var(--crit)" title="every RX tag holds this one value; it still counts molecules, so every molecule count is at most one per tag">constant RX</span>`,"rx_constant: one raw RX value on many records; disclosed, not ignored (molecules are still counted by it)"],
-    // What the input filter did with duplicate-flagged (0x400) records (C6-099-DUP): upstream
+    // What the input filter did with duplicate-flagged (0x400) records: upstream
     // marking, derived from aligned positions, is honoured by default; flagged, never hidden.
     ["duplicate-flagged records skipped (n_duplicate_flagged_skipped)",num(N.n_duplicate_flagged_skipped)+(N.n_duplicate_flagged_skipped>0?` <span class="pill" style="background:var(--crit)" title="the input is duplicate-marked: these records were not calling reads. UMI-consensus input must not be duplicate-marked (each consensus record is already one molecule); on input without UMIs, skipping marked copies is expected">duplicate-marked</span>`:""),"records the input filter skipped for the duplicate flag (0x400) alone; the marking is upstream, derived from aligned positions"],
     ["duplicate-flagged records kept (n_duplicate_flagged_kept)",num(N.n_duplicate_flagged_kept),"records admitted as calling reads only because --keep-duplicate-flagged was on"],
-    // Several primary records under one read name and mate (C6-047): refused by default, merged
+    // Several primary records under one read name and mate: refused by default, merged
     // and counted only under the opt-in.
     ["duplicate primary records merged (n_duplicate_primary_records)",N.n_duplicate_primary_records==null?"–":num(N.n_duplicate_primary_records)+(N.n_duplicate_primary_records>0?` <span class="pill" style="background:var(--crit)" title="reads sharing a name and mate were merged into one fragment: support is undercounted">merged</span>`:""),"primary records beyond the first under one read name and mate, merged under --allow-duplicate-primary-records"],
     ["--allow-duplicate-primary-records (allow_duplicate_primary_records)",N.allow_duplicate_primary_records==null?"–":yn(N.allow_duplicate_primary_records)+(N.allow_duplicate_primary_records?` <span class="pill" style="background:var(--crit)" title="several primary records of one read were merged instead of refused: not the default configuration">not the default configuration</span>`:""),"whether several primary records of one read were merged rather than refused (off by default)"],

@@ -151,7 +151,7 @@ fn carries(read: &[u8], k: usize, m: &Markers) -> bool {
 
 /// Did this read OBSERVE a marker window and disagree with it?
 ///
-/// THE RULE (C6-001): a read is evidence against a marker only where it read the marker's WHOLE
+/// THE RULE: a read is evidence against a marker only where it read the marker's WHOLE
 /// window with CALLED bases — A/C/G/T in either case, `kmer_iter`'s own validity test — and those
 /// bases are not the marker. A window holding a no-call (`N`, or any other non-ACGT code) was not
 /// observed: that base was not determined, so it is evidence of neither agreement nor
@@ -433,8 +433,8 @@ mod tests {
     /// nor disagreement (the mismatch rate's rule, `fusion_report::unambiguous`). One N at
     /// either junction-flanking base sits in every marker window of a clean junction, so the
     /// read carries no marker — but it did not observe a different base there either. Labelling
-    /// it `Foreign` let `--marker-support` drop the molecule, and a call at the 3-molecule floor
-    /// went PASS -> lowfrag on one masked base (C6-001).
+    /// it `Foreign` would let `--marker-support` drop the molecule, and a call at the 3-molecule
+    /// floor go PASS -> lowfrag on one masked base.
     #[test]
     fn a_no_call_at_a_junction_base_is_unknown_not_foreign() {
         let (contig, rk, at) = junction_fixture();

@@ -14,7 +14,7 @@ jobs:
     name: Scrub audit
     # Pinned, not ubuntu-latest: on ubuntu-26.04 (libclang 21) rust-htslib 0.47's hts-sys
     # generates incomplete htslib bindings (BGZF and sam_hdr_t lose their fields) and the build
-    # fails; a cached build hid it until Cargo.lock changed (v0.1.31). Move with rust-htslib.
+    # fails; a cached build can hide it until Cargo.lock changes. Move with rust-htslib.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
@@ -34,7 +34,7 @@ jobs:
     name: Dependency licenses and sources
     # Pinned, not ubuntu-latest: on ubuntu-26.04 (libclang 21) rust-htslib 0.47's hts-sys
     # generates incomplete htslib bindings (BGZF and sam_hdr_t lose their fields) and the build
-    # fails; a cached build hid it until Cargo.lock changed (v0.1.31). Move with rust-htslib.
+    # fails; a cached build can hide it until Cargo.lock changes. Move with rust-htslib.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
@@ -46,7 +46,7 @@ jobs:
     name: Lint (fmt + clippy)
     # Pinned, not ubuntu-latest: on ubuntu-26.04 (libclang 21) rust-htslib 0.47's hts-sys
     # generates incomplete htslib bindings (BGZF and sam_hdr_t lose their fields) and the build
-    # fails; a cached build hid it until Cargo.lock changed (v0.1.31). Move with rust-htslib.
+    # fails; a cached build can hide it until Cargo.lock changes. Move with rust-htslib.
     runs-on: ubuntu-24.04
 
     steps:
@@ -88,7 +88,7 @@ jobs:
     name: Rust tests
     # Pinned, not ubuntu-latest: on ubuntu-26.04 (libclang 21) rust-htslib 0.47's hts-sys
     # generates incomplete htslib bindings (BGZF and sam_hdr_t lose their fields) and the build
-    # fails; a cached build hid it until Cargo.lock changed (v0.1.31). Move with rust-htslib.
+    # fails; a cached build can hide it until Cargo.lock changes. Move with rust-htslib.
     runs-on: ubuntu-24.04
     # Every integration test is its own binary linking duckdb and htslib; with full
     # debuginfo the debug build outgrows the runner's disk. Line tables keep panic
@@ -96,7 +96,7 @@ jobs:
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
       # The report-script harnesses (tests/js) run under node; without it they skip, so CI
-      # requires it rather than passing on a skip (audit 7 C7-102).
+      # requires it rather than passing on a skip.
       KINTSUGI_REQUIRE_NODE: "1"
 
     steps:
@@ -143,7 +143,7 @@ jobs:
     name: Build on MSRV
     # Pinned, not ubuntu-latest: on ubuntu-26.04 (libclang 21) rust-htslib 0.47's hts-sys
     # generates incomplete htslib bindings (BGZF and sam_hdr_t lose their fields) and the build
-    # fails; a cached build hid it until Cargo.lock changed (v0.1.31). Move with rust-htslib.
+    # fails; a cached build can hide it until Cargo.lock changes. Move with rust-htslib.
     runs-on: ubuntu-24.04
     # rust-toolchain.toml would otherwise override the toolchain installed below.
     env:

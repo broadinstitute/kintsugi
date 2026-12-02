@@ -76,7 +76,7 @@ pub struct ReadMeta {
     /// soft-clipped flank has no A anywhere in the contig-projected track, because the flank
     /// has no contig column, while `FL` shows the A that made the fragment a candidate.
     ///
-    /// On the read as sequenced (`seq`'s frame; C6-042): the evidence BAM's `FL` is the same
+    /// On the read as sequenced (`seq`'s frame): the evidence BAM's `FL` is the same
     /// track in the stored frame, so on a reverse-strand record it is this reversed. The template
     /// re-indexes it for a mate the contig fit flipped — see `flTrack`.
     pub fl: String,
@@ -262,7 +262,7 @@ pub struct RecordCall {
     /// fragments.
     pub support_from: String,
     pub supporting_fragments: i32,
-    /// `None` (null) on a row the pair path never saw (C7-048).
+    /// `None` (null) on a row the pair path never saw.
     pub n_spanning_reads: Option<i32>,
     pub n_coherent_fragments: i32,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -285,7 +285,7 @@ pub struct RecordCall {
     pub orientation_conflict: Option<bool>,
     /// The call's named breakend IS one of the pair path's passing junctions (the calls TSV's
     /// same-junction rule, `CallRow::named_junction`): one DNA junction found by two routes, not
-    /// two fusions (audit 6 C6-111). The named call stays a call of its own (its NB record, its
+    /// two fusions. The named call stays a call of its own (its NB record, its
     /// molecules and its reads' NB tags are unchanged); the card says the two are one junction.
     /// Set only when that junction is one the card lists ([`named_junction_listed`]): the rule
     /// matches any junction whose own verdict passes, the card lists the representative and the
@@ -300,7 +300,7 @@ pub struct RecordCall {
     /// `pair_junctions`; `None` when the pair path has no passing junction for this pair.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pair_junction: Option<PassJunction>,
-    /// Every junction of the pair the card lists (audit 6 C6-023): each one past the junction
+    /// Every junction of the pair the card lists: each one past the junction
     /// gate, the representative first, then strongest first; the representative alone when no
     /// junction clears the gate. Empty when the pair path has no passing junction.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -569,8 +569,8 @@ pub struct BridgeObservedArm {
 ///
 /// Every metric here is measured on THIS contig. The `Call` row's `contig_len` / `mm_*` fields
 /// describe only the pair's representative contig, so a pair that assembled a clean junction
-/// plus two ragged arms was previously one point carrying the best contig's numbers — the
-/// arms were invisible, and a pair could look clean because its dominant piece was.
+/// plus two ragged arms would otherwise be one point carrying the best contig's numbers — the
+/// arms invisible, and a pair looking clean because its dominant piece was.
 #[derive(Serialize)]
 pub struct ContigPoint {
     /// Sorted gene-name pair — matches the `align` key, so clicking a point can open the
@@ -697,9 +697,8 @@ pub struct JunctionEntry {
     ///
     /// `filter` below is the PAIR rollup, which is any-pass (`FilterSet::from_contigs`): a
     /// pair reads PASS as soon as one of its contigs does. Displaying that as a junction
-    /// row's verdict marked every weak isoform of a strong pair PASS, while the pileup —
-    /// reading the per-contig verdict — said `lowfrag` for the same contig. Same class of
-    /// bug as the junction gate documented below, one column over.
+    /// row's verdict would mark every weak isoform of a strong pair PASS, while the pileup —
+    /// reading the per-contig verdict — says `lowfrag` for the same contig.
     pub contig_filter: String,
     /// Pair-level rollup, kept for continuity with the calls table and the Parquet `filter`
     /// column. Not this junction's verdict — see `contig_filter`.
@@ -784,8 +783,8 @@ pub struct Meta {
     pub max_report_contigs: usize,
     /// Contigs of at least k bases the report's pairs assembled, before the per-pair cap
     /// (`max_report_contigs`) drops non-junction ones from the pileups and the contig table:
-    /// overall and per pair (`GENE1::GENE2`, names sorted), so the page can say "N of M"
-    /// (audit 7 C7-074: the cap was undisclosed, and the page said every contig was listed).
+    /// overall and per pair (`GENE1::GENE2`, names sorted), so the page can say "N of M" and the
+    /// cap is disclosed, never read as every contig listed.
     pub n_contigs_assembled: usize,
     pub pair_contigs_assembled: std::collections::BTreeMap<String, usize>,
 }
@@ -931,7 +930,7 @@ pub struct Call {
     /// representative junction's: the first of `bp_junctions`.
     pub bp: std::collections::BTreeMap<String, Bp>,
     /// The modal breakpoints of every junction the breakpoints TSV lists for this pair, one entry
-    /// per row, in its order (audit 6 C6-023). Empty without breakpoint estimates.
+    /// per row, in its order. Empty without breakpoint estimates.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub bp_junctions: Vec<JunctionBp>,
 }
@@ -1296,13 +1295,13 @@ fn is_false(b: &bool) -> bool {
 /// A mate that reached the evidence set but did not place on this contig.
 ///
 /// It has no contig coordinates, so it cannot be drawn in the pileup and has no alignment to
-/// bold — but it is half of a real molecule, and omitting it made the detail panel show a
+/// bold — but it is half of a real molecule, and omitting it would make the detail panel show a
 /// single read where a pair was clicked. `report_reads` admits records by QNAME rather than by
-/// locus, so this read was always in memory; `align_mate` returned `None` and it was dropped.
+/// locus, so this read is in memory even though `align_mate` returns `None` for it.
 #[derive(Serialize)]
 pub struct UnplacedMate {
     pub mate: u8,
-    /// The read as sequenced (`ReadMeta::seq`, C6-042; not oriented — there is no placement to
+    /// The read as sequenced (`ReadMeta::seq`; not oriented — there is no placement to
     /// orient against).
     pub seq: String,
     /// Per-base gene track derived from THIS READ's own k-mers, not projected from the contig.
@@ -1359,7 +1358,7 @@ pub struct Mate {
     /// click away and the clip point is visible rather than silent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub readthrough: Option<ReadThrough>,
-    /// The `FL` track: this read's own k-mer layout, on the read as sequenced (C6-042). See
+    /// The `FL` track: this read's own k-mer layout, on the read as sequenced. See
     /// `ReadMeta::fl` for its frame and for why it is not the same thing as the gene track drawn
     /// beneath the read.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -1434,14 +1433,14 @@ fn rc_text(s: &str) -> String {
         .collect()
 }
 
-/// A junction contig's pileup in the frame the contig is WRITTEN in (audit 7 C7-062,
-/// `fusions::frame`): the contigs FASTA's sequence, so the report draws the same contig the
-/// FASTA, the junction TSV and the molecules TSV index. Applied once the pileup is complete, after
-/// every measurement on the stored contig (the join and path plots' `flip` and the sequence move
-/// together, as `check_inner_uniqueness` reads both). `labels` are the stored contig's per-k-mer
-/// gene labels (for the written junction offset). Gene identity is kept: `genetrack` labels, `ga`/
-/// `gb` and each mate's `arm` still name `pair_key.0`/`pair_key.1`; `a_right` says gene A is now
-/// drawn on the right.
+/// A junction contig's pileup in the frame the contig is WRITTEN in (`fusions::frame`): the contigs
+/// FASTA's sequence, so the report draws the same contig the FASTA, the junction TSV and the
+/// molecules TSV index. Applied once the pileup is complete, after every measurement on the stored
+/// contig (the join and path plots' `flip` and the sequence move together, as
+/// `check_inner_uniqueness` reads both). `labels` are the stored contig's per-k-mer gene labels
+/// (for the written junction offset). Gene identity is kept: `genetrack` labels, `ga`/`gb` and
+/// each mate's `arm` still name `pair_key.0`/`pair_key.1`; `a_right` says gene A is now drawn on
+/// the right.
 pub(crate) fn pileup_in_frame(
     p: &mut Pileup,
     cf: &crate::fusions::frame::ContigFrame,
@@ -1854,7 +1853,7 @@ pub(crate) fn place_detailed(
                     orient,
                     off,
                     votes: n,
-                    // The matched footprint over the SAME set, so an indel no longer truncates
+                    // The matched footprint over the SAME set, so an indel does not truncate
                     // it at the shift — this is the interval the junction-spanning test reads.
                     anchor_lo: near
                         .iter()
@@ -2216,15 +2215,15 @@ impl<'a> PairContigs<'a> {
 
 // ─── Which contig owns a read ─────────────────────────────────────────────────────────────
 //
-// A pair can assemble several contigs, and every one of them used to be handed the pair's WHOLE
-// read set: each placed whatever it could, independently, with no floor on the anchor. So a read
-// whose k-mers built contig 2 was also placed on contig 1 off a single shared k-mer, and every
-// base of it counted as a mismatch there. That is how a real fusion gets a `mismatch` verdict
-// from reads that were never part of it.
+// A pair can assemble several contigs. Were every one of them handed the pair's WHOLE read set,
+// each placing whatever it could, independently, with no floor on the anchor, a read whose
+// k-mers built contig 2 would also place on contig 1 off a single shared k-mer, and every base
+// of it would count as a mismatch there. That is how a real fusion would get a `mismatch`
+// verdict from reads that were never part of it.
 //
 // The assembler does not have this problem: `assemble_fusion` walks from each unused seed with a
-// global `used` set, so a k-mer builds exactly one contig. It is only the ATTRIBUTION afterwards
-// that re-merged what assembly had already separated.
+// global `used` set, so a k-mer builds exactly one contig. Only an unguarded ATTRIBUTION
+// afterwards would re-merge what assembly had already separated.
 //
 // So contigs compete for reads. A read is counted by the contig that best explains it — and by
 // any other contig that explains it nearly as well, which is not a hedge: two isoform contigs
@@ -2406,12 +2405,12 @@ pub(crate) fn assign_reads_to_contigs(
 /// between the contigs it places on: a read every one of those contigs spans (laid against each
 /// other by their shared k-mers, `contig_offset`), so its fit on one and its misfit on another are
 /// evidence. A read lying past a contig's end is no test of that contig and is left out of the
-/// comparison: summed in, its votes made the longer contig win by length (*change after v0.1.27,
-/// audit 7 fix review F2-1:* a fragment whose mate carried the short contig's allele went to the
-/// longer contig, whose allele it contradicts). A read a contig spans but that does not place on
+/// comparison: summed in, its votes would make the longer contig win by length (a fragment whose
+/// mate carries the short contig's allele would go to the longer contig, whose allele it
+/// contradicts). A read a contig spans but that does not place on
 /// it still counts, as evidence against it. So the mate that covers what tells the contigs apart
 /// decides for the mate that does not. With no read a fair test, or contigs that share no k-mer,
-/// every read that places is summed, as before. The competition ([`awarded`]) is the read
+/// every read that places is summed. The competition ([`awarded`]) is the read
 /// competition's, applied to that sum. Every read of the
 /// fragment, including one that places on neither contig, goes to each contig the fragment is
 /// awarded; a fragment placing on no contig is in none. A one-read fragment is assigned exactly
@@ -2856,10 +2855,10 @@ pub fn gene_track<S1: std::hash::BuildHasher>(
                     } else if gi == gb_idx {
                         'B'
                     } else {
-                        // Upper-case, so the case convention below can lower it. It used to be
-                        // written lower-case, which made `to_ascii_lowercase` a no-op and hid
-                        // the unique/multi-copy distinction for third-gene k-mers entirely —
-                        // A/a and B/b carried it, X/x silently did not.
+                        // Upper-case, so the case convention below can lower it. Written
+                        // lower-case, `to_ascii_lowercase` would be a no-op and hide the
+                        // unique/multi-copy distinction for third-gene k-mers entirely — A/a and
+                        // B/b would carry it, X/x silently not.
                         'X'
                     };
                     let uniq = unique_kmers.is_none_or(|s| s.contains(&h));
@@ -2898,18 +2897,17 @@ pub fn build_pileup<S1: std::hash::BuildHasher>(
     marks: Option<&crate::fusions::ContigMarkers>,
     // THE CALLER'S read-vs-contig agreement for this contig, not a second opinion about it.
     //
-    // This used to be `contig_align_stats(seq, stats_reads, k)` — the same function over what
-    // the report believed was the same read set. It was not the same set, so the report could
-    // print a mismatch rate above the ceiling, over a different read count, for a contig the
-    // caller had measured under it and passed. A reader compares the displayed rate against the
-    // threshold and concludes the filter ignored itself, which sends them into caller logic that
-    // was correct all along.
+    // Recomputing it here (`contig_align_stats` over what the report believes is the same read
+    // set) can run over a different set, so the report could print a mismatch rate above the
+    // ceiling, over a different read count, for a contig the caller measured under it and
+    // passed. A reader compares the displayed rate against the threshold and concludes the
+    // filter ignored itself.
     //
     // Re-deriving a filter input in the renderer cannot be made safe by making the two
-    // derivations agree today, which is what the previous fix attempted (matching the
-    // best-fit assignment, then the marker filter). Any later change to how the caller
-    // chooses the reads it measures reopens it silently. So the value is threaded through
-    // instead: there is one measurement, and the report has no way to disagree with it.
+    // derivations agree today (matching the best-fit assignment, then the marker filter): any
+    // later change to how the caller chooses the reads it measures reopens it silently. So the
+    // value is threaded through instead: there is one measurement, and the report has no way to
+    // disagree with it.
     //
     // `None` only when the caller has no stats for this contig — the report then shows nothing
     // rather than inventing a number, which is the honest rendering of "not measured".
@@ -3020,8 +3018,8 @@ pub fn build_pileup<S1: std::hash::BuildHasher>(
         let mates = &by_name[name];
         let mut aln_mates: Vec<Mate> = Vec::new();
         let mut fits: Vec<(&[u8], MateFit)> = Vec::new();
-        // Kept rather than counted. These are half of a real molecule and the panel used to
-        // show a single read where a pair was clicked; `n_unaln` is now just this list's length.
+        // Kept rather than counted. These are half of a real molecule, so the panel shows a pair
+        // where a pair was clicked; `n_unaln` is just this list's length.
         let mut unplaced: Vec<UnplacedMate> = Vec::new();
         for mt in mates {
             match align_mate(mt) {
@@ -3915,7 +3913,7 @@ pub(crate) fn write_fusion_html_report<HS: std::hash::BuildHasher + Sync>(
     // One row per assembled contig — the metric explorer's points. Built inside the
     // per-pair assembly block below, so each pair contributes exactly once.
     let mut contig_points: Vec<ContigPoint> = Vec::new();
-    // Per pair, its contigs of at least k bases before the cap (C7-074).
+    // Per pair, its contigs of at least k bases before the cap.
     let mut pair_contigs_assembled: std::collections::BTreeMap<String, usize> =
         std::collections::BTreeMap::new();
     let mut align: std::collections::BTreeMap<String, Vec<Pileup>> = Default::default();
@@ -4109,7 +4107,7 @@ pub(crate) fn write_fusion_html_report<HS: std::hash::BuildHasher + Sync>(
                         contig_idx: i,
                         role: role.to_string(),
                         len: c.seq.len() as i64,
-                        // In the contig as written, as the FASTA (audit 7 C7-062).
+                        // In the contig as written, as the FASTA.
                         junction: c.junction_pos.map(|j| {
                             crate::fusions::frame::ContigFrame::new(
                                 geometry.contig(pk, i).five_prime,
@@ -4202,8 +4200,8 @@ pub(crate) fn write_fusion_html_report<HS: std::hash::BuildHasher + Sync>(
                 let five_prime = fr.oriented().then(|| gene_a.to_string());
                 // The card's junctions: the pair's listed junctions (every one past the junction
                 // gate, the representative first; on a PASS call none of whose junctions clears
-                // the gate, the representative alone), as the breakpoints TSV lists them (audit 6
-                // C6-023). Placed in listed order below.
+                // the gate, the representative alone), as the breakpoints TSV lists them. Placed
+                // in listed order below.
                 let listed = listed_junctions.get(&pk);
                 let rank = listed.and_then(|l| l.iter().position(|&x| x == ji));
                 if let (true, true, Some(rank)) = (r.is_pass(), pass || self_pass, rank) {
@@ -4250,7 +4248,7 @@ pub(crate) fn write_fusion_html_report<HS: std::hash::BuildHasher + Sync>(
                     isoform: jc.isoform_idx,
                     n_isoforms: jc.n_isoforms,
                     contig_idx: jc.contig_idx,
-                    // In the contig as written, as the junction TSV (audit 7 C7-062).
+                    // In the contig as written, as the junction TSV.
                     junction: {
                         let cf = fr.contig_frame(jc.contig_len);
                         prebuilt
@@ -4362,19 +4360,14 @@ pub(crate) fn write_fusion_html_report<HS: std::hash::BuildHasher + Sync>(
         // dominant one the UI opens by default; the rest are reachable via the contig selector).
         if selected && !align.contains_key(&pair) {
             if let (Some((list, _, _)), Some(reads)) = (assembled.get(&pk), report_reads.get(&pk)) {
-                // NOTHING IS RE-DERIVED HERE ANY MORE.
+                // NOTHING IS RE-DERIVED HERE.
                 //
-                // This block used to rebuild the caller's read selection — the same best-fit
-                // contig competition, the same read-through trimming, the same `--marker-metrics`
-                // filter — purely so it could recompute `mm` and arrive at the caller's number.
-                // It did not: the report showed `0.0440 over 5 read(s)` where the caller had
-                // measured `0.00364 over 4` and passed the contig on a `0.005` ceiling.
-                //
-                // Two earlier rounds of this fix added a missing step to the copy (first the
-                // competition, then the marker filter). That approach cannot converge — it makes
-                // the two derivations agree for today's caller and re-breaks the moment the
-                // caller's read choice changes, silently, because nothing asserts they match.
-                // `contig_mm` is now threaded into `build_pileup` and there is ONE measurement.
+                // Rebuilding the caller's read selection here — the same best-fit contig
+                // competition, the same read-through trimming, the same `--marker-metrics`
+                // filter — to recompute `mm` cannot be kept equal to the caller's number: a copy
+                // agrees for today's caller and re-breaks the moment the caller's read choice
+                // changes, silently, because nothing asserts they match. `contig_mm` is threaded
+                // into `build_pileup` and there is ONE measurement.
                 if !list.is_empty() {
                     // name -> winning contig ordinal, from the caller's own measured sets. The
                     // sets are disjoint by construction (best-fit assignment gives a read to
@@ -4442,12 +4435,11 @@ pub(crate) fn write_fusion_html_report<HS: std::hash::BuildHasher + Sync>(
                                 // `contig_mm` the verdict was computed from.
                                 //
                                 // KEYED ON `rc.idx`, NOT on the position in `list`. `list` is the
-                                // report's contig set and is a SUBSET of the caller's — 8 entries
-                                // against the caller's 10 on the contig this bug was found on —
-                                // so enumerating it gives an index into the wrong contig's stats.
+                                // report's contig set and can be a SUBSET of the caller's, so
+                                // enumerating it gives an index into the wrong contig's stats.
                                 // `rc.idx` is the caller's own contig number, which is also what
                                 // is handed to `contig_idx` two lines up, so the stats and the
-                                // label a reader sees now name the same contig.
+                                // label a reader sees name the same contig.
                                 contig_mm.get(&pk).and_then(|v| v.get(rc.idx)),
                                 // Same keying again — the set that goes with that number.
                                 contig_measured.get(&pk).and_then(|v| v.get(rc.idx)),
@@ -4499,7 +4491,7 @@ pub(crate) fn write_fusion_html_report<HS: std::hash::BuildHasher + Sync>(
                                 );
                             }
                             // The edges that are the pair's junction calls, for the
-                            // derivatives (RPT-7): the junction this contig represents, at its
+                            // derivatives: the junction this contig represents, at its
                             // junction offset, and each further boundary another call is.
                             if let Some((ji, jc)) = junctions_by_pair.get(&pk).and_then(|v| {
                                 v.iter().enumerate().find(|(_, c)| c.contig_idx == rc.idx)
@@ -4537,7 +4529,7 @@ pub(crate) fn write_fusion_html_report<HS: std::hash::BuildHasher + Sync>(
                                 );
                             }
                             p.path = Some(path);
-                            // Written 5'->3' (audit 7 C7-062): last, once every measurement on
+                            // Written 5'->3': last, once every measurement on
                             // the stored contig is done.
                             if let Some(stored) = prebuilt.get(&pk).and_then(|v| v.get(rc.idx)) {
                                 let cf = crate::fusions::frame::ContigFrame::new(
@@ -4706,9 +4698,8 @@ pub(crate) fn write_fusion_html_report<HS: std::hash::BuildHasher + Sync>(
 }
 
 /// The fusion index's builder version as the run gated it: provenance's `index_builder_version`,
-/// `None` when the index records none.
-/// *Change after v0.1.27 (audit 7 C7-075):* the report read the index file a second time, which
-/// became "not recorded" on any error and could disagree with the version the run gated on.
+/// `None` when the index records none. Not a second read of the index file, which could fail
+/// to "not recorded" or disagree with the version the run gated on.
 fn gated_index_version(provenance: &[(String, String)]) -> Option<String> {
     provenance
         .iter()
@@ -4718,13 +4709,13 @@ fn gated_index_version(provenance: &[(String, String)]) -> Option<String> {
 }
 
 /// The run's command line for the report, POSIX-sh quoted only where needed: paste-back-into-a-shell
-/// is the whole point of recording it. *Change after v0.1.27:* read with `std::env::args()`, which
-/// panics on a non-UTF-8 argument.
+/// is the whole point of recording it. Not read with `std::env::args()`, which panics on a
+/// non-UTF-8 argument.
 fn report_command_line(args: impl IntoIterator<Item = std::ffi::OsString>) -> String {
     args.into_iter()
         .map(|a| {
             // Lossy, as bam_header.rs does: a non-UTF-8 argument is shown with U+FFFD, never a
-            // panic that would lose every output written after the report (audit 7 C7-076).
+            // panic that would lose every output written after the report.
             let a = a.to_string_lossy().into_owned();
             if !a.is_empty()
                 && a.bytes()
@@ -4741,7 +4732,7 @@ fn report_command_line(args: impl IntoIterator<Item = std::ffi::OsString>) -> St
 
 #[cfg(test)]
 mod tests {
-    /// Audit 7 C7-062: a pileup in the written frame. A contig written reverse-complemented
+    /// A pileup in the written frame. A contig written reverse-complemented
     /// moves every drawn position with it: a mate's aligned bases, its insertion and its clips
     /// land where the written contig spells them, its strand turns, the junction span and the
     /// flip columns mirror, and the fragments stay in start order. Applied twice it is the
@@ -4878,8 +4869,8 @@ mod tests {
     }
 
     /// The report's "fusion index built by vX" is the version the run gated on, read once from
-    /// the run's provenance (audit 7 C7-075): it was a second read of the index file at report
-    /// time, which became "not recorded" on any error and could disagree with the gated value.
+    /// the run's provenance, not a second read of the index file at report time, which could
+    /// fail to "not recorded" or disagree with the gated value.
     #[test]
     fn the_report_shows_the_gated_index_version() {
         let p = |v: &str| {
@@ -4898,8 +4889,8 @@ mod tests {
     }
 
     /// A non-UTF-8 argument (a path from a filesystem that allows any bytes) is recorded lossily,
-    /// never a panic (audit 7 C7-076): `std::env::args()` used to panic while the report was
-    /// assembled, losing every output written after it.
+    /// never a panic: `std::env::args()` would panic while the report was assembled, losing
+    /// every output written after it.
     #[cfg(unix)]
     #[test]
     fn a_non_utf8_argument_is_recorded_not_a_panic() {
@@ -5333,10 +5324,10 @@ mod tests {
             .collect()
     }
 
-    /// The bug this was written for: a pair assembles two contigs, and a read belonging to the
-    /// SECOND one shares a single k-mer with the first. Every contig used to be handed the whole
-    /// read set, so the interloper placed on contig A as well and every one of its bases counted
-    /// as a mismatch there — enough to give a real fusion a `mismatch` verdict.
+    /// A pair assembles two contigs, and a read belonging to the SECOND one shares a single k-mer
+    /// with the first. Were every contig handed the whole read set, the interloper would place on
+    /// contig A as well and every one of its bases count as a mismatch there — enough to give a
+    /// real fusion a `mismatch` verdict.
     #[test]
     fn a_read_belonging_to_one_contig_is_not_counted_by_another() {
         let k = 25;
@@ -5475,12 +5466,12 @@ mod tests {
         );
     }
 
-    /// Fix review F2-1: a fragment's reads are compared only where they can tell the contigs apart.
+    /// A fragment's reads are compared only where they can tell the contigs apart.
     /// Contig X (short) carries allele x at site 50, contig Y (longer) allele y there and the
     /// bases past X's end. Mate 1 covers the site and reads x; mate 2 lies past X's end, so it
-    /// places on Y alone and says nothing about X against Y. Summed, mate 2's votes outweighed
-    /// mate 1's evidence and both reads went to Y, the pool whose allele mate 1 contradicts; scored
-    /// over the reads that place on both, mate 1 decides and the fragment goes to X.
+    /// places on Y alone and says nothing about X against Y. Summed, mate 2's votes would outweigh
+    /// mate 1's evidence and send both reads to Y, the pool whose allele mate 1 contradicts;
+    /// scored over the reads that place on both, mate 1 decides and the fragment goes to X.
     #[test]
     fn a_fragments_pool_is_decided_by_the_reads_that_tell_the_contigs_apart() {
         let k = 25;
@@ -6039,9 +6030,9 @@ mod tests {
 
     /// An `N` is a NO-CALL, not a mismatch.
     ///
-    /// It used to be both: counted in the numerator (`ch != contig[col]`) AND the denominator.
-    /// That inflated `rate` against a ceiling as tight as `--max-contig-mm-rate 0.005`, and it
-    /// made an N-heavy read look dirty when it is merely uninformative.
+    /// Counted in the numerator (`ch != contig[col]`) AND the denominator, it would inflate
+    /// `rate` against a ceiling as tight as `--max-contig-mm-rate 0.005`, and make an N-heavy
+    /// read look dirty when it is merely uninformative.
     #[test]
     fn an_n_is_not_a_mismatch() {
         let contig = stats_contig();
@@ -6408,7 +6399,7 @@ mod indel_extent_tests {
             "a 4 bp deletion must not move either end — the read covers 4 MORE contig bases \
              than its own length, which `off + read_len` cannot express"
         );
-        // The old behaviour, kept here as the thing being ruled out: the modal offset itself
+        // The naive extent, kept here as the thing being ruled out: the modal offset itself
         // still shifts, and the naive extent built from it still splits the pair.
         let naive_clean = (pc.off, pc.off + pc.seq.len() as i64);
         let naive_del = (pd.off, pd.off + pd.seq.len() as i64);

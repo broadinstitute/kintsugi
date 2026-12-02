@@ -202,8 +202,8 @@ jobs:
   # ── macOS arm64 binary, attached to the GitHub release (Homebrew installs it) ──
   native-binaries:
     name: Native binary (macos-arm64)
-    # macos-14 runners are retired ("The configuration 'macos-14-arm64-us-xl' is not supported";
-    # v0.1.31's job was cancelled before it started). macos-15 is arm64 as well.
+    # macos-14 runners are retired ("The configuration 'macos-14-arm64-us-xl' is not supported":
+    # the job is cancelled before it starts). macos-15 is arm64 as well.
     runs-on: macos-15
     needs: [resolve]
     permissions:

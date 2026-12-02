@@ -1,7 +1,7 @@
 //! Every output is complete or absent: each is written through `out_file::OutFile` (or
 //! `write_atomic`), which writes a temporary file beside the destination and renames it into
 //! place only when the content is complete, so a run that stops leaves no partial file under an
-//! output's name (docs audit A6-13: the experimental SV outputs were written in place). This test
+//! output's name. This test
 //! holds the rule for the source: no non-test code outside `src/out_file.rs` creates or writes a
 //! file directly (`File::create`, `fs::write`, `OpenOptions::new`, `File::options`). BAMs are
 //! written with `bam::Writer::from_path` on an `OutPath` staging path (or a temporary shard), which

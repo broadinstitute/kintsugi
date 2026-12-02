@@ -50,7 +50,7 @@ pub(crate) const FASTA_LINE_BASES: usize = 60;
 /// and through it the FASTA the fusion index and the reference k-mer filter are built over, and
 /// the `fasta_primary_contigs_only` fingerprint field (`artifact_identity::primary_only`). The
 /// positions sidecar and the named-tail certificate use a different one, the NUCLEAR primary
-/// contigs (`fusions::is_primary_contig`: no `M`/`MT`); audit 6 C6-064. Pinned by
+/// contigs (`fusions::is_primary_contig`: no `M`/`MT`). Pinned by
 /// `the_recipe_keeps_the_mitochondrion_the_nuclear_definition_does_not`.
 pub(crate) fn is_primary_contig(name: &str) -> bool {
     let c = name.strip_prefix("chr").unwrap_or(name);
@@ -318,7 +318,7 @@ mod tests {
     use super::*;
     use std::io::Read;
 
-    /// C6-064: the two definitions of a primary contig, stated and pinned. The recipe's keeps the
+    /// The two definitions of a primary contig, stated and pinned. The recipe's keeps the
     /// mitochondrion; the nuclear one (positions sidecar, named-tail certificate, placement
     /// trust) does not. On the standard names they otherwise agree.
     #[test]

@@ -1,14 +1,13 @@
-//! A merged junction is represented by a contig that places both walls (audit 6 SPAN-2, audit 7
-//! D1-1).
+//! A merged junction is represented by a contig that places both walls.
 //!
 //! When the repool splits a gene pair's pool, one junction can be assembled as two contigs, and
 //! junction merging puts them in one cluster. The cluster's representative supplies the call's
-//! walls, `junction_interval`, `contig_idx` and the verdict it is judged on. It used to be the
-//! LONGEST member whatever its walls, so a longer contig that does not place gene A's wall
-//! represented a junction a complete contig had placed: the call was judged on the wall-less
-//! contig (`shortarm`), `breakpoint_a` printed NA and the VCF had no record. The representative
-//! is now chosen among the cluster's complete contigs when it has any, and among those by the
-//! independent molecules each carries (SPAN-2 refinement): two complete contigs of one junction
+//! walls, `junction_interval`, `contig_idx` and the verdict it is judged on. Were it the
+//! LONGEST member whatever its walls, a longer contig that does not place gene A's wall would
+//! represent a junction a complete contig had placed: the call would be judged on the wall-less
+//! contig (`shortarm`), `breakpoint_a` would print NA and the VCF would have no record. The
+//! representative is chosen among the cluster's complete contigs when it has any, and among those
+//! by the independent molecules each carries: two complete contigs of one junction
 //! are judged on the one the evidence rests on, not the longer.
 //!
 //! Synthetic fixture: GENEA (+, chr1) :: GENEB (+, chr2), one junction (GENEA's last base 3500,
@@ -415,8 +414,8 @@ fn check(p2_a: usize, long: bool) {
     );
 }
 
-/// The wall-less contig is the LONGER one: it used to represent the junction (`shortarm`,
-/// `breakpoint_a` NA, no VCF record).
+/// The wall-less contig is the LONGER one: as the representative it would make the call
+/// `shortarm`, with `breakpoint_a` NA and no VCF record.
 #[test]
 fn a_longer_wall_less_contig_does_not_represent_the_junction() {
     check(24, true);
@@ -429,10 +428,9 @@ fn a_shorter_wall_less_contig_never_did() {
 }
 
 /// Both contigs complete, the same walls; the longer (170 bp) rests on 2 molecules, the shorter
-/// (P1's, 160 bp) on 5. The longest complete contig used to represent the junction, so the call
-/// was judged on 2 molecules (`lowfrag`) though the junction's other contig carries 5. The
-/// representative is the complete contig with the most independent molecules (SPAN-2
-/// refinement; audit 7's `v3_complete`).
+/// (P1's, 160 bp) on 5. Were the longest complete contig the representative, the
+/// call would be judged on 2 molecules (`lowfrag`) though the junction's other contig carries 5.
+/// The representative is the complete contig with the most independent molecules.
 #[test]
 fn a_longer_complete_contig_on_fewer_molecules_does_not_represent_the_junction() {
     check(60, true);
@@ -454,7 +452,7 @@ fn header_field(path: &Path, len: usize, key: &str) -> String {
         .unwrap_or_else(|| panic!("{key} missing in {head}"))
 }
 
-/// Audit 7 C7-013: the calls TSV's read-vs-contig agreement (`contig_mm_*`) describes the call's
+/// The calls TSV's read-vs-contig agreement (`contig_mm_*`) describes the call's
 /// representative junction's contig, the one every other view describes, not the longest
 /// junction contig (`representative_contig()`, a third rule). Here the longer complete contig
 /// (170 bp, 2 molecules) is not the representative (P1's, 160 bp, 5 molecules), and the two

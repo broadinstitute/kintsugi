@@ -1,7 +1,6 @@
 //! The fusion k-mer index layer: `FusionIndex` (the in-memory k-mer -> gene map plus per-gene
 //! metadata) and `load_index`, which builds one from the on-disk DuckDB index produced by
-//! `kintsugi build-fusion-index`. Split out of `fusions.rs` (the productionization audit's item 4)
-//! purely as code movement — every symbol here keeps its prior behavior verbatim.
+//! `kintsugi build-fusion-index`.
 
 use std::collections::hash_map::RandomState;
 use std::collections::{HashMap, HashSet};
@@ -117,10 +116,10 @@ fn index_tool_version(conn: &Connection) -> Result<Option<String>> {
 }
 
 /// Open the fusion index at `index_path` READ-ONLY. The index is an input: no command writes to it.
-/// *Change after v0.1.27 (audit 7 C7-084):* `fusions` and the diagnostic commands opened it
-/// read-write, so a read-only index (a locked, shared copy) was refused, a mistyped `--index`
-/// created an empty DuckDB file before being refused for having no `meta` table, and two runs on one
-/// index conflicted on DuckDB's write lock. A path that names no file is refused here, by name.
+/// Opened read-write, a read-only index (a locked, shared copy) would be refused, a mistyped
+/// `--index` would create an empty DuckDB file before being refused for having no `meta` table,
+/// and two runs on one index would conflict on DuckDB's write lock. A path that names no file is
+/// refused here, by name.
 pub(crate) fn open_index_read_only(index_path: &Path) -> Result<Connection> {
     if !index_path.is_file() {
         anyhow::bail!(

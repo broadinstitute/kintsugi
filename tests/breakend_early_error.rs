@@ -1,12 +1,11 @@
-//! One sequencing error near a junction does not split a read off its breakend (audit 7
-//! C7-014).
+//! One sequencing error near a junction does not split a read off its breakend.
 //!
 //! Breakend reads group by shared windows of novel straddle k-mers. For a junction into
 //! reference sequence the only novel k-mers are the ones crossing it, and an error within the
 //! first bases past the wall changes every one that covers it, so the read shares no window
 //! with its siblings and becomes a group of its own, below the floor. At the chaining floor the
 //! arm then loses a molecule and the bridge is gone. Groups at one gene wall whose straddles
-//! overlap are one junction (B3b); the overlap now tolerates one mismatch, the expected error of
+//! overlap are one junction (B3b); the overlap tolerates one mismatch, the expected error of
 //! one read, and no more.
 //!
 //! The bridged geometry of tests/bridge_untemplated.rs (GENEA -> S -> GENEB, S = chr2:5001-5600):
@@ -78,7 +77,7 @@ fn reference() -> &'static Reference {
             chr1.extend_from_slice(g);
             chr1.extend(gen_seq(211 + 2 * i as u64, GAP));
         }
-        // chr2 as the audit fixture built it: noise, with a four-mismatch copy of a GENED piece.
+        // chr2 as the fixture builds it: noise, with a four-mismatch copy of a GENED piece.
         let mut chr2 = gen_seq(223, 20_000);
         let mut copy = genes[3][Y_OFF..Y_OFF + SEG].to_vec();
         for p in [20usize, 45, 70, 95] {
@@ -398,7 +397,7 @@ fn two_errors_in_one_read_are_not_tolerated() {
     );
 }
 
-/// Audit 8 G1-1 (Mark: B). The GENEA arm's molecules share a variant at S offset 12 (so they pile
+/// The GENEA arm's molecules share a variant at S offset 12 (so they pile
 /// up together without needing S offset 0), and disagree at S offset 0, the arm's first foreign
 /// base. The consensus can call no base there (no strict majority of molecules). An `N` is no
 /// observation: it is never written as untemplated sequence or into a VCF `ALT`. The reference
@@ -498,12 +497,11 @@ fn an_undecided_first_foreign_base_is_settled_by_the_reference_or_disclosed() {
     assert!(alts.iter().all(|a| !a.contains('N')), "{alts:?}");
 }
 
-/// Audit 8 ACC-5 (Mark: A): four correct GENEA-arm molecules and a fifth carrying a substitution
+/// Four correct GENEA-arm molecules and a fifth carrying a substitution
 /// at S offset 0, present as six reads (five unflagged PCR duplicates): the arm is placed at the
 /// segment's first base and the bridge is called; its signature straddle carries the true base.
-/// v0.1.27 called this bridge; v0.1.28 lost it, because the erroneous read's copies outscored
-/// every correct read and became the consensus's representative, and no correct read aligned to
-/// it.
+/// The erroneous read's copies outscore every correct read; were they the consensus's
+/// representative, no correct read would align to it and the bridge would be lost.
 #[test]
 fn an_erroneous_molecules_copies_do_not_lose_the_bridge() {
     let r = reference();

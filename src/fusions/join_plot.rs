@@ -24,7 +24,7 @@
 //!   is a reciprocal-type junction and is drawn against the reversed join (the pair's 3' gene
 //!   toward its break, then its 5' gene away from it) — the same windows, read the other way. A
 //!   pair with no single order (none oriented, or both orders observed) gives a contig nothing to
-//!   contradict, so none of its contigs is reciprocal-type (audit 6 C6-036).
+//!   contradict, so none of its contigs is reciprocal-type.
 //!
 //! Reference sequence only: no read alignment is consulted.
 
@@ -525,7 +525,7 @@ mod tests {
         assert_eq!(o(Some(false), Some(false)), (true, false, "pair"));
         assert_eq!(o(Some(true), Some(false)), (false, true, "pair"));
         assert_eq!(o(Some(true), None), (false, false, "index"));
-        // Audit 6 C6-036: with no pair order there is nothing for the contig to contradict; it
+        // With no pair order there is nothing for the contig to contradict; it
         // reads its own 5' gene first and is not reciprocal-type.
         assert_eq!(o(Some(false), None), (true, false, "index"));
         assert_eq!(o(None, Some(false)), (true, false, "pair"));
@@ -533,7 +533,7 @@ mod tests {
         assert_eq!(o(None, None), (false, false, "index"));
     }
 
-    /// Audit 6 C6-036: on a pair with no single order (its PASS junctions name both genes 5', as
+    /// On a pair with no single order (its PASS junctions name both genes 5', as
     /// on a balanced reciprocal translocation), a contig that reads gene B then gene A in sense
     /// is drawn B first and is NOT reciprocal-type: its own 5' gene is B, as its junction row
     /// says. Reciprocal-type needs a pair order for the contig to contradict.

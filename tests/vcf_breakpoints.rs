@@ -1,4 +1,4 @@
-//! The VCF's junction coordinates are the junction TSV's (audit 6, C6-002 and C6-003).
+//! The VCF's junction coordinates are the junction TSV's.
 //!
 //! A junction's breakpoints are measured once: each gene's wall on the junction contig
 //! (`breakpoint_a`/`breakpoint_b`, the change-point walk along the gene k-mers' diagonal). The VCF
@@ -6,12 +6,12 @@
 //! moved across exact microhomology, which `HOMLEN`/`CIPOS` then declare), whatever the contig
 //! carries near the junction and wherever else in the genome its sequence also occurs.
 //!
-//! - **A variant near the junction** (C6-002). A base the contig carries that differs from the
+//! - **A variant near the junction**. A base the contig carries that differs from the
 //!   reference a few bases from the junction ends every exact 23-mer seed there, so the anatomy's
 //!   segment stops short of the junction; the wall walk crosses it. Four fusions, one per strand
 //!   combination of the 5' and 3' genes, in both gene-index orders, with a substitution 5 or 10
 //!   bases from the junction on either side, with and without exact microhomology.
-//! - **A repeated arm** (C6-003). The 3' gene's arm is repeated three times 66-96 kb upstream of
+//! - **A repeated arm**. The 3' gene's arm is repeated three times 66-96 kb upstream of
 //!   the gene, inside its anatomy window: four equally good placements of the same contig stretch.
 //!   The index k-mers place the wall in the gene; the anatomy must place the arm there too, not at
 //!   the lowest-coordinate copy, and call the two-gene join `simple`.
@@ -341,7 +341,7 @@ impl Vcf {
         }
     }
 
-    /// The bases `ALT` inserts between `POS` and its mate (C6-009): between the reference base
+    /// The bases `ALT` inserts between `POS` and its mate: between the reference base
     /// and the bracket on a record that keeps its left, between the bracket and the reference
     /// base on one that keeps its right.
     fn inserted(&self) -> String {
@@ -451,7 +451,7 @@ fn direct_four(swap: bool) -> (Genome, Vec<Fusion>) {
     (Genome { chroms, genes }, fusions)
 }
 
-/// C6-002. Each junction's two VCF records sit at the junction TSV's walls: exactly when there is
+/// Each junction's two VCF records sit at the junction TSV's walls: exactly when there is
 /// no microhomology, within `HOMLEN` (declared by `CIPOS` on both, and equal to the TSV's
 /// `homology_len`) when there is. The walls themselves are the truth here (a substitution 5 or more
 /// bases from the junction is crossed by the wall walk), and each record keeps the side its gene's
@@ -528,7 +528,7 @@ fn vcf_junction_pos_is_the_junction_tsv_wall_with_a_variant_near_the_junction() 
     }
 }
 
-/// C6-003. GENEB's 3' arm (600 bases around the junction) is repeated three times 66-96 kb
+/// GENEB's 3' arm (600 bases around the junction) is repeated three times 66-96 kb
 /// upstream of the gene, inside its 250 kb anatomy window, so four placements of the contig's
 /// GENEB stretch are equally good. The index k-mers place its wall in the gene; the anatomy places
 /// the arm there too, so the join reads `simple` (no `off_transcript`), the VCF `POS` is the wall,
@@ -596,7 +596,7 @@ fn a_repeated_arm_is_placed_at_the_index_wall_not_the_lowest_copy() {
     }
 }
 
-/// C6-002 on an inversion: two `+` genes on one chromosome, GENEA's 5' part joined to GENEB read
+/// The same on an inversion: two `+` genes on one chromosome, GENEA's 5' part joined to GENEB read
 /// antisense (a direction change along the chromosome, `inversion` in the anatomy), with a
 /// substitution 10 bases before the junction on GENEA. Both records keep their left (`t]p]`, each
 /// the other's mate), at the junction TSV's walls: GENEA's last base, and GENEB's first base past
@@ -658,7 +658,7 @@ fn an_inversion_junction_is_written_at_its_walls() {
     assert!(!ra.info.contains_key("CIPOS") && !rb.info.contains_key("CIPOS"));
 }
 
-/// C6-009. Seven bases neither gene spells between the 5' and the 3' part of every read: the
+/// Seven bases neither gene spells between the 5' and the 3' part of every read: the
 /// walls stay at each gene's last spelled base, `CIPOS` spans the seven, and both records' `ALT`
 /// carry them, each on its own forward strand (as read on a '+' gene, reverse-complemented on a
 /// '-' one). All four strand combinations, both gene-index orders.

@@ -1,4 +1,4 @@
-//! The run record (`<stem>.run_record.json`, v0.1.31 decisions 1-9): one file stating what the run
+//! The run record (`<stem>.run_record.json`): one file stating what the run
 //! read and what it found, as facts. It carries no verdict and no report wording: whoever runs
 //! Kintsugi decides what the facts mean.
 //!

@@ -171,7 +171,7 @@ pub fn extract_gene(args: &ExtractGeneArgs) -> Result<()> {
     // are there as the whole file (`input_check`). Refused after the argument checks and before
     // any work.
     crate::input_check::require_complete(&args.bam, "--bam")?;
-    // A CRAM decodes against --reference only (`reads_input`, audit 6 C6-029).
+    // A CRAM decodes against --reference only (`reads_input`).
     crate::reads_input::require_reference(&args.bam, "--bam", args.reference.as_deref())?;
 
     info!(index = %args.index.display(), genes = ?args.genes, "loading target k-mers...");
@@ -189,8 +189,8 @@ pub fn extract_gene(args: &ExtractGeneArgs) -> Result<()> {
 
     let mut reader = crate::reads_input::open(&args.bam, args.reference.as_deref())?;
 
-    // The sample by fusions' rules (`sample_identity`; *change after v0.1.27, audit 7 C7-086:* the
-    // first `@RG SM` was taken, and a header naming several samples went unremarked).
+    // The sample by fusions' rules (`sample_identity`), not the first `@RG SM`: a header naming
+    // several samples does not go unremarked.
     let sample_id = {
         let header_text = std::str::from_utf8(reader.header().as_bytes())
             .context("BAM header is not valid UTF-8")?;
@@ -243,8 +243,8 @@ pub fn extract_gene(args: &ExtractGeneArgs) -> Result<()> {
         // intentionally NOT filtered: for chimeric reads whose primary alignment is outside the
         // target gene, the supplementary alignment may be the only record that covers a unique
         // k-mer and we must scan it to collect the qname. Unmapped reads (0x4) are reads like any
-        // other: the k-mer test does not need an alignment (*change after v0.1.27, audit 7
-        // C7-090:* they were skipped, so an unaligned BAM gave an empty extract and exit 0), and
+        // other: the k-mer test does not need an alignment (skipped, an unaligned BAM would give
+        // an empty extract and exit 0), and
         // --min-mapq applies only to mapped reads, whose MAPQ means something.
         if flags & (0x100 | 0x400) != 0 {
             continue;

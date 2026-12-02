@@ -99,7 +99,7 @@ enum Variant {
     /// X's first 4 bases rewritten (in the reference) to be GENEA's continuation: exact 4-base
     /// microhomology at the junction.
     Microhomology4,
-    /// C6-012: X's first 60 bases rewritten (in the reference) to be GENEA's own continuation
+    /// X's first 60 bases rewritten (in the reference) to be GENEA's own continuation
     /// past the wall with substitutions clustered at `subs` (`CLUSTERED_SUBS`: the first 10 bases are
     /// exact microhomology). The one-sided wall follows each read's own end through the
     /// homology: a read that passes it walls at homology position 59; one whose last base is
@@ -755,9 +755,9 @@ fn named_calls_are_identical_whatever_the_alignment_says() {
         .any(|l| l.contains("KS_GENES=GENEA::GENEB") && l.contains("KS_NAME_MARGIN=2")));
 }
 
-/// Audit 6 C6-029: the named-breakend pass reads the input again, and on a CRAM it must decode
-/// with `--reference` as the main scan does. It used to open the input with no reference, so
-/// htslib looked one up by itself (`REF_PATH` / `REF_CACHE`, the header's `UR:`, by default a
+/// The named-breakend pass reads the input again, and on a CRAM it must decode with
+/// `--reference` as the main scan does. Opened with no reference, the input would make htslib
+/// look one up by itself (`REF_PATH` / `REF_CACHE`, the header's `UR:`, by default a
 /// network service). Here the CRAM's own `UR:` names a deleted file and the lookup directories are
 /// empty, so only the run's `--reference` can decode it: the named calls, the calls TSV's named
 /// rows and the VCF records equal the BAM run's.
@@ -903,10 +903,11 @@ fn margin_three_drops_the_thin_name() {
     );
 }
 
-/// The named route reads the read-level floors the breakend route reads (docs audit A3-25):
+/// The named route reads the read-level floors the breakend route reads:
 /// `--min-anchor-kmers` (a read's anchor in its gene) and `--breakend-min-straddle-block` (its
-/// novel straddle run, and the bases past its wall). It hard-coded 3 and 8, the defaults, so
-/// setting either flag moved breakend chaining and left naming where it was. Raised past what
+/// novel straddle run, and the bases past its wall). Were they hard-coded at 3 and 8, the
+/// defaults, setting either flag would move breakend chaining and leave naming where it was.
+/// Raised past what
 /// any read here carries, each leaves no named call; at the defaults nothing moves.
 #[test]
 fn the_named_route_reads_the_anchor_and_block_flags() {
@@ -950,7 +951,7 @@ fn the_named_route_reads_the_anchor_and_block_flags() {
     }
 }
 
-/// Audit 7 C7-050: placed tails rejected before a row (a local event, inside the gene's own
+/// Placed tails rejected before a row (a local event, inside the gene's own
 /// body, or in no panel body) are counted in the QC JSON, not only logged. Present (0 here)
 /// whenever naming runs.
 #[test]
@@ -968,7 +969,7 @@ fn placed_tails_rejected_before_a_row_are_counted_in_qc() {
     }
 }
 
-/// Audit 7 C7-051: the named TSV says how far the partner's first base lies outside the
+/// The named TSV says how far the partner's first base lies outside the
 /// partner gene's annotated body (`partner_dist_to_tx`: 0 inside, NA unplaced), so a partner
 /// named through the 1 kb body padding is disclosed; the VCF declares `KS_NAME_OFF_TX` for it.
 /// In this fixture the partners lie inside their genes.
@@ -994,7 +995,7 @@ fn the_named_tsv_discloses_the_partners_distance_to_its_body() {
     assert!(o.vcf.iter().all(|l| !l.contains("KS_NAME_OFF_TX=")));
 }
 
-/// Audit 7 C7-057: a tail too short for the margin in force (`12 x margin` bases: 36 at margin
+/// A tail too short for the margin in force (`12 x margin` bases: 36 at margin
 /// 3) is reported `short`, never scanned, not `cert-fail`, whose FILTER says another locus lies
 /// within that many edits. X's tail at 30 bases, placeable.
 #[test]
@@ -1064,16 +1065,16 @@ fn naming_leaves_the_breakend_chainer_untouched() {
     assert_eq!(tsvs[0], tsvs[1]);
 }
 
-/// F-021: a few untemplated bases at the junction, or a mismatch inside the tail's first 23
-/// bases, used to hide the event (the partner was sought from the tail's first k-mer only).
+/// A few untemplated bases at the junction, or a mismatch inside the tail's first 23 bases,
+/// would hide the event were the partner sought from the tail's first k-mer only.
 /// Placed by the modal diagonal of its k-mers, the tail still names its partner, with the
 /// untemplated stretch disclosed; and a tail that cannot be placed at all is a disclosed
 /// `unplaced` row, never silent.
 /// The named route merges views of one junction with one sequencing error allowed, as the
-/// breakend route does (docs audit A3-26): four molecules at one wall, one read with an error in
+/// breakend route does: four molecules at one wall, one read with an error in
 /// the bases their straddles share, are ONE group of four and named at the default
-/// `--breakend-name-min-molecules` 4. With an exact overlap required, the erring read was a group
-/// of its own, and a 3 + 1 split named nothing.
+/// `--breakend-name-min-molecules` 4. With an exact overlap required, the erring read would be a
+/// group of its own, and a 3 + 1 split would name nothing.
 #[test]
 fn a_sequencing_error_in_one_read_does_not_split_a_named_junction() {
     let dir = TempDir::new().unwrap();
@@ -1130,7 +1131,7 @@ fn an_untemplated_insertion_or_an_early_mismatch_still_names_the_partner() {
         );
         assert!(o.vcf.iter().any(|l| l.contains("KS_GENES=GENEA::GENEB")
             && l.contains(&format!("KS_NAME_UNTEMPLATED={untemplated}"))));
-        // C6-009: both records' ALT carry the untemplated bases (gene keeps its left, the tail
+        // Both records' ALT carry the untemplated bases (gene keeps its left, the tail
         // runs '+' at X, so both read them as the reads do): `tINS[p[` and `]p]INSt`.
         let nb: Vec<Vec<&str>> = o
             .vcf
@@ -1177,9 +1178,9 @@ fn an_untemplated_insertion_or_an_early_mismatch_still_names_the_partner() {
     }
 }
 
-/// F-022: the wall is where the partner's reference explains the bases better than the gene's
+/// The wall is where the partner's reference explains the bases better than the gene's
 /// continuation, both compared base by base. 60 partner bases 85% identical to GENEA's own
-/// continuation used to carry a one-sided wall through the homology; the wall stays at the true
+/// continuation would carry a one-sided wall through the homology; the wall stays at the true
 /// junction, with no interval (the first homologous base already differs). Exact 4-base
 /// microhomology is a 4-base wall interval, the point at its gene-side end, in the named TSV and
 /// as CIPOS on both VCF ends.
@@ -1227,7 +1228,7 @@ fn the_wall_holds_at_the_junction_through_homology_and_spans_microhomology() {
     }
 }
 
-/// F-022 on a junction whose foreign sequence precedes the wall (the gene runs leftwards from
+/// The same on a junction whose foreign sequence precedes the wall (the gene runs leftwards from
 /// it, the tail on the partner's reverse strand): the 4-base microhomology interval and the
 /// point at its gene end are mirrored, and so is CIPOS.
 #[test]
@@ -1266,7 +1267,7 @@ fn a_left_junction_mirrors_the_wall_interval() {
     assert!(recs.iter().all(|r| r.contains("CIPOS=0,4")), "{recs:?}");
 }
 
-/// C6-012: a read that ends inside partner homology takes a one-sided wall short of the
+/// A read that ends inside partner homology takes a one-sided wall short of the
 /// cluster's modal one, yet it carries the named junction as fully as a read that passes the
 /// homology. X's first 60 bases are GENEA's continuation with substitutions clustered at 10, 30,
 /// 34, 40 and 44 (the first 10 bases exact microhomology): reads passing the homology wall
@@ -1380,7 +1381,7 @@ fn provenance_lines(dir: &Path, tag: &str) -> Vec<(String, String)> {
 
 /// An `unplaced` row is written only for a tail that could hold the placement floor's k-mers
 /// (k + 3 - 1 = 25 bases at k = 23): one base shorter is counted (log, QC JSON) and is a
-/// `short_tail` row (*change after v0.1.27, fix review F5-4:* it had no row); at the floor, a
+/// `short_tail` row; at the floor, a
 /// tail that cannot be placed is an `unplaced` row; the placeable tails are untouched either way.
 #[test]
 fn an_unplaced_row_needs_a_tail_that_can_hold_the_placement_floor() {
@@ -1473,16 +1474,16 @@ fn an_unplaced_row_needs_a_tail_that_can_hold_the_placement_floor() {
     }
 }
 
-/// X-2: whether a read-name "UMI" is a sample barcode is decided ONCE, on RAW values, over the
+/// Whether a read-name "UMI" is a sample barcode is decided ONCE, on RAW values, over the
 /// whole sample — never by a counter on its own subset of records, on normalised values.
 ///
 /// The failure: a cluster of 24 copies of ONE molecule, its UMI written in the read name in both
 /// duplex strand orders. Normalised (halves sorted, so both strands agree) that is one value over
-/// 20+ records, which the old per-counter guard took for a sample barcode: it dropped the tag, and
-/// the copies, at different footprints, counted as independent molecules and met the
+/// 20+ records, which a per-counter guard would take for a sample barcode: it would drop the tag,
+/// and the copies, at different footprints, would count as independent molecules and meet the
 /// four-molecule floor. Raw, the two strand orders are two values — a UMI that varies, not a
 /// barcode — so the tag stands and the cluster is one molecule, exactly as when the same UMI comes
-/// in an `RX` tag. (Ported from the external audit's regression test.)
+/// in an `RX` tag.
 #[test]
 fn a_name_umi_is_not_discarded_in_a_single_family_cluster() {
     use rust_htslib::bam::{self, Read as _};
@@ -1756,14 +1757,14 @@ fn named_breakend_members_carry_their_bk_on_both_mates() {
     );
 }
 
-/// Audit 7 C7-006: a named cluster in which no two members share one exact wall (one read
+/// A named cluster in which no two members share one exact wall (one read
 /// passing the partner homology, three ending inside it at three walls: substitutions at 50 and
 /// 54 as well put the read ending at 57 at its own wall, 49) has no stage-1 pileup at its modal
-/// wall, and the cluster vanished: no row, no count, no reason. Its members are re-cut to the
+/// wall, and must not vanish (no row, no count, no reason). Its members are re-cut to the
 /// wall nearest the gene and piled up there, so the cluster yields a tail, a row and its four
 /// member fragments, all four molecules counted (its 28-base named stretch then fails the
 /// certificate: X has a copy one substitution away within it). With two reads passing the
-/// homology (two at one exact wall) the cluster is named as before.
+/// homology (two at one exact wall) the cluster is named at that wall.
 #[test]
 fn a_named_cluster_with_no_two_members_at_one_wall_keeps_its_row() {
     const SUBS: [usize; 7] = [10, 30, 34, 40, 44, 50, 54];
@@ -1806,7 +1807,7 @@ fn a_named_cluster_with_no_two_members_at_one_wall_keeps_its_row() {
     }
 }
 
-/// The homology-clustered fixture of the C7-006 fix review (F5-3, F5-4): substitutions at 10, 30,
+/// The homology-clustered fixture: substitutions at 10, 30,
 /// 34, 40, 44, 50 and 54 of X's first 60 bases; the run's named TSV and VCF.
 fn homology_case(
     full: usize,
@@ -1839,7 +1840,7 @@ fn geneb_row(tsv: &str) -> &str {
         .unwrap_or_else(|| panic!("no GENEB row:\n{tsv}"))
 }
 
-/// F5-3: a re-cut seed's wall is refined by both references like a modal one. One read passes
+/// A re-cut seed's wall is refined by both references like a modal one. One read passes
 /// the homology and three end inside it at three walls; stage 2's gene side comes from the members
 /// re-cut at the seed wall (their bases before it are the reads' own, GENEB's base at 10
 /// included), so the junction moves back to the 1200..1210 microhomology and the named stretch
@@ -1865,9 +1866,9 @@ fn a_recut_seeds_wall_is_refined_by_both_references() {
     assert_eq!(col(tsv, x, "n_molecules"), "4", "{tsv}");
 }
 
-/// F5-3's PASS form: the same reads, the chr2 copy of X two edits from the named stretch. The call
-/// is named at the true junction, the microhomology disclosed (CIPOS), the partner from its first
-/// base: never a PASS breakpoint 20 bases inside the partner homology.
+/// The PASS form of the re-cut seed case: the same reads, the chr2 copy of X two edits from the
+/// named stretch. The call is named at the true junction, the microhomology disclosed (CIPOS), the
+/// partner from its first base: never a PASS breakpoint 20 bases inside the partner homology.
 #[test]
 fn a_recut_seeds_named_call_is_at_the_junction_with_its_interval() {
     let (fx, o, _dir) = homology_case(1, &[37, 47, 57], &[32, 56, 80, 104], &[]);
@@ -1901,10 +1902,10 @@ fn a_recut_seeds_cluster_is_named_with_all_its_molecules() {
     assert_eq!(col(tsv, x, "n_molecules"), "4", "{tsv}");
 }
 
-/// F5-4: two reads end at one homology position (one modal wall: a seed, but a walked tail under
+/// Two reads end at one homology position (one modal wall: a seed, but a walked tail under
 /// k), one at another, one passes the homology. The modal seed's tail is too short to place, so
 /// the re-cut seed is tried too; when that is too short as well (one molecule reaches past the
-/// homology) the cluster is a `short_tail` row, never only a log counter (Mark, 2026-10-15).
+/// homology) the cluster is a `short_tail` row, never only a log counter.
 #[test]
 fn a_cluster_whose_modal_tail_is_too_short_tries_the_recut_seed_and_keeps_a_row() {
     let (_fx, o, _dir) = homology_case(1, &[37, 37, 47], &[], &[0, 5]);
@@ -1917,10 +1918,10 @@ fn a_cluster_whose_modal_tail_is_too_short_tries_the_recut_seed_and_keeps_a_row(
     assert_eq!(col(tsv, row, "n_member_fragments"), "4", "{tsv}");
 }
 
-/// More evidence never removes a call (fix review, F5-3 note; Mark 2026-10-15: option A). Four
+/// More evidence never removes a call. Four
 /// molecules (one past the homology, three ending inside it at three walls) are named at the
 /// junction; a fifth ending at homology 37 shares the second read's wall, which becomes the modal
-/// wall and seeds stage 1. The C6-012 wall span used to stop at that modal wall, leaving the
+/// wall and seeds stage 1. A wall span that stopped at that modal wall would leave the
 /// members walled beyond it (39, 49, 59) outside: 2 molecules, `lowsupport`. The span reaches the
 /// farthest member wall on the seed's side for every seed, and the junction test decides each
 /// record: all five count, and the call stands.

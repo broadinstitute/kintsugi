@@ -1,8 +1,8 @@
 //! A count's name states its unit, one word per unit everywhere (flags, help, docs, columns):
 //! `reads` count records, `fragments` count read names (copies of one molecule each count), and
 //! `molecules` count fragments with copies collapsed (docs/GLOSSARY.md, "Counting units"). The
-//! flags below once named a different unit from the one they count; they were renamed after
-//! v0.1.29 with no aliases (Mark: no users yet, so one name per floor).
+//! old names below each named a different unit from the one counted; they have no aliases, so
+//! each floor has one name.
 
 #[allow(dead_code)]
 mod common;
@@ -134,7 +134,7 @@ fn no_doc_or_workflow_names_a_retired_flag() {
     }
 }
 
-/// Output columns renamed to their unit after v0.1.29 (old name, new name).
+/// Output columns renamed to their unit (old name, new name).
 const RENAMED_COLUMNS: &[(&str, &str)] = &[
     ("supporting_reads", "supporting_fragments"),
     ("typical_background_reads", "typical_background_fragments"),

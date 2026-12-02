@@ -27,8 +27,8 @@ fn the_contig_metrics_export_passes_its_node_harness() {
 }
 
 /// Every number the page formats with digit grouping is formatted as en-US (`29,288,458`), the
-/// way the genome path and join plot always were. A bare `toLocaleString()` follows the viewer's
-/// locale, so in some browsers a card's breakpoint read `29.288.458` or `29 288 458` beside the
+/// way the genome path and join plot are. A bare `toLocaleString()` follows the viewer's
+/// locale, so in some browsers a card's breakpoint would read `29.288.458` or `29 288 458` beside the
 /// figure's `29,288,458` on the same page.
 #[test]
 fn every_grouped_number_on_the_page_is_formatted_en_us() {
@@ -68,10 +68,10 @@ fn const_string(t: &str, name: &str) -> String {
     t[i..j].to_string()
 }
 
-/// Audit 6 C6-022: the call card's "how to read" text and the junction table's breakpoint
+/// The call card's "how to read" text and the junction table's breakpoint
 /// column help define `breakpoint_a`/`breakpoint_b` from ONE string, and it says what the junction
-/// TSV writes: gene A's last base before the junction, gene B's FIRST base after it. The card
-/// used to call both "each gene's last base before the junction".
+/// TSV writes: gene A's last base before the junction, gene B's FIRST base after it, not
+/// "each gene's last base before the junction" for both.
 #[test]
 fn the_card_and_the_junction_table_define_the_breakpoints_with_one_string() {
     let t = template();
@@ -142,13 +142,12 @@ fn the_card_and_the_junction_table_define_the_breakpoints_with_one_string() {
     }
 }
 
-/// Audit 6 C6-021: the call card's support is what the call's evidence is. The card shows the
-/// independent molecules and, beside them, the spanning fragments (the junction's `n_spanning`,
-/// copies not collapsed) of the pair junction it already shows breakpoints for; the calls TSV's
-/// `n_spanning_reads` (a raw pass-1 count, which the card used to print as "spanning reads"
-/// beside the two) is not on the card, and the card's help says where it lives. The junction's
-/// `n_spanning` is "spanning fragments" wherever the page prints it, and docs/OUTPUTS.md does
-/// not call it molecules.
+/// The call card's support is what the call's evidence is. The card shows the independent molecules
+/// and, beside them, the spanning fragments (the junction's `n_spanning`, copies not collapsed) of
+/// the pair junction it already shows breakpoints for; the calls TSV's `n_spanning_reads` (a raw
+/// pass-1 count) is not on the card, and the card's help says where it lives. The junction's
+/// `n_spanning` is "spanning fragments" wherever the page prints it, and docs/OUTPUTS.md does not
+/// call it molecules.
 #[test]
 fn the_card_shows_molecules_and_spanning_fragments_only() {
     let t = template();
@@ -172,7 +171,7 @@ fn the_card_shows_molecules_and_spanning_fragments_only() {
         "the derivative panel calls the junction's fragment count spanning reads"
     );
     // The derivative panel's caption (`pathDerivFrom`): each derivative's own junction's
-    // count (RPT-7), as spanning fragments.
+    // count, as spanning fragments.
     assert!(t.contains("join(\" and \")} spanning fragments"));
     let help_start = t.find("how to read a call card").expect("card help");
     let help = &t[help_start..help_start + t[help_start..].find("</details>").unwrap()];
@@ -230,7 +229,7 @@ fn the_card_has_no_pair_path_not_evidence_tag() {
     );
 }
 
-/// The report's `fl` is the read's k-mer layout on its bases as sequenced (C6-042), and its
+/// The report's `fl` is the read's k-mer layout on its bases as sequenced, and its
 /// comments say so: neither the Rust fields nor the template's `flTrack`/`mateMarkup` describe it
 /// as stored-SEQ order.
 #[test]
@@ -290,7 +289,7 @@ fn the_docs_say_ks_vaf_is_absent_over_an_unindexed_bam() {
     );
 }
 
-/// Audit 7 C7-072: the page's edge-window count says what its window is and what that costs:
+/// The page's edge-window count says what its window is and what that costs:
 /// `k − 3` bases a side is a fixed allowance, not derived, and an exact match over the window
 /// misses a crossing read with a sequencing error in it, so the count runs low.
 #[test]

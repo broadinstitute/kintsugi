@@ -1,10 +1,10 @@
-//! A repool split must not remove a pair's junction (audit A13).
+//! A repool split must not remove a pair's junction.
 //!
 //! Repooling replaces a junction contig with whatever its two sides re-assemble. When the
 //! junction is carried by only two split fragments and one of them is mismatch-dense away from
 //! the junction, the split puts the two in different pools; neither pool has enough observations
-//! to re-assemble the junction, and the pair used to read `nocontig` with nothing to say a split
-//! caused it. The split is now refused, the original contig kept, and `splits_lost_junction`
+//! to re-assemble the junction, and the pair would read `nocontig` with nothing to say a split
+//! caused it. The split is refused, the original contig kept, and `splits_lost_junction`
 //! counted.
 //!
 //! The fixture is synthetic: GENEA (chr1, +) :: GENEB (chr2, +), unaligned paired reads, the
@@ -319,7 +319,7 @@ fn counter(log: &str, key: &str) -> Option<usize> {
         .ok()
 }
 
-/// The audit's case: two split fragments, one with 8 substitutions in R2's tail. The split
+/// The lost-junction case: two split fragments, one with 8 substitutions in R2's tail. The split
 /// separates them, neither side re-assembles the junction, and the split must be refused.
 #[test]
 fn a_split_that_would_lose_the_junction_is_refused() {
@@ -354,19 +354,19 @@ fn splits_that_keep_a_junction_are_unaffected() {
     }
 }
 
-/// The disclosure the decided rule needs (Mark, 2026-10-12): a split is allowed when ANY side
+/// The disclosure the decided rule needs: a split is allowed when ANY side
 /// rebuilds a junction contig, so a split whose sides rebuild only a DIFFERENT junction replaces
 /// the original junction with another. Such splits are counted (`splits_other_junction_only`,
 /// log and qc.json), never refused.
 ///
-/// The audit's two split fragments of the junction (one clean, one with 8 substitutions in R2's
-/// tail) plus two split fragments of a second junction of the pair, GENEA up to 1450 fused to
-/// GENEB from 1050, whose GENEA part overlaps the first junction contig's GENEA arm and whose
-/// GENEB part overlaps its GENEB arm, so both place on it and are mismatch-dense there. The first
-/// junction contig's split rebuilds no contig carrying its junction-spanning k-mers on either
-/// side, but the orphan side rebuilds the second junction: allowed, counted 1. And qc.json
-/// carries both counts whenever repooling ran, 0 included: the audit's case alone is a refused
-/// split (`splits_lost_junction` 1); the clean-split control writes both keys as 0.
+/// Two split fragments of the junction (one clean, one with 8 substitutions in R2's tail) plus two
+/// split fragments of a second junction of the pair, GENEA up to 1450 fused to GENEB from 1050,
+/// whose GENEA part overlaps the first junction contig's GENEA arm and whose GENEB part overlaps
+/// its GENEB arm, so both place on it and are mismatch-dense there. The first junction contig's
+/// split rebuilds no contig carrying its junction-spanning k-mers on either side, but the orphan
+/// side rebuilds the second junction: allowed, counted 1. And qc.json carries both counts whenever
+/// repooling ran, 0 included: the first junction's fragments alone are a refused split
+/// (`splits_lost_junction` 1); the clean-split control writes both keys as 0.
 #[test]
 fn a_split_that_rebuilds_only_another_junction_is_counted() {
     let dir = TempDir::new().unwrap();
