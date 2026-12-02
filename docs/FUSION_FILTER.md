@@ -12,17 +12,12 @@ Calls parquet: `filter`, `call_class`, `pair_filter`). The VCF's `FILTER` is des
 [VCF_OUTPUT.md](VCF_OUTPUT.md).
 
 Terms of art (claimant, observation, footprint, wall, recruit, marker and the rest) are defined in
-[GLOSSARY.md](GLOSSARY.md); this page names the glossary entry where it first leans on one. Two
-kinds of label recur in the change notes. Audit identifiers (`audit 7 C7-003`, `fix review F1-1`,
-`CRIT-2`, `EVB-4` and the like) name findings in the project's review records, which are not part of
-this repository; each note says what changed, so the record is not needed to follow it. Versions
-numbered `v0.5.x` are versions of the code base Kintsugi was extracted from, before Kintsugi v0.1.0;
-their history is not in this repository either.
+[GLOSSARY.md](GLOSSARY.md); this page names the glossary entry where it first leans on one.
 
 Every contig position on this page (`junction_offset`, the walls, the wall interval) is on the
 contig **as assembled**, which reads gene A (the index's lower-numbered gene) first: that is the
 contig every measurement and verdict reads. The outputs write the contig 5'->3' where its
-junction reads a 5' partner (OUTPUTS.md, the contigs FASTA's `orientation`; audit 7 C7-062), so
+junction reads a 5' partner (OUTPUTS.md, the contigs FASTA's `orientation`), so
 a written position can be the mirror of the one described here; nothing judged depends on the
 written frame.
 
@@ -100,8 +95,7 @@ floor applied before assembly, not a filter: a gene pair with fewer supporting f
 assembled and appears in no output. At the default it drops nothing, since a candidate has at least
 one supporting fragment by construction, and `0` admits every pair as 1 does.) Every contig verdict
 and junction verdict tags; every contig reaches the output with its measurements intact, so a
-rejected contig can be inspected to find out why it was rejected. (`--min-coherent-fragments` used
-to drop pair rows before v0.5.7 — see the history below.) The other pass-1 floor drops too when
+rejected contig can be inspected to find out why it was rejected. The other pass-1 floor drops too when
 raised: under `--min-kmer-hits` (default 1) a read whose best gene has fewer k-mer windows hitting
 the index is assigned no gene, so it supports no pair. Raised above their defaults, both floors drop
 before any verdict, leaving no row, contig or verdict to inspect; at their defaults neither drops
@@ -122,7 +116,7 @@ not repeated here.
 | `nobreakpoint` | `--require-breakpoint` (true) | on where walls are read (`--reference` and a strand-annotated fusion index) | `one_locus` | `one_locus` NA never rejects | a switch, not a threshold |
 | `lowfrag` | `--min-contig-molecules` (3; `0` = off) | on | independent molecules, `independent()` | not reached: a junction contig always has the count (the code falls back to `n_span`) | no reason is recorded for 3 |
 | `mismatch` | `--max-contig-mm-rate` (0.005; `off` = off, `0` strictest) | on | read-vs-contig mismatches per read base | `mm_rate` NA (no read placed) never rejects | the expectation that true contigs sit well below 0.005 and mixed ones far above it (`--help`); "Known limitation: the mismatch ceiling is a pooled rate" |
-| `highdup` | `--max-contig-dup-ratio` (`off`) | off | the share of spanning molecules that collapse under duplicate grouping | `dup_ratio` NA never rejects | no value has been measured (*change after v0.1.28*, "Floors and ceilings use opposite zero conventions") |
+| `highdup` | `--max-contig-dup-ratio` (`off`) | off | the share of spanning molecules that collapse under duplicate grouping | `dup_ratio` NA never rejects | no value has been measured ("Floors and ceilings use opposite zero conventions") |
 | `samestart` | `--min-distinct-starts` (2; `0` = off) | on | distinct start positions among the spanning molecules (pass 1's only) | not reached | capture data concentrates endpoints, so genuine molecules can share a start, and the floor asks for only 2 |
 | `lowcoherence` | `--min-coherent-fragments` (0 = off) | off | coherent spanning fragments | not applicable (always counted) | no reason is recorded for leaving it off |
 | `wall_na` | none | on where walls are read | whether both walls are placed | no wall read at all (no `--reference`, an index without gene strands) never rejects | not a threshold |
@@ -194,9 +188,9 @@ or not.
 Why two (`MIN_KMER_COVERAGE` in `src/fusion_assembly.rs`): at one the walk would chase the error
 tips of single reads, and "assembly" would be the transcription of one noisy read; the floor is
 against singleton error k-mers, not a tuned specificity setting. Why observations and not reads:
-counted per read, an unflagged copy lifted one read's private k-mers to two, so that read alone
-extended an arm and cleared `shortarm` while every molecule count stayed the same: the verdict
-depended on whether a duplicate was flagged (audit 6 C6-010).
+counted per read, an unflagged copy would lift one read's private k-mers to two, so that read alone
+would extend an arm and clear `shortarm` while every molecule count stayed the same: the verdict
+would depend on whether a duplicate was flagged.
 
 ### `nobreakpoint`
 
@@ -219,12 +213,11 @@ removes the flag, and by default a duplicate-flagged record is not a calling rea
 pass, the walls, the wall interval and this reading are taken on the contig as assembled, before
 recruit extension: the walls recruit credit used, read from the core two observations carry, never
 from a recruit tail (`interval_moved_by_extension` discloses a contig extension would have moved).
-Changed after v0.1.26 (EVB-4): they were read after it.
 
 One locus when EITHER rule says so (`contig_geometry::one_locus_either`):
 
 1. a gene's reference spells the contig from its run to the contig's end (its walk toward the
-   junction continues): v0.1.25's rule;
+   junction continues);
 2. read against both references (`kmer_wall::one_locus`), a gene's reference explains the contig
    past its own run, through the partner's run, up to its change point, at least as well as the
    junction does (the gene up to a change point, the partner's reference from there through its run,
@@ -268,15 +261,13 @@ the floor takes the smaller of them:
   crosses `junction_offset` (the first gene-B-labelled k-mer). A read adds to its molecule's
   footprint only when at least 2 of its k-mers agree on its place on the contig
   (`MIN_SPANNING_ANCHOR_KMERS`): the best offset exists even when one k-mer made it, and everything
-  past that k-mer is projection, not observation, so one incidental match used to enrol a read as a
-  spanning molecule. One test for every count: this floor, `n_span`, the junction rows' `n_spanning`
-  and the second pass's pass-1 molecules. Changed after v0.1.25 (audit 6, C6-113): it was crossing
-  `junction_offset` always, which an index gap or a variant moves into gene B, so support depended
-  on which gene the index lists first. A molecule's footprint unions its reads'; a straddling pair
+  past that k-mer is projection, not observation, so without the floor one incidental match would
+  enrol a read as a spanning molecule. One test for every count: this floor, `n_span`, the junction rows' `n_spanning`
+  and the second pass's pass-1 molecules. The interval, not `junction_offset`, is the test where it
+  is read, because an index gap or a variant can move `junction_offset` into gene B, which would make
+  support depend on which gene the index lists first. A molecule's footprint unions its reads'; a straddling pair
   (no read covering the interval itself) spans only as one molecule's two ends: mates on opposite
-  strands, facing each other, the implied insert at most `--junction-straddle-max-insert`. Changed
-  after v0.1.26 (audit 7, D1-2): any two reads of one name together covering it counted, same strand
-  included.
+  strands, facing each other, the implied insert at most `--junction-straddle-max-insert`.
 - **`n_footprints`**: molecules whose projected extents pairwise differ by more than ±2 bp at either
   end (a certified lower bound; copies within ±2 bp of the first count once)
 - **`n_umis`**: distinct tags among them, untagged molecules counting as themselves via `n_no_umi`
@@ -294,24 +285,17 @@ overhang (under k bases, or pass 1 would have seen it), so distinct recruits sha
 and the position term would count two at one footprint as one whatever their tags say (a pass-1
 molecule's footprint is its whole fragment, where position does separate molecules). Tagged recruits
 are one molecule per connected group of "the same exact tag, anywhere" (as the flood cap counts
-them; audit 8 G3-6) and "the same place (both footprint ends within ±2 bp) and a tag equal or one
+them) and "the same place (both footprint ends within ±2 bp) and a tag equal or one
 base off in all (a duplex tag's halves compared in the closer pairing)", chains included; an
 untagged recruit at a tagged one's place is its copy and adds nothing; the other untagged recruits
 count by place. Never more than the flood cap's count (`n_recruit_raw`). The count does not depend
-on the order the recruits are read in (changed after v0.1.28, audit 8 G3-1: a greedy walk in
-hash-map order over a copy test that is not transitive let one input PASS on one run and fail on the
-next; CONFIGURATION.md, Determinism). Guarded by the flood cap and the min-recruits reproducibility
+on the order the recruits are read in (CONFIGURATION.md, Determinism). Guarded by the flood cap and the min-recruits reproducibility
 floor; added AFTER the pass-1 minimum and disclosed on the contigs FASTA.
 
 A recruit that is a pass-1 molecule's second record (a tag equal or one base off on a footprint
 overlapping the molecule's or within ±2 bp of it; either untagged, both ends within ±2 bp) is a
-recount, not a recruit. Changed after v0.1.26 (audit 7 C7-003): recruits were deduplicated by exact
-tag only, untagged ones counting as themselves, so one recruit molecule present as two records (two
-untagged copies, or two UMIs one base apart) cleared the min-recruits floor; v0.1.27 counted them
-instead by the pass-1 rule, min(their footprint diversity, their distinct tags + untagged). *Change
-after v0.1.27 (fix review F1-1):* that rule's position term counted two distinct recruits at one
-footprint as one whatever their tags said, so a call at the floor that rested on them could fail;
-recruits have been counted by place and tag since v0.1.28.
+recount, not a recruit, so one recruit molecule present as two records (two untagged copies, or two
+UMIs one base apart) cannot clear the min-recruits floor on its own.
 
 0 when the second pass is off (no `--reference-kmers`, or `--second-pass false`), when the contig is
 over the flood cap, and when its recruits number fewer molecules than the reproducibility floor
@@ -328,10 +312,9 @@ inputs differ: only its reads that carry the junction's k-mers, unclipped, with 
 competition, on the contig before extension. And one condition is not asked: a recruit's footprint
 is the union of its junction-carrying reads' matched footprints (`second_pass::recruit_footprint`),
 tested for coverage alone, so the straddling-pair test above (opposite strands, facing,
-`--junction-straddle-max-insert`) is never applied to a recruit. Changed after v0.1.25 (audit 6,
-C6-113): the run had to cross `junction_offset`, and nothing was asked of the fragment.
+`--junction-straddle-max-insert`) is never applied to a recruit.
 
-THE CREDIT GUARD (CRIT-2): a spanning recruit is credited only when one of its reads also holds
+THE CREDIT GUARD: a spanning recruit is credited only when one of its reads also holds
 `--second-pass-min-crossing-windows` (default 5) consecutive windows that CROSS the junction. A
 window crosses a wall when it covers the wall's UNCERTAINTY REGION with a confidently placed base
 either side (a base of the gene before it, and the first base past it the gene confidently does not
@@ -352,8 +335,7 @@ walls are not both read against both references there is no region: the point te
 decided by one base at the wall: a wild-type read of one gene carrying a germline variant beside the
 junction (which gives it a block of the junction's k-mers), with one sequencing error at the base
 before its gene's wall, spans. One error gives it one crossing window; a molecule carrying the
-junction holds one per base it reads past the region of the wall it crosses. Changed after v0.1.26:
-credit read the spanning test alone.
+junction holds one per base it reads past the region of the wall it crosses.
 
 THE FLOOD CAP (`--second-pass-max-recruit-molecules`, default 50; `0` disables it) counts with the same test:
 the candidates holding that block of crossing windows, spanning or not, once the recounts are taken
@@ -361,16 +343,15 @@ out (`n_recruit_raw`). It counts molecules by exact normalised tag alone, an unt
 copy rule than `n_recruited`'s): one molecule present as two records (two untagged copies, two tags one base apart) counts
 twice here and once in `n_recruited`. One threshold, so every credited recruit is counted
 ([GLOSSARY.md](GLOSSARY.md), flood cap). A contig with more than the ceiling loses every recruit.
-Changed after v0.1.26 (FIXSPAN-1, NEW-1, REV-2, VREV-N1): the cap counted every candidate, so the
-wild-type carriers of a germline variant beside the junction, in a gene covered by more than the
-ceiling's worth of molecules, discarded a real junction's recruits. The ceiling is a fixed count,
+Counting only candidates that hold crossing windows keeps the wild-type carriers of a germline
+variant beside the junction, in a deeply covered gene, from discarding a real junction's recruits.
+The ceiling is a fixed count,
 not scaled with depth: a deep true junction can still exceed it and lose its recruits (its pass-1
 molecules still count). See "Known limitation: wild-type reads that carry crossing windows".
 
-Position alone was the count until v0.5.14 (before Kintsugi v0.1.0: see the introduction). The
-`min()` closes the failure class of contigs reading `n_footprints=3`, `n_umis=1` — one molecule
-counted three times, because the aligner scattered its copies far enough apart that position
-grouping missed them and the shared tag was the only remaining evidence they were one.
+Position alone is not enough. The `min()` catches a contig reading `n_footprints=3`, `n_umis=1`:
+one molecule counted three times, because the aligner scattered its copies far enough apart that
+position grouping misses them and the shared tag is the only remaining evidence they are one.
 
 Per contig: a pair's dominant isoform cannot lend support to a weaker contig beside it.
 
@@ -404,7 +385,7 @@ coordinates; the aligner scattered them across the genome, so neither duplicate 
 grouping — which keys on UMI AND position — collapsed them, and each counted as separate evidence. A
 high fraction means the support is one molecule seen repeatedly rather than many independent
 observations. Off by default (`--max-contig-dup-ratio off`; a value below 1 turns it on): see
-"Floors and ceilings use opposite zero conventions" for why the old default of 1.0 never fired.
+"Floors and ceilings use opposite zero conventions".
 Copies of one molecule are handled where support is counted instead, by tag and contig-space
 footprint (`lowfrag`).
 
@@ -441,29 +422,28 @@ gene's genome-unique k-mers (the junction TSV's `breakpoint_a`/`breakpoint_b`). 
 whose own sequence does not place both is not shown to be a junction where its k-mer labels change,
 and two holes go through that gap:
 
-- `End::Short` (audit 6): a paralog contig whose decisive end lies within a few bases of a base the
+- a short decisive end: a paralog contig whose decisive end lies within a few bases of a base the
   gene's reference does not spell has no wall there and is not one locus by rule 1 above, so
   `nobreakpoint` cannot hold it (see "Known limitation: a fusion to a close paralog is called one
   locus");
-- an index-depleted arm (audit 7, D4-1): an arm in a repeat has no placed run, so no wall and no
+- an index-depleted arm: an arm in a repeat has no placed run, so no wall and no
   sense. The reference-window rescue clears `shortarm` for it, but its window placement is a
   locality prior, not genome-unique evidence: disclosed (`run_ref_*` on the contig,
   `rescue_would_pass` on the junction row), never read for a wall or a 5'->3' order.
 
 Checked LAST, so `wall_na` means "would otherwise pass": qc.json's `n_junctions_wall_na` is exactly
-what the guard costs, and `n_junctions_rescue_would_pass` how many of those the rescue passed
-before. Walls are read on the contig as assembled, before recruit extension (the one interval every
+what the guard costs, and `n_junctions_rescue_would_pass` how many of those the rescue would
+otherwise pass. Walls are read on the contig as assembled, before recruit extension (the one interval every
 output reads), so an end only a recruit's single read reaches never supplies a wall: a junction
 whose wall only the extension would place is `wall_na` with `interval_moved_by_extension=1` on its
-row (v0.1.26 read the extended wall and could pass it; `rescue_would_pass` does not mark it, fix
-review F2-2). Silent when no wall is read at all (no `--reference`, or a fusion index without gene
+row (`rescue_would_pass` does not mark it). Silent when no wall is read at all (no `--reference`, or a fusion index without gene
 strands), like `nobreakpoint`; it has no switch of its own (`--require-breakpoint false` turns off
 `nobreakpoint` only). Bridged and named calls never reach the contig verdict: a bridged arm needs
 its consensus wall and a placement (`unwalled`, `unplaced`; except, with B5c on, an arm placed by
 sequence in its partner's window, which needs no consensus wall: BREAKEND_CHAINING.md, The
 verdict), a named call its wall and a certified partner locus. In the VCF a `wall_na` junction is ONE record, `FILTER=wall_na`: a VCF 4.2 single
 breakend (`ALT` `t.` or `.t`, no `MATEID`) from the wall it has, `KS_RESCUE_WOULD_PASS` on the ones
-the rescue passed before; none when neither wall is placed (`docs/VCF_OUTPUT.md`).
+the rescue would otherwise pass; none when neither wall is placed (`docs/VCF_OUTPUT.md`).
 
 ### Known limitation: a fusion to a close paralog is called one locus
 
@@ -474,9 +454,9 @@ reference says. A true fusion whose partner continues the gene's own sequence cl
 contig's end is therefore rejected as `nobreakpoint`, although the two-reference comparison
 (rule 2) alone reads it as a junction. This is the accepted price of keeping paralog contigs
 with a short decisive side one locus (a paralog false PASS against a close-paralog false
-negative). The alternative weighed for v0.1.29 (audit 7 C7-018) was to charge rule 2's junction
-hypothesis for its free choice of breakpoint, `ln(m)` for `m` candidate positions, and retire
-rule 1. Tried on the paralog fixtures below, the charge does not replace rule 1: it is worth about
+negative). One alternative is to charge rule 2's junction hypothesis for its free choice of
+breakpoint, `ln(m)` for `m` candidate positions, and retire rule 1. On the paralog fixtures below,
+the charge does not replace rule 1: it is worth about
 three matching bases in total, while a paralog contig misleads rule 2 by about four bases per
 paralogous variant it carries, so with rule 1 retired a contig carrying three of the other
 gene's alleles still reads as a junction until its decisive side holds about ten bases only
@@ -484,8 +464,8 @@ its own gene spells. Such a contig is a normal locus that every read of a carrie
 the trade would be a rare close-paralog false negative for a recurrent, well-supported false
 positive. Both rules stay. A principled replacement for rule 1 needs a model of paralog
 haplotypes (a charge that grows with the variants the reading explains, or read-level evidence
-that single molecules join one gene's alleles to the other gene's far sequence), planned for a
-later version. The tests
+that single molecules join one gene's alleles to the other gene's far sequence); none is built.
+The tests
 that pin it (the unit test asserts the one-locus outcome and that rule 2 alone still reads a
 junction; the end-to-end test asserts the outcome):
 
@@ -507,13 +487,11 @@ mismatch cost about 3.1 matches (an aligner scoring +1/-4 needs five). The walk 
 score falls three mismatches' worth below its best (`X_DROP`): a true continuation at 1%
 divergence essentially never drops that far, while foreign sequence drifts down by about 2.9 per
 base. So a non-reference base within the decisive end's last 4 bases stops the gene's walk
-there, with too few bases past it for a wall: rule 1 does not fire and rule 2 reads a junction. The
-call passed with that wall NA until the missing-wall guard (`wall_na`, the chain's last check),
-and the rule before rule 2 existed read the same contig as undecidable and passed it too. It is
-now `wall_na`: not a call. Pinned by `tests/one_locus.rs`:
+there, with too few bases past it for a wall: rule 1 does not fire and rule 2 reads a junction.
+The missing-wall guard (`wall_na`, the chain's last check) then rejects it: not a call. Pinned by `tests/one_locus.rs`:
 `one_locus_no_does_not_pass_without_both_walls` (the decisive end 1 to 3 bases before a
-paralogous variant), `a_paralog_contig_ending_beside_a_psv_is_wall_na_not_two_pass_records` (the
-case that wrote two PASS VCF records), `a_trimmed_prefix_that_lands_beside_a_psv_is_wall_na` (a
+paralogous variant), `a_paralog_contig_ending_beside_a_psv_is_wall_na_not_two_pass_records` (a
+case that would otherwise write two PASS VCF records), `a_trimmed_prefix_that_lands_beside_a_psv_is_wall_na` (a
 molecule read twice is one observation, so its prefix leaves the core and the contig's end lands
 in the window) and `a_shared_error_at_the_decisive_end_is_wall_na` (an error two observations
 share). The limitation that remains is the cost: such a contig is rejected, not read as one locus,
@@ -577,16 +555,13 @@ where its own sequence matches the other side's past the region, one window per 
   the contig's novel k-mers (`g + L >= 8`) they are counted by the flood cap (not credited: they
   do not span), and at ordinary depth (tens of carriers) the cap discards a real junction's
   recruits, so a call at the support floor that needs them is `lowfrag`. Tests pin both sides of
-  the boundary. *Change after v0.1.29 (audit 7 fix review F1-2):* the region held no indel
-  reading, so any such insertion with `g + L >= 8` and fewer gene bases between it and the
-  junction than the walk's own shift needed (about `4L` of them) flooded the cap. The readings
+  the boundary. The readings
   have a cost too: a reading admitted by chance (another diagonal of the gene's own sequence
   that happens to explain four bases next to the join, most often where the bases past a wall
   are untemplated) widens that wall's region just the same, and a true recruit that crosses only
   that wall loses a crossing window per base of the widening (a test pins one such case). The
-  run logs `indel readings: walls_widened=N`. Earlier text here and in the
-  `--second-pass-max-recruit-molecules` help said a germline variant near the junction never counts; that
-  holds for substitutions and substitution clusters only.
+  run logs `indel readings: walls_widened=N`. A germline substitution or substitution cluster near
+  the junction never counts; an insertion can, as above.
 
 Raising `--second-pass-min-crossing-windows` narrows the first (and moves the credit and the cap
 together), at the cost of recruits that read fewer bases past a wall's region.
@@ -609,13 +584,11 @@ not confined to that: the recount test comes before the flood cap's count, so th
 a second record is also left out of `n_recruit_raw`, and a contig just over the cap can fall to it,
 be no flood, and have its other recruits credited. Requiring the recruit's footprint to lie within
 the molecule's, or both ends within `DUP_WINDOW`, would cut these collisions but turn a real second
-record with a partial footprint back into fresh evidence (the double count audit 7 C7-003 closed),
-so the rule keeps the error on the side of lost evidence, apart from that flood-cap edge (*audit 7
-fix review F1-4*, accepted). Counting the recounts in the cap instead closes the edge but makes the
+record with a partial footprint back into fresh evidence (a double count), so the rule keeps the
+error on the side of lost evidence, apart from that flood-cap edge, which is accepted. Counting the recounts in the cap instead closes the edge but makes the
 cap's verdict depend on how many records a pass-1 molecule has: a pass-1 molecule counts only when
 the input also carries a one-sided second record of it, so the same molecules can flood under one
-record layout and not under another, and a call held up by its recruits is lost (found by the
-independent review of v0.1.30, which reverted that change before release). The recount test stays
+record layout and not under another, and a call held up by its recruits is lost. The recount test stays
 before the count, so the cap reads only molecules the pass-1 evidence does not already hold.
 
 ### Known limitation: the flood cap is a fixed count
@@ -628,31 +601,29 @@ molecules, and loses its recruits (no credit, no extension, no VAF recruit tier)
 shows it: `n_recruit_raw` above the cap with `n_recruited` 0, beside `n_spanning` and
 `n_independent` (the contigs FASTA carries `n_recruit_raw` and `n_recruited` beside `n_span` and the
 parts of the independent count). A repeat flood shows many recruit fragments against few spanning
-molecules; a true junction tripped by depth shows few against many. Since v0.1.27 the cap counts
-only fragments that carry the junction, which leaves a true junction's count far smaller than
-before.
+molecules; a true junction tripped by depth shows few against many. The cap counts only fragments
+that carry the junction, which keeps a true junction's count small.
 
 Why a deep true junction keeps its verdict: recruits matter to a verdict only when a junction is
 short of the support floor without them, and a junction deep enough to draw more than 50 true
 recruits has many times the floor in pass-1 molecules. What it loses is counts (`n_recruited`,
 recruit tags in the evidence BAM, the VAF recruit tier), not its call.
 
-**Kept as a fixed count in v0.1.29 (audit 7 C7-011, option C).** The value is adjustable:
+**A fixed count, deliberately.** The value is adjustable:
 `--second-pass-max-recruit-molecules N` (default 50; `0` disables the cap). A statistical rule might be
 better, for example flooding a contig only when its recruit fragments exceed an upper tail of the
 count expected from its own molecules (recruits are a share of the crossing molecules set by the
 library's fragment length, which the run already measures as `library_fragment_length`), with a
 false-flood probability as its one parameter, and never below the fixed count so a thin junction
-cannot lose recruits it needs. **No such rule has been measured**, and neither has the cap's own
-effect under the current credit rules: it was introduced after repeat floods passed in an early
-full-depth run, before the credit guard (CRIT-2: a recruit must hold a block of junction-crossing
-windows) and most of today's gates existed, and no run since has compared calls with and without
-it. Changing the default, or removing the cap, changes calls and needs that measurement first.
+cannot lose recruits it needs. **No such rule is built or measured**, and neither is the cap's own
+effect under the current credit rules: the cap guards against repeat floods, and no comparison of
+calls with and without it under the credit guard is recorded. Changing the default, or removing the
+cap, changes calls and needs that measurement first.
 
 ### Known limitation: the mismatch ceiling is a pooled rate
 
 `--max-contig-mm-rate` (0.005) is one rate over every read base the contig owns, with no model
-of how many disagreements sequencing errors alone produce (audit 7 C7-021). Two consequences:
+of how many disagreements sequencing errors alone produce. Two consequences:
 
 - **At the support floor it is a count test.** A contig at the floor owns few read bases (three
   molecules, a few hundred bases each), so 0.005 means about five mismatches, and a library whose
@@ -666,8 +637,8 @@ of how many disagreements sequencing errors alone produce (audit 7 C7-021). Two 
   report shows (`mm_hot`, `mm_conc`) and the per-read count (`mm_reads`) see such a cluster; no
   gate reads them.
 
-**Kept in v0.1.29 (option C).** The value is adjustable (`--max-contig-mm-rate`; `off`
-disables). Two replacements are planned for a later version, neither measured: (A) gate on the
+**A pooled rate, deliberately.** The value is adjustable (`--max-contig-mm-rate`; `off`
+disables). Two replacements are possible, neither built nor measured: (A) gate on the
 binomial tail of the mismatch count given the library's own expected disagreement rate, which
 adapts to each library's error rate, and (B) gate on where the disagreements lie (per read, per
 column). A's expected rate is not simply the sequencing error rate: true contigs carry real
@@ -675,26 +646,24 @@ differences too (a heterozygous variant in an arm, reads crossing an indel), so 
 against the raw error rate would reject true contigs the pooled ceiling passes; that rate has
 to be measured on true contigs first.
 
-### Benchmark-guided thresholds (audit 7 C7-017)
+### Benchmark-guided thresholds
 
 Five thresholds that change calls were set where development cases fell, not derived from the
-mechanism they guard. Their values are what Kintsugi validates, and each is stated here so a
-reviewer can see which they are. **The intent is to replace each with a derived rule in a later
-version**; until a derived rule is measured, the benchmark-guided value stands.
+mechanism they guard. Each is stated here so a reviewer can see which they are, with the derived
+rule that could replace it. No derived rule is built; a derived rule changes calls, so each would
+be measured before it replaced its value.
 
-| threshold | value | what it guards | derived rule planned |
+| threshold | value | what it guards | what a derived rule would be |
 |---|---|---|---|
-| wall share (`WALL_MIN_SUPPORT_PER`; breakends TSV `n_wall_molecules` / `n_cluster_molecules`) | 50% (10% until v0.1.28) | a breakend whose molecules do not agree on one gene wall is not one junction and must not chain | reject when the walled molecule count is improbably low for a true junction, `P(Binomial(n, p0) <= walled) < alpha`, `p0` (a true junction's walled share) from the library's read geometry; 50% is that floor at the smallest arm a bridge takes (4 molecules) |
-| `--second-pass-min-recruit-molecules` | 2 | a contig lifted over the support floor by one chance recruit | credit recruits when their count is improbable under the chance-recruit rate of contigs that are not junctions (that rate is not yet measured) |
+| wall share (`WALL_MIN_SUPPORT_PER`; breakends TSV `n_wall_molecules` / `n_cluster_molecules`) | 50% | a breakend whose molecules do not agree on one gene wall is not one junction and must not chain | reject when the walled molecule count is improbably low for a true junction, `P(Binomial(n, p0) <= walled) < alpha`, `p0` (a true junction's walled share) from the library's read geometry; 50% is that floor at the smallest arm a bridge takes (4 molecules) |
+| `--second-pass-min-recruit-molecules` | 2 | a contig lifted over the support floor by one chance recruit | credit recruits when their count is improbable under the chance-recruit rate of contigs that are not junctions (that rate is not measured) |
 | `--second-pass-min-block` | 8 | a wild-type or related-chimera read credited as a recruit | the bases past the junction that make a chance match by a wild-type read unlikely at the gene's depth there, `log4(depth / alpha)`, plus the junction's microhomology; related-chimera reads, which are not random sequence, need their own measurement |
 | `--bridge-min-arm-molecules` | 4 | a bridge built from two chance breakends | the arm size at which the expected number of chance bridges among a gene's breakends falls below a stated probability (with the chance model that would replace `--breakend-max-per-gene`) |
 | `BRACKET_TOLERANCE` | 50 bp | an outward-facing chimera pair read as a bridge | the largest junction microhomology plus twice the boundary placement's uncertainty |
 
-Raising the wall share to 50% in v0.1.29 is the one value moved toward its derivation: a true
-junction's molecules nearly all show its wall, so the 10% line admitted clusters the mechanism
-says are not one junction, and those clusters are what chance bridges are built from. The rest
-are unchanged and labelled. A derived rule changes calls, so each is measured before it replaces
-its value.
+The wall share is the one value set from its derivation's floor: a true junction's molecules
+nearly all show its wall, so a lower share would admit clusters the mechanism says are not one
+junction, and those clusters are what chance bridges are built from.
 
 ## The pair verdict is a rollup
 
@@ -715,9 +684,8 @@ parquet/TSV's `filter_reason` column carries the specific one — the representa
 verdict, e.g. `shortarm`, `mismatch`, `samestart`, `nobreakpoint`: the junction the row's other
 per-junction columns describe — and equals `filter` on `PASS` and `nocontig` rows. With no
 representative it is the dominant junction's (the junction TSV's `isoform` 0: the pair's junctions
-are listed by spanning fragments, then contig length, then the lower contig ordinal). *Change after
-v0.1.29 (docs audit A5-34):* it was always the dominant junction's ([GLOSSARY.md](GLOSSARY.md),
-dominant junction). On a row a bridged or named-breakend call
+are listed by spanning fragments, then contig length, then the lower contig ordinal;
+[GLOSSARY.md](GLOSSARY.md), dominant junction). On a row a bridged or named-breakend call
 carries, `filter_reason` is `PASS`.
 
 ## The junction gate
@@ -736,16 +704,12 @@ VAF anchor); which junctions get an anatomy, and so, since the anatomy can re-or
 `partner_order`; and two VCF `FILTER` values: `junction_spanning` on a junction whose verdict is
 `PASS` but which fails the gate, and `junction_span` on the record of a `PASS` call none of whose
 junctions passes it ([VCF_OUTPUT.md](VCF_OUTPUT.md); [GLOSSARY.md](GLOSSARY.md), junction gate).
-*Change after v0.1.27 (audit 7 C7-004):* the gate read `n_spanning` (pass-1 fragment names), waived
-when the pair had fewer supporting fragments than the floor, so one more fragment of the pair that
-did not span the junction could fail a junction that had passed.
 
 **`member_would_pass`.** A merged junction is judged on its representative contig alone. When that
 verdict fails while another complete member of the same junction passes its own verdict under the
 same rule, the shortarm reference-window rescue included, the junction TSV's `member_would_pass` is
 1 and qc.json counts it (`n_junctions_member_would_pass`): a disclosure of what the representative
-rule costs, never a verdict (audit 7 fix review F2-3; *change after v0.1.29:* the rescue was
-measured on the representative only).
+rule costs, never a verdict.
 
 ## Default-on steps that shape what is judged
 
@@ -798,9 +762,8 @@ Deliberate, and the single most likely thing to get wrong:
   (with no recruit there is nothing to credit, so a floor of 1 changes nothing).
 - `--max-contig-mm-rate` and `--max-contig-dup-ratio` are **ceilings**. `0` is the **strictest**
   setting ("reject any contig with a single mismatch"); **off is the literal value `off`**.
-  `--max-contig-mm-rate` defaults on (0.005); `--max-contig-dup-ratio` defaults to `off` (*change
-  after v0.1.28, audit 7 C7-104:* it defaulted to 1.0, which can never fire, since `dup_ratio = 1 -
-  dedup/span` is strictly below 1: nominally on, in effect off).
+  `--max-contig-mm-rate` defaults on (0.005); `--max-contig-dup-ratio` defaults to `off` (a value of 1.0
+  could never fire, since `dup_ratio = 1 - dedup/span` is strictly below 1).
 
 Reusing 0-is-off for a ceiling would make its tightest setting unexpressible and would silently
 disable a filter someone asked for in its strongest form. Unit tests in `filters.rs` pin both
@@ -822,37 +785,26 @@ junction TSV (`bp_a_modal_n`, `bp_b_modal_n`) — plus the standalone `--breakpo
 order comes from the junction contigs' own sequence, `contig_geometry::orient` and
 `Orientations::orient_pairs`.)
 
-The spread and concentration columns (`bp_*_std`, `bp_*_conc`) were **removed in v0.5.10** (before
-Kintsugi v0.1.0). A side's spread is undefined below two estimates, and when a fusion's reads all
-align to one gene the partner side has none — so the columns were routinely blank. Where they were
-defined the support was frequently exactly two estimates, at which a standard deviation is
-`|a-b|/√2` and a concentration can only be 0.5 or 1.0. Four columns, half blank and half degenerate,
-that no decision consumed. `bp_*_std` survived as an internal field that picked the junction
-representing a pair by smallest worst-side spread; after v0.1.25 (audit 6 C6-023) a pair's junctions
-are listed by strength, without the alignment, and the spread is computed only for the estimator's
-own unit tests.
+No spread or concentration column is written. A side's spread is undefined below two estimates,
+and when a fusion's reads all align to one gene the partner side has none; where it is defined the
+support is often exactly two estimates, at which a standard deviation is `|a-b|/√2` and a
+concentration can only be 0.5 or 1.0. A pair's junctions are listed by strength, without the
+alignment, and the spread is computed only for the estimator's own unit tests.
 
 They are also the remaining un-exploited per-junction signal. Contig-first evidence is what makes
 them trustworthy: each accumulator holds only the fragments that span its junction (the junction's
 `n_spanning` set, `assemble::claim_map_from`), so their spread is a measurement rather than a
 consequence of how the reads were selected.
 
-## History
+## Why contigs, not gene pairs, are judged
 
-`--min-coherent-fragments` became a CONTIG filter in v0.5.7 and stopped dropping rows. It was the
-last pair-level filter and the last verdict that removed candidates from the output entirely — a
-rejected call left no trace, so there was nothing to inspect. (The pass-1 floors
-`--min-supporting-fragments` and `--min-kmer-hits` still drop before any verdict when raised above their
-defaults: "Nothing drops rows".) It now tags `contig_filter=lowcoherence` like everything else.
+No verdict judges a gene pair, and no verdict removes a candidate from the output: every rejection
+is a tag on a row that can be inspected. (The pass-1 floors `--min-supporting-fragments` and
+`--min-kmer-hits` still drop before any verdict when raised above their defaults: "Nothing drops
+rows".)
 
-Four PAIR-level stages were removed in v0.5.5 (v0.5.x: before Kintsugi v0.1.0, see the
-introduction): `chimera` (breakpoint consensus with a five-tier rescue chain
-`tight`/`concentrated`/`strong`/`asym`/`dominant`), `chimera_hub`, `samelocus` and
-`no_unique_anchor`, together with `pass_tier` and 12 CLI flags.
-
-They judged a gene pair. A pair routinely assembles several contigs — a clean junction plus two
-ragged arms, or two isoforms — so one verdict covered several distinct claims and the pair's
-aggregates let a dominant isoform lend evidence to whatever assembled beside it. Removing them was
-expected to raise recall (a pair verdict no longer suppresses a good contig) at a precision cost,
-which the contig-level filters above exist to recover; no measurement of either effect is cited
-here. (The development log of that sequence is not part of this repository.)
+A pair routinely assembles several contigs (a clean junction plus two ragged arms, or two
+isoforms), so a pair-level verdict would cover several distinct claims, and a pair's aggregates
+would let a dominant isoform lend evidence to whatever assembled beside it. Judging each contig
+means a pair verdict cannot suppress a good contig; the contig-level gates above are what hold
+precision.
