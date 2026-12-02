@@ -7,6 +7,7 @@ edition = "2021"
 rust-version = "1.88"
 description = "Kintsugi — detect gene fusions from BAM/CRAM using gene-unique k-mers"
 publish = false
+license-file = "LICENSE"
 
 [[bin]]
 name = "kintsugi"
