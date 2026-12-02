@@ -46,35 +46,6 @@ pub(super) fn representative_contig(
         })
 }
 
-/// De-novo junction contig assembly + FASTA emission (--fusion-contigs-output). Run AFTER
-/// every filter stage so each contig can be tagged with the fusion's FINAL `filter` outcome.
-/// Assembly is cheap next to the read scan, even assembling all candidates,
-/// so it runs for EVERY candidate pair present in `contig_reads`, not just PASS — the
-/// disagreements between "assembled a clean A->B junction" and the filter's verdict are the
-/// diagnostically interesting rows, and a future filter signal. Returns the per-pair contig
-/// summary behind the `contig_len` / `contig_mm_*` TSV columns; empty when neither
-/// --fusion-contigs-output nor --fusion-novel-kmers-output was requested (these columns are
-/// gated on those flags, exactly as `contig_len` already was — no new second-pass predicate is
-/// involved).
-/// Assemble every candidate pair's contigs ONCE, up front.
-///
-/// Three call sites used to do this independently — the contigs FASTA writer, the
-/// HTML report, and the junction caller — each rebuilding the same de Bruijn graph
-/// from the same reads with identical arguments, so a single run could assemble the
-/// same pair three times.
-///
-/// Sharing one assembly is also the precondition for junction-level calling: the
-/// junctions have to exist before breakpoint estimates or filters can be attributed
-/// to them, which is exactly what running assembly last used to prevent.
-/// Describe each pair's junctions so breakpoint estimates can be attributed to them.
-///
-/// Keyed by fusion label, matching `breakpoint_stats`.
-///
-/// Gene sides follow PAIR_KEY order, deliberately, not the biological 5'->3' order.
-/// `reorient_five_prime_three_prime` runs after the breakpoint pass, so `gene_a_is_pair_key_0`
-/// is not set yet — and more importantly the accumulator's `gene_a_idx` was fixed at
-/// accumulation time from `pair_key`. Using anything else here would attribute side A's
-/// mates against side B's breakpoint.
 /// The junctions a pair's breakpoints may be read from (F-015), by index in the pair's
 /// `JunctionCall` order: its PASS junctions not oriented AGAINST it, those whose own 5'->3' order
 /// (`own`) is the pair's (`pair`) and those with no order of their own (a contig reading one gene
@@ -355,7 +326,6 @@ pub(super) fn add_reciprocal_twins<HS: std::hash::BuildHasher + Sync>(
     Ok((n, n_one_locus))
 }
 
-/// The same junctions, reduced to what breakpoint attribution needs, keyed by label.
 /// The ownership map: per fusion label, which molecules claim each of its contigs.
 ///
 /// Only the spanning sets carry over. The junctions' `bp_a`/`bp_b` used to come with
@@ -1032,6 +1002,16 @@ pub(super) fn repool_foreign_fragments<HS: std::hash::BuildHasher + Sync>(
     }
 }
 
+/// Assemble every candidate pair's contigs ONCE, up front.
+///
+/// Three call sites used to do this independently — the contigs FASTA writer, the
+/// HTML report, and the junction caller — each rebuilding the same de Bruijn graph
+/// from the same reads with identical arguments, so a single run could assemble the
+/// same pair three times.
+///
+/// Sharing one assembly is also the precondition for junction-level calling: the
+/// junctions have to exist before breakpoint estimates or filters can be attributed
+/// to them, which is exactly what running assembly last used to prevent.
 pub(super) fn assemble_all<HS: std::hash::BuildHasher + Sync>(
     contig_reads: &HashMap<(u32, u32), Vec<AsmRead>>,
     index: &FusionIndex<HS>,

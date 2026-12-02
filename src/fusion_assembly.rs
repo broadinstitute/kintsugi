@@ -21,9 +21,11 @@
 //!
 //! A greedy de Bruijn walk over canonical k-mers: count, for each k-mer, the supporting
 //! OBSERVATIONS that carry it (see [`MIN_KMER_COVERAGE`]), seed at the first unused k-mer in
-//! seed order, and extend both directions one base at a time, always taking the best-supported
-//! next k-mer, stopping at a branch, a coverage cliff, an already-visited node (a loop), or
-//! exhaustion. By default (`--seed-novel-first`) the seed order puts k-mers the reference
+//! seed order, and extend both directions one base at a time, taking the next k-mer when it is
+//! the only out-edge or strictly better covered than every other, and stopping at an exact
+//! coverage tie, at a winner already used (by this contig, which stops a loop, or an earlier one),
+//! or where no out-edge has coverage >= 2 (the only coverage floor; there is no separate cliff
+//! threshold). By default (`--seed-novel-first`) the seed order puts k-mers the reference
 //! genome does not contain first, then orders by coverage, highest first; with
 //! `--seed-novel-first false` it is coverage order alone, starting at the highest-coverage k-mer
 //! (see [`assemble_fusion_seeding_novel_first`]). [`assemble_fusion`] always seeds in coverage
@@ -32,7 +34,7 @@
 //! end, by index lookup.
 //!
 //! This is deliberately NOT a repeat-resolving assembler. At a repeat (DUX4 lives in the D4Z4
-//! macrosatellite) the walk stops at the first branch rather than guessing, so a repeat-embedded
+//! macrosatellite) the walk stops at the first exact tie or used k-mer rather than guessing, so a repeat-embedded
 //! side yields a short or truncated arm. That is the correct failure — a greedy walk that pushed
 //! through a repeat would fabricate sequence. The clean case (a real junction with an insertion)
 //! is exactly what it handles well.
@@ -88,9 +90,12 @@ pub struct FusionContig {
     pub min_coverage: u32,
     /// Per-k-mer gene label, length `seq.len() - k + 1`. Index `i` labels the k-mer at `seq[i..i+k]`.
     pub kmer_genes: Vec<KmerGene>,
-    /// 0-based sequence offset of the first base of the first gene-B k-mer, when the contig
-    /// contains a clean A→B transition. `None` when the contig does not span a junction (a
-    /// single-gene arm, or a contig whose two gene blocks are not adjacent).
+    /// 0-based sequence offset of the first base of the first gene-B k-mer of the contig's
+    /// junction. With `--junction-boundaries` (the default) that is the best-ranked A→B block
+    /// boundary (`best_boundary_in`), whatever the unlabelled gap before it and whatever other
+    /// transitions the contig carries; with `--junction-boundaries false`, the A→B transition of
+    /// a contig whose A and B k-mers are disjoint (`find_junction`). `None` when there is no such
+    /// boundary (a single-gene arm, or, under the legacy rule, interleaved blocks).
     pub junction_pos: Option<usize>,
     /// Length of the cov>=2 ASSEMBLED core, set the first time recruit extension grows
     /// the contig — the boundary between sequence vouched for by two observations (coverage
@@ -499,8 +504,9 @@ pub fn find_seams(contigs: &[FusionContig], cov: &HashMap<u64, u32>, k: usize) -
 }
 
 /// Greedy bidirectional extension. The seed's forward spelling anchors the frame; extension
-/// appends/prepends the single best-covered neighbour, stopping at a branch, a coverage cliff,
-/// a used node, or a loop back onto this contig's own k-mers. An exact coverage tie is resolved
+/// appends/prepends the neighbour that is the only out-edge or strictly better covered than
+/// every other, stopping at an exact coverage tie, at a winner already used (by an earlier contig,
+/// or by this one: a loop), or where no out-edge has coverage >= 2. An exact coverage tie is resolved
 /// only by [`tie_toward_partner`], which needs to see a gene k-mer behind the contig end; so the
 /// two ends are extended in alternation until neither moves, letting a walk seeded inside the
 /// junction straddle (the `--seed-novel-first` seed) resolve a tie at one end once the other end
@@ -516,8 +522,9 @@ fn walk_from(
 ) -> Option<(Vec<u8>, u32)> {
     let mut seq: Vec<u8> = decode_kmer(fwd_spelling[&seed], k);
     let mut min_cov = cov[&seed];
-    // Track the canonical keys on THIS contig so a tandem repeat loops back onto itself and stops,
-    // rather than being re-walked as a fresh k-mer the global `used` set has not seen yet.
+    // The canonical keys on THIS contig. Every k-mer added here is added to `used` too, so in the
+    // walk's own checks `local` is a subset of `used`; it matters in the tie look-ahead
+    // (`steps_to_gene`), which ignores `used` but must still refuse a loop onto this contig.
     let mut local: HashSet<u64> = HashSet::from([seed]);
     used.insert(seed);
 
@@ -889,19 +896,6 @@ fn annotate(
     }
 }
 
-/// The A→B boundary: the first B k-mer after the last A k-mer, provided the two gene blocks are
-/// DISJOINT — every A k-mer precedes every B k-mer. Returns the sequence offset of that B k-mer's
-/// first base (= `i`), or `None` when the blocks interleave (homology, not a clean cut: reporting
-/// a single junction position there would be misleading).
-///
-/// The disjointness test must look BEHIND `last_a`, not ahead of the first B. An earlier version
-/// tested `genes[first_b_after..].contains(&A)`, which can never fire: `first_b_after > last_a`
-/// and `last_a` is by construction the LAST A, so no A exists at or after it. That made the guard
-/// dead code and let any contig carrying both genes — including interleaved paralog-homology
-/// contigs — report a clean junction. Two things depended on the guard working: `contig_role`'s
-/// `"both-nojxn"` classification (which was therefore unreachable in practice), and
-/// `fusion_junctions::junction_calls`, which selects junction contigs by `junction_pos.is_some()`
-/// and so admitted homology contigs into the per-junction spanning-molecule gate.
 /// Longest run of CONSECUTIVE k-mers assigned to `gene`.
 ///
 /// `kmers_a`/`kmers_b` count how many k-mers matched a gene; this says whether they were
@@ -923,6 +917,19 @@ pub fn longest_gene_run(genes: &[KmerGene], gene: KmerGene) -> usize {
     best
 }
 
+/// The A→B boundary: the first B k-mer after the last A k-mer, provided the two gene blocks are
+/// DISJOINT — every A k-mer precedes every B k-mer. Returns the sequence offset of that B k-mer's
+/// first base (= `i`), or `None` when the blocks interleave (homology, not a clean cut: reporting
+/// a single junction position there would be misleading).
+///
+/// The disjointness test must look BEHIND `last_a`, not ahead of the first B. An earlier version
+/// tested `genes[first_b_after..].contains(&A)`, which can never fire: `first_b_after > last_a`
+/// and `last_a` is by construction the LAST A, so no A exists at or after it. That made the guard
+/// dead code and let any contig carrying both genes — including interleaved paralog-homology
+/// contigs — report a clean junction. Two things depended on the guard working: `contig_role`'s
+/// `"both-nojxn"` classification (which was therefore unreachable in practice), and
+/// `fusion_junctions::junction_calls`, which selects junction contigs by `junction_pos.is_some()`
+/// and so admitted homology contigs into the per-junction spanning-molecule gate.
 fn find_junction(genes: &[KmerGene]) -> Option<usize> {
     let last_a = genes.iter().rposition(|&g| g == KmerGene::A)?;
     let first_b_after = (last_a + 1..genes.len()).find(|&i| genes[i] == KmerGene::B)?;
@@ -1042,12 +1049,13 @@ pub fn boundaries(genes: &[KmerGene]) -> Vec<Boundary> {
 /// the boundary a contig reports does not depend on the strand its seed's first read was
 /// sequenced on (audit 7 C7-008):
 ///
-/// 1. the WEAKER arm's longest run, then its total, for the reason `--min-arm-kmer-run` uses
-///    them: a fusion needs both genes genuinely present, and a strong arm cannot vouch for a
-///    partner that is not there;
-/// 2. the STRONGER arm's longest run, then its total: on a sandwich `X1 | M | X2` whose middle
-///    block is the weaker arm on both sides, step 1 ties by construction, and the join with
-///    more of its outer gene is the better-evidenced one;
+/// 1. the SMALLER of the two arms' longest runs, then the smaller of their totals, for the reason
+///    `--min-arm-kmer-run` uses them: a fusion needs both genes genuinely present, and a strong
+///    arm cannot vouch for a partner that is not there. Each minimum is taken on its own
+///    statistic, so the run and the total can come from different arms;
+/// 2. the LARGER of the two longest runs, then the larger total (each independently, as in 1): on
+///    a sandwich `X1 | M | X2` whose middle block is the weaker arm on both sides, step 1 ties by
+///    construction, and the join with more of its outer gene is the better-evidenced one;
 /// 3. the smaller gap (`k - 1`, arms directly adjacent, beats unlabelled sequence between them);
 /// 4. `flank`, the boundary's two flanking k-mers, canonical (`boundary_flank`): which of two
 ///    otherwise identical boundaries, decided by their sequence rather than their position;
