@@ -288,7 +288,9 @@ research runs; the default configuration is the command-line invocation above.
 ## Installing
 
 - **Docker:** `ghcr.io/broadinstitute/kintsugi:<version>` (linux/amd64), also tagged
-  `<major>.<minor>` and `latest`.
+  `<major>.<minor>` and `latest`. Kintsugi as a Docker image is built on Ubuntu, which is subject
+  to its own open source licenses. See https://canonical.com/legal/open-source-licences for more
+  information.
 - **Homebrew (macOS arm64):** `brew install broadinstitute/kintsugi/kintsugi`. Where the repository
   is not public to you, set `HOMEBREW_GITHUB_API_TOKEN` to a GitHub token with read access to it.
 - **From source:** see Building.
@@ -311,7 +313,7 @@ information, and the audit is the fence.
 
 ## License
 
-Copyright (c) 2026 Broad Institute, Inc. Free for non-profit organizations and individuals,
+Copyright (c) 2026 The Broad Institute, Inc. Free for non-profit organizations and individuals,
 including modification and redistribution, under the terms in [LICENSE](LICENSE). Commercial use
 and use by for-profit companies require a separate license from the Broad Institute: contact
 partnering@broadinstitute.org.
