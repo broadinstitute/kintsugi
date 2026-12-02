@@ -2406,7 +2406,11 @@ mod tests {
                 }
             }
             for kmer in kmers {
-                for km in [kmer, reverse_complement(kmer, k), kmer.min(reverse_complement(kmer, k))] {
+                for km in [
+                    kmer,
+                    reverse_complement(kmer, k),
+                    kmer.min(reverse_complement(kmer, k)),
+                ] {
                     let mut got = std::collections::BTreeSet::new();
                     let mut calls = 0;
                     for_each_ed1_neighbor_canonical(km, k, |c| {
