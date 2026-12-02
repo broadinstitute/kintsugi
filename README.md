@@ -308,3 +308,10 @@ not on the PATH; CI sets `KINTSUGI_REQUIRE_NODE=1` so they cannot be skipped the
 
 `ci/scrub_audit.sh` must stay clean: this repository carries no dataset-identifying
 information, and the audit is the fence.
+
+## License
+
+Copyright (c) 2026 Broad Institute, Inc. Free for non-profit organizations and individuals,
+including modification and redistribution, under the terms in [LICENSE](LICENSE). Commercial use
+and use by for-profit companies require a separate license from the Broad Institute: contact
+partnering@broadinstitute.org.
