@@ -1164,7 +1164,7 @@ fn tied_recruits_give_one_answer_on_every_run_and_in_any_order() {
 /// both recruits (2 <= 3) and passes on 2 + 2 molecules; were the cap to also count the second
 /// BAM's two recounts (4 > 3), it would discard the recruits and the call would be lost.
 #[test]
-fn review_the_flood_cap_does_not_depend_on_how_many_records_a_pass1_molecule_has() {
+fn the_flood_cap_does_not_depend_on_how_many_records_a_pass1_molecule_has() {
     let (gene_a, gene_b) = genes();
     let junction = format!("{}{}", &gene_a[240..300], &gene_b[0..60]);
     let bam_of = |dir: &Path, with_recounts: bool| -> PathBuf {

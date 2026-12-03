@@ -142,7 +142,7 @@ mod tests {
             "--require-breakpoint",
             "on by default and part of the default configuration: turning it off readmits the \
              one-locus paralog class, which no default run may do, so the pipeline always runs \
-             it at its default (docs audit A7-5)",
+             it at its default",
         ),
     ];
 

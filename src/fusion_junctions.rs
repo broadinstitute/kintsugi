@@ -3480,7 +3480,7 @@ mod tests {
     }
 
     #[test]
-    fn contigs_no_walled_contig_admits_merge_as_before_without_bridging() {
+    fn contigs_no_walled_contig_admits_merge_without_bridging() {
         let none = Walls::default();
         // No walls at all: the chain U - V - W is one junction.
         assert_eq!(leftover_calls([none, none, none]), [(2, 3)]);

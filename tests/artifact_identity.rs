@@ -802,7 +802,7 @@ fn rewritten_reference(fx: &Fixture, name: &str, f: impl Fn(&str) -> String) -> 
 /// and wrapping kept. The name/length identity of fingerprint schema 1 let this run complete
 /// under the strict flag; the per-contig digests refuse it.
 #[test]
-fn audit_reference_content_mismatch_must_be_refused() {
+fn reference_content_mismatch_must_be_refused() {
     let fx = fixture();
     let changed = rewritten_reference(&fx, "changed.fa", |s| {
         s.chars()

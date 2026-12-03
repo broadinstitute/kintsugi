@@ -543,7 +543,7 @@ test("other passing breakends are placed against this call's junction ends, neve
   assert.strictEqual(Ob[0].nf.d, 1999, "from the segment's nearer junction end");
 });
 
-test("each derivative prints its own junction's spanning fragments (RPT-7)", () => {
+test("each derivative prints its own junction's spanning fragments", () => {
   assert(typeof P.pathDerivFrom === "function", "pathDerivFrom is not exported by pathCore");
   // A reciprocal contig's two derivatives: one contig, each derivative its own junction's count.
   const one = { contig: 3, len: 420, carries: ["GENEA::GENEB"], n_spanning: [9] };

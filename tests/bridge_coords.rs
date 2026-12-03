@@ -822,7 +822,7 @@ fn breakends_tsv_arm_seq_is_the_gene_and_foreign_consensus_of_each_arm() {
             .unwrap()
             .ends_with("\tstraddle_junction\tuntemplated_len\tarm_seq\tarm_wall\tarm_junction\tarm_voting_umis\tstraddle_source\tn_wall_molecules\tn_cluster_molecules"),
         "the arm columns are appended after straddle_junction and untemplated_len, then \
-         straddle_source and the wall-share guard's molecule counts (audit 8 G1-4)"
+         straddle_source and the wall-share guard's molecule counts"
     );
     let ga = &g.chr1[g.starts[0]..g.starts[0] + GENE_LEN];
     let gb = &g.chr1[g.starts[1]..g.starts[1] + GENE_LEN];

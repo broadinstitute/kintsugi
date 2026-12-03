@@ -149,7 +149,6 @@ pub(crate) mod tail_cert;
 pub(crate) use breakends::is_primary_contig;
 pub(crate) use contig_geometry::{Geometry, Orientations};
 mod emit;
-#[allow(dead_code)] // wired into the writers in the next steps (audit 7 C7-062)
 pub(crate) mod frame;
 mod kmer_wall;
 mod pairs;

@@ -4377,7 +4377,7 @@ mod tests {
         (be.n_walled, be.n_cluster_fragments) = (4, 8);
         assert!(
             be.wall_is_consensus(),
-            "4 of 8 cluster molecules is the 50% floor (audit 7 C7-017; it was 10%)"
+            "4 of 8 cluster molecules is the 50% floor"
         );
         (be.n_wall_molecules, be.n_cluster_molecules) = (4, 9);
         (be.n_walled, be.n_cluster_fragments) = (4, 9);
@@ -5774,7 +5774,10 @@ mod tests {
             let kp = refined(&r, &[&ins[..], seg].concat(), &hits);
             assert_eq!(kp.place, place_at("chr9", 201, true), "{n} untemplated");
             assert_eq!(kp.untemplated_len, Some(n));
-            assert_eq!(kp.untemplated, ins, "C6-009: the bases themselves, as read");
+            assert_eq!(
+                kp.untemplated, ins,
+                "the untemplated bases themselves, as read"
+            );
             assert_eq!(kp.anchor, n);
         }
         // Reverse strand: the segment read leftward from 300; the bases its diagonal puts
@@ -5787,7 +5790,7 @@ mod tests {
         assert_eq!(kp.untemplated_len, Some(5));
         assert_eq!(
             kp.untemplated, ins,
-            "C6-009: as read, away from the gene wall"
+            "untemplated bases as read, away from the gene wall"
         );
     }
 

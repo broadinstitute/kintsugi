@@ -178,8 +178,7 @@ impl ReferencePositions {
         self.contigs.get(id as usize).map(|s| s.as_str())
     }
 
-    /// Positions for every queried k-mer the sidecar holds.
-    #[allow(dead_code)] // phase B consumer, see `Hit` One batched join per call — the
+    /// Positions for every queried k-mer the sidecar holds. One batched join per call — the
     /// intended use is one call per sample over every cluster's foreign k-mers, not one per
     /// k-mer. Hashes the sampling rule excludes are skipped without touching the table.
     pub fn lookup(&self, hashes: &[u64]) -> Result<HashMap<u64, Hit>> {

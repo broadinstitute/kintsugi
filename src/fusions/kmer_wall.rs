@@ -2927,7 +2927,7 @@ mod tests {
     fn readings_are_the_same_on_the_reverse_complement() {
         let joins = [
             (
-                "F1-2 B",
+                "germline insertion on the gene B side",
                 join_of(
                     8,
                     Edit::Clean,
@@ -2936,7 +2936,7 @@ mod tests {
                 ),
             ),
             (
-                "F1-2 A",
+                "germline insertion on the gene A side",
                 join_of(
                     8,
                     Edit::InsAvoid(4, 6),
@@ -2945,7 +2945,7 @@ mod tests {
                 ),
             ),
             (
-                "F3-2",
+                "untemplated join equal to gene A's own bases",
                 join_of(9, Edit::Clean, Mid::GeneAOn(4, 5), Edit::Clean),
             ),
         ];

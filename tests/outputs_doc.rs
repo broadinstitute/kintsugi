@@ -68,7 +68,7 @@ fn calls_tsv_columns_match() {
             .collect::<Vec<_>>()
             .len(),
         38,
-        "parquet (27) + TSV extras (11) = the calls TSV's 38 columns (audit 7 C7-015 moved two out)"
+        "parquet (27) + TSV extras (11) = the calls TSV's 38 columns"
     );
     let emitted = source_header("src/fusions/emit.rs", "sample_id");
     // The TSV interleaves the shared and extra columns; assert SET equality plus count.

@@ -35,7 +35,8 @@ impl ContigFrame {
         }
     }
 
-    /// The stored frame, for a value that is not a junction contig's.
+    /// The stored frame, for a value that is not a junction contig's. Used by tests only.
+    #[cfg(test)]
     pub(crate) fn stored(len: usize) -> Self {
         ContigFrame {
             flip: false,
