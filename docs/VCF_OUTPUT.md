@@ -548,9 +548,10 @@ order is not by cost) and reports the first that fails, and the VCF copies that 
 so the parquet, the TSVs and the VCF never disagree about why. The `##FILTER` lines declare
 each value the run's parameters do not switch off, with the threshold in force (and any value
 written that the parameters did not predict). A declared value is not always one that can
-occur: `junction_span` and `junction_spanning` are declared whenever `--min-junction-spanning-molecules`
-is above 0, though at the defaults the junction gate cannot fail a junction (see "Terms used
-below").
+occur: `highdup` is declared whenever `--max-contig-dup-ratio` is below 1. `junction_span` and
+`junction_spanning` are declared only when `--min-junction-spanning-molecules` is above
+`--min-contig-molecules`, the one setting at which the junction gate can fail a junction whose own
+verdict passed (see "Terms used below").
 
 **`INFO`** — reserved keys as defined by the spec; kintsugi keys prefixed `KS_` so they
 can never collide with another caller's when VCFs are merged.
@@ -574,7 +575,6 @@ can never collide with another caller's when VCFs are merged.
 | `KS_CONTIG` | String | junction | the junction's representative contig, as DRAGEN's `CONTIG` — makes the record self-contained for review. As the contigs FASTA writes it: 5'->3' where its junction reads a 5' partner. Written on every junction record whose contig is known, rejected ones and single breakends included, so the cost is one contig per record (two per boundary written, one for a single breakend), not one per call; `--vcf-pass-only` keeps it to the calls' records |
 | `KS_BRIDGE_SPAN` | Integer | bridge_arm | bracketed segment length, signed as the breakends TSV's `bridge_span` (docs/OUTPUTS.md): 0 when the arms abut, negative when their boundaries cross. The segment is inferred from the reference, not read-spanned (see "What a bridged record asserts") |
 | `KS_PLACEMENT` | String | bridge_arm, breakend | `kmer` / `partner-seq` |
-| `KS_PLACEMENT_AMBIGUOUS` | Flag | junction | the anatomy segment at this end matches several places in its gene's window equally well (a repeat), and neither the junction's walls nor the gene's transcript tell them apart; its coordinates are one copy, kept by coordinate (`anatomy_detail`: `placement_ambiguous`; see above) |
 | `KS_UNTEMPLATED` | Integer | bridge_arm, breakend | `kmer`-placed arm: bases between the gene wall and the foreign end that the segment's reference does not spell (the breakends TSV's `untemplated_len`), on both records of the arm; absent when not measured |
 | `KS_VAF`, `KS_VAF_CI` | Float | junction | combined junction allele fraction and its 95% interval, from the VAF pass, measured at THIS junction's own breakpoints: each passing junction of a call carries its own. **Research-only**: present, with its `##INFO` line, only when `--fusion-vaf-output` is given (see below); absent then when the `--bam` is not indexed (the VAF pass measures nothing; the `VF`/`AF` sample values are `.`), and on a junction whose breakpoints did not converge. Written on a call's records only: a rejected junction record carries no VAF field (`VF`/`AF` are `.`), even where the VAF pass measured that junction (a pair's representative; the VAF TSV has its row) |
 | `KS_SPAN_OWN`, `KS_MM_RATE`, `KS_DUP_RATIO`, `KS_ARM_RUN`, `KS_STARTS`, `KS_ONE_LOCUS`, `KS_COHERENT`, `KS_RECRUITS` | Integer / Float / String | junction, rejected | the representative contig's measurements the contig verdict read, built by the verdict's own construction (`ContigMetrics::for_contig`); `.` when unmeasured. With `KS_NSPAN` (what `lowfrag` and the junction gate read) they show how close a rejected junction came to each gate; `KS_NSPAN_RAW` beside them is disclosure only |
@@ -648,9 +648,11 @@ Two properties of the run, not of the VCF, worth knowing when reading one:
 Plus the usual: `tests/outputs_doc.rs` checks that the `##INFO`, `##FORMAT` and `##FILTER` IDs
 the code declares are exactly the ones the "VCF" section of `OUTPUTS.md` lists
 (`vcf_header_ids_match`), and that its `FILTER` table's meanings are the code's
-(`vcf_filter_meanings_match_the_doc_and_nobreakpoint_is_the_sequence_rule`). No test compares
-this page's `INFO` or `FILTER` tables with the code (one reads a single phrase of its `KS_VAF`
-row, `tests/report_template.rs`), so `OUTPUTS.md` is the reference when the two differ.
+(`vcf_filter_meanings_match_the_doc_and_nobreakpoint_is_the_sequence_rule`). For this page,
+`vcf_output_md_names_every_header_id` checks that its `INFO`, `FORMAT` and `FILTER` tables name
+exactly the IDs the code declares (`KS_NAME_*` aside); no test compares this page's meanings
+with the code (one reads a single phrase of its `KS_VAF` row, `tests/report_template.rs`), so
+`OUTPUTS.md` is the reference when the two differ.
 
 ## Decisions taken at implementation
 

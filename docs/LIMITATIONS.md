@@ -101,12 +101,14 @@ is marked `placement_ambiguous`. See CONFIGURATION.md, The fusion index recipe, 
 
 ### L7. The assembler stops at a repeat branch
 
-**In one line:** A junction side embedded in a repeat yields a short or truncated arm, because the
-assembler stops at the first branch rather than guessing.
+**In one line:** A junction side embedded in a repeat can yield a short or truncated arm, because
+the assembler stops at a branch it cannot resolve rather than guessing.
 
 The contig assembler is a greedy de Bruijn walk that is deliberately not repeat-resolving: at a
-branch it stops instead of choosing, since a walk that pushed through a repeat would fabricate
-sequence. A short arm can then be rejected as `shortarm` (too few consecutive gene k-mers) or
+branch it takes an edge only when that edge is strictly better covered than every other, and it
+stops at an exact coverage tie, at a k-mer a walk has already used, or where no edge has coverage
+of at least 2 (one tie, inside a junction straddle, is resolved toward the partner gene). A walk
+that guessed through a repeat would fabricate sequence. A short arm can then be rejected as `shortarm` (too few consecutive gene k-mers) or
 `wall_na` (no wall read), and the junction is not called. See the module documentation of
 `fusion_assembly.rs`, and FUSION_FILTER.md for both gates.
 

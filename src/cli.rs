@@ -575,7 +575,7 @@ pub struct BuildReferenceKmersArgs {
     /// UNDER-reported: the filter can hide novel sequence, never invent it. The second pass, the
     /// breakend straddle and breakend naming read novelty as a run of at least 8 consecutive
     /// absent k-mers (the defaults of `fusions --second-pass-min-block` and
-    /// `--breakend-min-straddle-block`; naming's 8 is fixed), and one false positive breaks a
+    /// `--breakend-min-straddle-block`, which both breakend routes read), and one false positive breaks a
     /// run. A clean junction's straddle is 22 novel k-mers (k = 23); it holds no intact run of 8
     /// with probability 0.08% at the default, and about 24% at 4 bits (design rate ~15%). The
     /// default is the smallest size that keeps that chance under 0.1%; a run warns when its
@@ -1521,7 +1521,8 @@ pub struct FusionsArgs {
     pub breakend_min_molecules: Option<u32>,
 
     /// Minimum novel k-mers in a read's junction-straddle run for --breakends and
-    /// --breakend-names candidacy, and the fewest foreign bases past a qualifying wall. The straddle of a clean junction into reference sequence is k-1
+    /// --breakend-names candidacy, and for --breakend-names the fewest foreign bases past a
+    /// qualifying wall (a chaining wall needs 10 called bases past it, `WALL_MIN_TAIL`). The straddle of a clean junction into reference sequence is k-1
     /// k-mers minus junction microhomology; the default admits a clean junction with up to 14
     /// bases of microhomology at k=23 (22 - 14 = 8) while staying above stray-novelty noise
     /// (same reasoning as --second-pass-min-block, and the same value). CHANGES CALLS.

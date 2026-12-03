@@ -266,7 +266,8 @@ impl NamedBreakend {
     pub(crate) fn microhomology(&self) -> i64 {
         self.wall_hi0 - self.wall_lo0
     }
-    /// The name holds at margin 2 but not at 3: its tail is 2 edits from another locus.
+    /// The name holds at margin 2 but margin 3 was not certified: another locus lies within 2
+    /// edits of the tail, or the margin-3 scan could not check it (`short_for_margin`, `high_copy`).
     pub(crate) fn thin_margin(&self) -> bool {
         self.achieved_margin() == Some(2)
     }

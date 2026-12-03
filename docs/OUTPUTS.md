@@ -32,8 +32,7 @@ molecules are deduplicated as their column says. The counting units (read, fragm
 observation, molecule), the verdict words and the coordinate words used below are defined in
 docs/GLOSSARY.md.
 
-Every output is complete or absent, except the experimental SV events TSV (its section says
-why). A table, FASTA, JSON, VCF or HTML file is written to a
+Every output is complete or absent. A table, FASTA, JSON, VCF or HTML file is written to a
 temporary file beside its destination, flushed and synced, and renamed into place. A DuckDB
 artifact (the fusion index, the reference k-mer filter, the positions sidecar) and a BAM
 (`--reads-output`, `extract-gene`) are written, closed and indexed inside a staging directory
@@ -146,7 +145,7 @@ that is not nullable always holds a value.
 | `bridge_span` | Int64, nullable | the strongest bridge's bracketed segment length in bases (as the breakends TSV's `bridge_span`: 0 when the arms abut, negative when they cross). That segment is inferred from the reference between the two arms' placements: no read spans it (docs/VCF_OUTPUT.md, "What a bridged record asserts"); NA when none |
 | `named_id` | Utf8, nullable | the named call's identifier (`NB<n>`, as in the VCF, the evidence BAM's `BK` tag and the report; the named breakends TSV prints no id, and its section says how the calls are numbered); NA when none |
 | `named_margin` | Int32, nullable | named breakends: the genome-wide edit margin the tail holds — `2`, or `3` meaning at least 3; NA when none |
-| `named_thin_margin` | Boolean, nullable | named breakends: true when the name holds at margin 2 but not at 3 (another locus is exactly 2 edits from the tail), else false (the TSV writes `yes`/`no`); NA when none |
+| `named_thin_margin` | Boolean, nullable | named breakends: true when the name holds at margin 2 but margin 3 was not certified: another locus within 2 edits of the tail, or a tail the margin-3 scan cannot check (shorter than 36 bases, `short_for_margin`, or with seeds too frequent to verify, `high_copy`), else false (the TSV writes `yes`/`no`); NA when none |
 | `named_molecules` | Int32, nullable | named breakends: independent molecules carrying the named junction (the smaller of distinct sequenced UMIs plus untagged fragments, and distinct junction-relative whole-fragment extents, two extents within 2 bases at both ends being one; the extents alone when no fragment carries a UMI; UMIs compared exactly), as the named breakends TSV's `n_molecules`; NA when none |
 | `named_tail_len` | Int32, nullable | named breakends: bases of the tail that match the partner locus exactly; NA when none |
 | `filter_reason` | Utf8 | the specific reason behind `filter`: `PASS` when the call passes, `nocontig` when nothing with a junction assembled, else — `filter` = `lowfrag`, junctions assembled but none passed — the REPRESENTATIVE junction's own contig-level verdict: `lowfrag`, `shortarm`, `mismatch`, `samestart`, `nobreakpoint`, `wall_na`, … (docs/FUSION_FILTER.md; per-junction verdicts are in the junction calls TSV), the same junction the row's `vaf`, `contig_mm_*` and `panel_unique_arm` (calls TSV) and the breakpoints TSV's first row describe; with no representative, the dominant junction's (isoform 0). `filter` keeps its rollup vocabulary. The representative junction need not be the dominant one |
@@ -512,8 +511,8 @@ events (`J<n>`). A junction that did not pass never sets a call's breakpoints.
 **Emit-only diagnostic**: the chimera-background
 statistics, which left the default outputs (the calls TSV's `expected_background` and
 `enrichment`, the contigs FASTA's `score`) because no verdict reads them and their names claimed
-more than the fit supports. One row per pair candidate (the calls parquet's population, in its
-order). The fit is the QC JSON's `model`: least squares on log counts over the sample's non-PASS
+more than the fit supports. One row per pair-path candidate: every calls-parquet row the pair path saw, and none for a
+row only bridging or naming found. The fit is the QC JSON's `model`: least squares on log counts over the sample's non-PASS
 pairs, so its line is a typical (geometric-mean) count for two genes of these sizes, not an
 expected count, and how much it explains (`r_squared`) varies by sample. `NA` where the model did
 not fit.
@@ -542,7 +541,7 @@ product.
 
 | column | meaning |
 |---|---|
-| `sample_id`, `gene_a`, `gene_b`, `filter`, `supporting_fragments` | as in the calls parquet |
+| `sample_id`, `gene_a`, `gene_b`, `filter`, `supporting_fragments` | the pair path's: `filter` is the calls parquet's `pair_filter` (the parquet's `filter` is `PASS` wherever a bridged or named call carries the row), and `gene_a`/`gene_b` are in the pair path's order (the parquet swaps them into 5'->3' order where only a named call gives the row an order); `sample_id` and `supporting_fragments` as in the calls parquet |
 | `typical_background_fragments` | the reads fit at this pair's gene sizes (was `expected_background`) |
 | `fragment_ratio` | `supporting_fragments / typical_background_fragments` (was `enrichment`) |
 | `contig` | the contig the call is described by: the calls TSV's `contig_mm_*` contig, a contigs FASTA ordinal; NA with no contig |
@@ -811,7 +810,7 @@ that was not named is the VCF's `NR<n>`, `n` its data row here. Naming is on whe
 | `n_carry_fragments` | member fragments whose own tail agrees with the cluster's (the junction test) |
 | `n_member_fragments` | the cluster's member fragments |
 | `n_at_wall` | member records that stand for the junction, each re-cut at `gene_wall_pos` with at least 8 bases past it: the records (of the cluster's gene, on the wall's contig and side) whose own one-sided wall lies in the junction's wall span — from `wall_lo`..`wall_hi` to the farthest member one-sided wall on the seed's contig and side, ends included — so a read that ends inside partner homology, its one-sided wall short of the modal one, is counted, re-cut and junction-tested like the rest. The pileup (`pileup_len`), the junction test (`n_carry_fragments`) and the support read these records. For an `unplaced` row (no two-reference wall) the span runs from the seed wall to that farthest member wall. `short_tail` and `no_seed` rows count `n_at_wall` and `n_molecules` at the row's wall, as every other row does |
-| `pileup_len` | bases of the depth-2 pileup past the wall: it stops at the first base fewer than 2 reads cover, or where two bases tie for the most votes |
+| `pileup_len` | bases of the depth-2 pileup past the wall: it stops at the first base fewer than 2 molecules vote for (each molecule voting its reads' majority base), or where two bases tie for the most votes |
 | `covered_len` | pileup bases shown by at least 2 carrying molecules whose own base agrees with the pileup's (the tail is cut there when shorter than the pileup). |
 | `walked` | `true` when the tail was extended by the k-mer walk over the member fragments' reads, else `false` (always `false` on a `short_tail` or `no_seed` row) |
 | `cert_m2` / `cert_m3` | certificate verdict at margin 2 / 3: `pass`, `fail` (another nuclear primary-contig locus within margin-1 edits; chrM is not scanned), `high_copy` (the chosen seeds occur too often to verify; rejected), `short_for_margin`; `NA` when not evaluated |
@@ -843,7 +842,8 @@ projection of the parquet for VCF-speaking consumers, not a second deliverable. 
 any other path, plain text. Design, orientation rules and worked examples: `VCF_OUTPUT.md` (its "Filtered
 records" section for what a non-PASS record is). One `BND` record per breakend: two per
 junction the contig filter judged, PASS or rejected (`ID` `J<n>:0`/`:1`, or `J<n>.<b>:0`/`:1` per
-boundary of a `complex` or `reciprocal` anatomy, where `n` is the junction's data row in
+boundary when a junction writes more than one, as a `complex`, `reciprocal` or `undetermined`
+anatomy can, where `n` is the junction's data row in
 `--fusion-junction-calls`, counted over every junction whether written or not), four per bridged
 fusion (`BR<n>:A0`,`:A1`,`:B0`,`:B1`), two per named call (`--breakend-names`; one call per gene
 pair, numbered `NB<n>` as the Named breakends TSV section states: `NB<n>:0` at the gene wall,
@@ -986,7 +986,8 @@ alone) and none of their `##INFO`/`##FORMAT` lines, and the calls TSV's `vaf`/`v
 
 `FILTER` vocabulary — every value other than `PASS` the writer can put in `FILTER`, in the order
 the contig verdict checks its reasons, then the three a junction that cleared it can still carry,
-then the named-breakend TSV's `verdict`s for a placed tail that was not named. A file declares the
+then the named-breakend TSV's `verdict`s for a placed tail that was not named, then
+`lone_breakend` (`--vcf-breakends`). A file declares the
 ones that can fire under its run's parameters (a gate switched off is not declared, nor one
 that cannot fire: the duplicate-ratio gate at a ceiling of 1 or more, a ratio being below 1, and
 the spanning gate, `junction_span` / `junction_spanning`, at or below `--min-contig-molecules`,
@@ -1800,10 +1801,9 @@ in that sentence (a `#` comment with the version), as the run's log does at star
 follows it. One row per event: an adjacency where the
 sequence runs up to `b1` and, after any inserted bases, continues from `a1`. Rows come
 most-supported first: `fragments` descending, then the gene's name, then `a1`, `b1` and
-`ins_seq`. Unlike every other output here, the file is not written through a temporary file and
-renamed into place: `--output` (and the diagnostic `--jumps-output` and `--stats-output`) is
-created at its destination and written as the run goes, so a run that fails part-way can leave a
-partial file. Its columns are guarded by `tests/outputs_doc.rs` as the other tables' are.
+`ins_seq`. Like every other output here, `--output` (and the diagnostic `--jumps-output` and
+`--stats-output`) is written to a temporary file and renamed into place, so a run that fails
+part-way leaves no partial file. Its columns are guarded by `tests/outputs_doc.rs` as the other tables' are.
 
 `fragments` and the four `*_fragments` columns count distinct read names, with no UMI or
 position grouping, not the molecules the fusion outputs count; this module's position-grouped

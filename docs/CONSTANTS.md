@@ -171,8 +171,9 @@ detection floor per cluster) has no fixed default: unset, it takes `--min-contig
 
 A named breakend's partner is named from its assembled foreign tail when that tail is unique
 genome-wide ([BREAKEND_CHAINING.md](BREAKEND_CHAINING.md), "Named breakends"). The named route also
-reads `--min-kmer-hits`, `--min-anchor-kmers`, `--breakend-min-straddle-block` and the breakend
-route's `WALL_MERGE_*` constants; `DIAG_SLOP`, `MAX_STRADDLE_FACTOR` and `LOCAL_MAX_DIST` above
+reads `--min-anchor-kmers`, `--breakend-min-straddle-block` and the breakend route's
+`WALL_MERGE_*` constants (`--min-kmer-hits` reaches it only by setting which pass-1 fragments
+exist, which naming skips); `DIAG_SLOP`, `MAX_STRADDLE_FACTOR` and `LOCAL_MAX_DIST` above
 list its own copies.
 
 | name | where | value | does | reason | status |

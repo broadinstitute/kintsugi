@@ -651,12 +651,12 @@ pub(crate) struct FusionRecord {
     pub(crate) n_spanning_reads: i32,
     /// Fragments (qnames) with at least one coherent spanning read.
     pub(crate) n_coherent_fragments: i32,
-    // VCF-style filter status: "PASS" by default, or a `;`-joined set of failed-filter
-    // IDs. Rows are never dropped — the label lets downstream tools include or exclude
-    // them.
+    // The pair path's rollup: `PASS`, `lowfrag` or `nocontig` (`FilterSet::from_contigs`).
+    // Rows are never dropped — the label lets downstream tools include or exclude them.
     pub(crate) filter: FilterSet,
     /// The specific reason behind `filter`: `PASS`, `nocontig`, or — when junctions assembled
-    /// but none passed (`lowfrag`) — the dominant junction's own contig-level verdict.
+    /// but none passed (`lowfrag`) — the representative junction's own contig-level verdict (the
+    /// dominant junction's when there is no representative).
     pub(crate) filter_reason: String,
     // How gene_a/gene_b are ordered: "5to3" when the biological 5'->3' orientation was
     // read from the pair's junction contigs (gene_a is the 5'/donor partner), or "index" when it

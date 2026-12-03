@@ -116,7 +116,7 @@ pub(crate) struct ChimeraNoiseSummary {
     median_chimera_enrichment: Option<f64>,
     p95_chimera_enrichment: Option<f64>,
     pub(crate) model: BackgroundModel,
-    /// Named-breakend tails too short to be placed (`named::ShortTails`), which get no
+    /// Named-breakend tails too short to be placed (`named::ShortTails`), each a `short_tail`
     /// named-TSV row: shorter than one k-mer, and one k-mer long up to one short of the
     /// placement floor. Per-sample counts, so here and not in provenance (which holds
     /// settings); `null` when naming did not run.

@@ -31,8 +31,9 @@ call it, so they cannot disagree about which contigs are calls.
 measured once (`contig_evidence_from` in `src/fusions/measure.rs`) and shared by the verdict, the
 contigs FASTA, the junction TSV and the HTML report:
 
-1. the pair's supporting reads, read-through clipped, are shared out among the pair's contigs by the
-   read-to-contig competition, and each contig keeps the fragments it is awarded, its claimants (see
+1. the pair's supporting reads, read-through clipped, are shared out read by read among the pair's
+   contigs by the read-to-contig competition (a fragment's two mates can go to different contigs),
+   and each contig keeps the fragments whose reads it is awarded, its claimants (see
    `mismatch` below; [GLOSSARY.md](GLOSSARY.md), best-fit competition);
 2. of those, the fragments that span the contig's junction (the spanning rule, under `lowfrag`);
 3. less, under `--marker-support` (default on), the marker-`Foreign` fragments ("Known limitation:
@@ -152,8 +153,9 @@ reader looking for depth they do not need.
 
 **The reference-window rescue.** The runs above are read against the index, whose k-mer set is
 depleted at build time, so a real arm in a depleted stretch of its gene can carry almost no indexed
-k-mers. With `--reference` (and `--min-arm-kmer-run` above 0), the representative contig of each
-junction whose weaker indexed run, `min(run_a, run_b)`, is under the floor has both runs measured
+k-mers. With `--reference` (and `--min-arm-kmer-run` above 0), each junction's representative
+contig and each of its complete members whose weaker indexed run, `min(run_a, run_b)`, is under
+the floor has both runs measured
 again against the genes' reference windows (each gene's transcript bounds padded by `--anatomy-pad`,
 default 250,000 bases; `anatomy::arm_ref_runs`): `run_ref_a` and `run_ref_b`, the longest run of
 consecutive contig k-mers that occur exactly once in the gene's own window (either strand), never in
@@ -165,7 +167,7 @@ min(max(run_a, run_ref_a), max(run_b, run_ref_b)) < --min-arm-kmer-run   =>   sh
 ```
 
 `run_ref_*` is NA where it was not measured (no `--reference`, an indexed run already at or over the
-floor, a contig that represents no junction, an index without transcript coordinates, or a window
+floor, a contig that is neither a junction's representative nor a complete member of one, an index without transcript coordinates, or a window
 that could not be fetched), and an NA arm is read at its indexed run alone. The rescue answers only
 whether the gene is on the contig: a rescued contig still faces every later gate, and its window
 placement is a locality prior, never read for a wall or a 5'->3' order. A rescued contig with a wall
@@ -439,9 +441,9 @@ whose wall only the extension would place is `wall_na` with `interval_moved_by_e
 row (`rescue_would_pass` does not mark it). Silent when no wall is read at all (no `--reference`, or a fusion index without gene
 strands), like `nobreakpoint`; it has no switch of its own (`--require-breakpoint false` turns off
 `nobreakpoint` only). Bridged and named calls never reach the contig verdict: a bridged arm needs
-its consensus wall and a placement (`unwalled`, `unplaced`; except, with B5c on, an arm placed by
-sequence in its partner's window, which needs no consensus wall: BREAKEND_CHAINING.md, The
-verdict), a named call its wall and a certified partner locus. In the VCF a `wall_na` junction is ONE record, `FILTER=wall_na`: a VCF 4.2 single
+its consensus wall and a placement (`unwalled`, `unplaced`; with B5c on, an arm that cannot place
+itself can be placed by sequence in its partner's window, and it still needs its consensus wall:
+BREAKEND_CHAINING.md, The verdict), a named call its wall and a certified partner locus. In the VCF a `wall_na` junction is ONE record, `FILTER=wall_na`: a VCF 4.2 single
 breakend (`ALT` `t.` or `.t`, no `MATEID`) from the wall it has, `KS_RESCUE_WOULD_PASS` on the ones
 the rescue would otherwise pass; none when neither wall is placed (`docs/VCF_OUTPUT.md`).
 
@@ -739,7 +741,9 @@ labelled gene A, gene B or neither by the index (the label track). The track is 
 per-gene blocks, runs of one gene separated only by unlabelled windows counting as one block (a
 substitution knocks out up to k consecutive k-mers), and every block-to-block transition is a
 candidate junction. Among the A→B candidates the one that ranks highest wins, on, in order: the
-weaker side's longest run, then its total k-mers; the stronger side's longest run, then its total;
+smaller of the two sides' longest runs, then the smaller of their total k-mers; the larger longest
+run, then the larger total (each minimum and maximum taken on its own statistic, so the run and
+the total can come from different sides);
 the smaller unlabelled gap before it; its two flanking k-mers; the earlier position
 (`fusion_assembly::boundary_rank`). The contig is reverse-complemented first when its best B→A
 candidate outranks its best A→B one, so the junction always reads A→B on the contig as assembled. A

@@ -10,8 +10,11 @@ fragments, the junction gate, the representative junction, and verdict names suc
 
 ## The pipeline, module by module
 
-The stages in the order `detect_fusions()` (`src/fusions/mod.rs`) runs them. A module named on
-the left holds the stage; `mod.rs` calls each in turn.
+The stages in the order `detect_fusions()` (`src/fusions/mod.rs`) runs them, with two exceptions:
+breakend chaining and breakend naming run on threads of their own beside the stages from the
+supporting-reads pass through the second pass, and the final writers are grouped by module (the
+code calls them in another order; no output depends on it). A module named on the left holds the
+stage; `mod.rs` calls each in turn.
 
 ```
                          BAM/CRAM (or --fastq, imported below)
@@ -64,12 +67,15 @@ the left holds the stage; `mod.rs` calls each in turn.
                             │  metrics (organic = pass-1 molecules, not recruits) stay
                             │  organic. Default ON with --reference-kmers.
                             ▼
-   src/fusions/breakends.rs  breakend chaining, the `bridged` class: its own passes over
-                            │  the input; clusters breakends, places each foreign arm and
-                            │  chains arms into bridged calls (below); the breakends TSV
-   src/fusions/named.rs     breakend naming, the `named_breakend` class: its own passes
-                            │  over the input; places each tail and names its partner when
-                            │  the certificate (`tail_cert.rs`) proves it; the named TSV
+   src/fusions/breakends.rs  breakend chaining, the `bridged` class, and
+   src/fusions/named.rs     breakend naming, the `named_breakend` class: each on its own
+                            │  thread, started before the supporting-reads pass and joined
+                            │  here, after the second pass, with its own passes over the
+                            │  input (neither reads anything those middle stages write).
+                            │  Chaining clusters breakends, places each foreign arm and
+                            │  chains arms into bridged calls (below; the breakends TSV);
+                            │  naming places each tail and names its partner when the
+                            │  certificate (`tail_cert.rs`) proves it (the named TSV)
                             ▼
    src/fusions/assemble.rs  contig-private markers + fragment labels (`label_all`,
                             │  `fusion_markers.rs`)
@@ -256,7 +262,8 @@ rules, in the order they apply:
   pair: position, CIGAR and MAPQ are not read for either, and an unmapped record (flag 0x4)
   is a calling read like any other. Pass 1 reads the CIGAR only to count hard-clipped
   records (qc.json `n_hard_clipped_records`), the position only for its progress log on CRAM
-  input, and stores the MAPQ with each read's hit, which no stage reads.
+  input, and does not read the MAPQ at all (the supporting-reads pass stores it for the HTML
+  report and the fragments TSV).
 
 Before any pass, `src/input_check.rs` refuses a BAM/CRAM without its end-of-file marker,
 which htslib would read as a complete, smaller file; every command that reads a BAM/CRAM
@@ -268,8 +275,9 @@ supporting-reads pass in `src/fusions/scan.rs`, the second pass's recruits merge
 `src/fusions/second_pass.rs`, and breakend and named-breakend members merged in by
 `src/fusions/breakends.rs` (`write_evidence`).
 
-Two one-gene routes run after the second pass, one after the other (chaining, then naming),
-each with its own passes over the input (a candidate sweep, then one for the kept clusters'
+Two one-gene routes, chaining and naming, run on threads of their own beside the stages from the
+supporting-reads pass through the second pass and are joined after it, each with its own passes
+over the input (a candidate sweep, then one for the kept clusters'
 fragments); their calls join the pair path's as call rows (`emit::build_call_rows`), and their
 member reads join the evidence BAM. `src/fusions/breakends.rs` clusters breakends,
 places each foreign arm by the modal diagonal of its genome-unique k-mers (`modal_diagonal`)
@@ -363,7 +371,7 @@ Every constant and flag default on the calling path, with its reason and status:
 |---|---|---|---|
 | `MIN_KMER_COVERAGE` (`fusion_assembly.rs`) | 2 observations | a k-mer is walkable in assembly only when two observations carry it (one molecule read from one end is one observation) | At 1 the walk would chase single-read error tips and assembly would transcribe one noisy read: a floor against singleton error k-mers, not a tuned specificity setting. Counted per observation, not per read: counted per read, an unflagged duplicate would lift one read's private k-mers to 2, and the verdict would depend on whether a duplicate was flagged. FUSION_FILTER.md, `shortarm`. |
 | `MIN_SPANNING_ANCHOR_KMERS` (`fusion_junctions.rs`) | 2 k-mers | a read adds to its molecule's footprint only when at least 2 of its k-mers agree on its place (on a junction contig for the spanning counts, for a second-pass recruit's footprint, and on a breakend's arm for breakend and named-breakend molecules) | The placement returns a best offset even when one k-mer made it, and everything past that k-mer is projection, not observation: without the floor, one incidental match would enrol a read as a spanning molecule. |
-| `UMI_MAX_MISMATCH` (`fusion_junctions.rs`) | 1 base in all | two normalised tags are one molecule when equal or one base apart in all (a duplex tag compared half to half, in whichever pairing of the halves is closer): the duplicate ratio (`n_dedup`, `dup_ratio`), the second pass's recount and its recruit molecules (not `n_umis`, which counts tags exactly) | A UMI base is as mis-sequenceable as any other, so one molecule's two reads can differ at a tag base; one base is the 1-edit adjacency fgbio and UMI-tools use. Not 2: for a duplex tag of two 3-base halves the source comment puts the one-mismatch neighbourhood at about 19 of the 4,096 values and the two-mismatch one at about 190, so the merge would be driven by the neighbourhood's size rather than by evidence. (Its 19 counts one pairing of the halves; with the closer of the two pairings taken, FUSION_FILTER.md's recount limitation counts about 37.) |
+| `UMI_MAX_MISMATCH` (`fusion_junctions.rs`) | 1 base in all | two normalised tags are one molecule when equal or one base apart in all (a duplex tag compared half to half, in whichever pairing of the halves is closer): the duplicate ratio (`n_dedup`, `dup_ratio`), the second pass's recount and its recruit molecules (not `n_umis`, which counts tags exactly) | A UMI base is as mis-sequenceable as any other, so one molecule's two reads can differ at a tag base; one base is the 1-edit adjacency fgbio and UMI-tools use. Not 2: for a duplex tag of two 3-base halves the source comment puts the one-mismatch neighbourhood at 19 of the 4,096 values under one pairing of the halves (up to 38 under the two pairings compared; FUSION_FILTER.md's recount limitation counts about 37) and the two-mismatch one at 154 (up to 308), so the merge would be driven by the neighbourhood's size rather than by evidence. |
 | `ASSIGN_VOTE_FRAC`, `ASSIGN_MM_SLACK` (`fusion_report.rs`) | 0.90, 0.01 | which of a pair's contigs a read is scored on: the best and any within 90% of its anchor votes and 0.01 of its mismatch rate | Isoform contigs share most of their sequence, so a read of the shared part genuinely belongs to both; a read sharing a k-mer or two with an unrelated contig fits it far worse and falls outside. The rate slack separates equal votes with unequal fits. FUSION_FILTER.md, `mismatch`. |
 | `MERGE_WALL_TOL` (`fusion_junctions.rs`) | 2 bases | two junction contigs are one junction when both walls agree within 2 bases, each on the same side | The walls are read off the contigs' own sequence, so two contigs of one junction give the same walls; the tolerance (the breakend wall's `MODE_TOL`) allows a sequencing error at the wall itself. |
 | `MERGE_JACCARD` (`fusion_junctions.rs`) | 0.5 | a contig missing a wall joins a junction (or another such contig) when their spanning-molecule sets reach Jaccard 0.5, at least one shared | Jaccard >= 0.5 holds exactly when the shared molecules are at least as many as those only one contig has. Two contigs of one junction split its molecules by which contig each read assembled into, so most land in both; two junctions share a molecule only by chance, so the shared ones are the minority. |

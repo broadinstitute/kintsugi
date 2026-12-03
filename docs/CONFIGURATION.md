@@ -37,8 +37,9 @@ Two tests hold the defaults, in different ways. `the_call_changing_defaults_are_
 fails it; the test's list is the authority. `wdl_defaults_match_the_cli_or_are_allowlisted`
 (src/wdl_drift.rs) holds every input the fusions WDL drives equal to the CLI default of its
 flag, or allowlists the difference with a reason (no call-changing difference may be
-allowlisted), and fails when a flag documented as CHANGES CALLS has no WDL input (one
-experimental flag is excepted, with its reason). A WDL-driven default changed in `src/cli.rs`
+allowlisted), and fails when a flag documented as CHANGES CALLS has no WDL input (two flags
+are excepted as unexposed, each with its reason: `--bridge-min-verified-arm-molecules` and
+`--require-breakpoint`). A WDL-driven default changed in `src/cli.rs`
 alone fails it; changed in both the CLI and the WDL it passes, and the change shows only in the
 diff. `--require-breakpoint`, which no WDL input drives (it is allowlisted as unexposed, with
 its reason), is held by the first test.
@@ -141,7 +142,9 @@ Notes on specific inputs:
   research use against indexes built by another version; the version gate exists precisely so a
   run cannot silently pair a binary with an index built by a different
   version's rules.
-- `--threads` stays at its default of 1 (see Determinism).
+- `--threads` may take any value: thread count changes no call (see Determinism), so the
+  fusions WDL's default of 8 is within the default configuration. The byte-identity promise is
+  stated at `--threads 1`.
 - `--require-artifact-fingerprints` is part of the default configuration and ON by default,
   in the binary and in the fusions WDL (whose `require_artifact_fingerprints` input defaults to
   **true** and passes its value). `--require-artifact-fingerprints false` turns it off, for older
@@ -251,8 +254,8 @@ compared, are in the provenance record (docs/OUTPUTS.md) and the HTML report's p
 
 `wdl/kintsugi_build_fusion_index.wdl` builds this recipe by default. Its defaults differ from
 the `build-fusion-index` CLI defaults, which build a minimal index with no genome scan;
-`src/wdl_drift.rs` fails the test suite when an index-WDL default equals neither this table nor the
-CLI default. The panel gene list and the panel-unique gene list are required inputs with no
+`src/wdl_drift.rs` fails the test suite when an index-WDL default differs from this table's value
+for an input the table lists, or from the CLI default for one it does not. The panel gene list and the panel-unique gene list are required inputs with no
 default: a panel choice belongs to the deployment, not the tool, and this repository names none.
 Pass `panel_unique_genes = ""` to exempt no gene from the genome filters.
 `gene_padding` widens each gene's k-mer window by up to 150 bp on each side (one read length:
@@ -323,18 +326,22 @@ files as written, so its entries for them inherit the same variation. This is te
   `run_resources` (above). Apart from the timestamp and `run_resources` an output is a function
   of inputs and parameters alone.
 - The integration suite runs the caller twice, as two separate processes (the standard hash
-  maps are seeded per process), under the defaults (every call class on: the
-  reference, the k-mer filter and the positions sidecar given) with `--threads 4` and every
+  maps are seeded per process), under the default thresholds and switches (every call class on:
+  the reference, the k-mer filter and the positions sidecar given) with `--threads 4` and every
   output requested, on a fixture with pair, bridged and named calls, and asserts that every
   file it writes, the HTML report included, is byte-identical (`tests/call_rows.rs`,
   `every_output_is_byte_identical_across_processes_under_the_defaults`). A passing run
-  shows identity on that fixture only. What it does not cover: it runs
-  `--threads 4`, not the default `--threads 1`, and it requests `--kmer-hits-output`, which runs
+  shows identity on that fixture only. What it does not cover: it passes
+  `--require-artifact-fingerprints false`, which the fixture's stride-1 positions sidecar needs;
+  it runs `--threads 4`, not the default `--threads 1`; and it requests `--kmer-hits-output`, which runs
   the breakpoint pass serially, so the parallel breakpoint scan is not compared there; it asserts
   only that the fixture makes at least one PASS call. `--threads 1` run-to-run identity is
   asserted by `outputs_are_byte_identical_run_to_run_and_across_threads` (two runs at
-  `--threads 1`, every file it requests byte for byte), which does not request the HTML report;
-  no test compares the HTML report at `--threads 1`.
+  `--threads 1`, every file it requests byte for byte), which runs under the test suite's
+  pinned settings, not the defaults (`tests/common/mod.rs`, `PINNED`: the support, start and arm
+  floors and both ceilings off, the junction-boundary rule, marker filtering and novel-first
+  seeding off, the identity gate off) and does not request the HTML report; no test compares
+  outputs at `--threads 1` under the defaults.
 - Serialized map structures use ordered containers, so map key order never depends on a
   hash seed.
 - Counts that group items, such as the second pass's credited recruits counted as molecules
@@ -343,8 +350,8 @@ files as written, so its entries for them inherit the same variation. This is te
   the same in any iteration order (`tests/recruit_recount.rs`,
   `tied_recruits_give_one_answer_on_every_run_and_in_any_order`).
 
-`--threads` above 1 is not part of the default configuration. Assembly input is a serial stream at every thread
-count, so threads do not reorder it. The one thread-dependent order is in the breakpoint pass, which feeds the
+`--threads` above 1 is part of the default configuration: thread count changes no call.
+Assembly input is a serial stream at every thread count, so threads do not reorder it. The one thread-dependent order is in the breakpoint pass, which feeds the
 breakpoints TSV, the junction TSV's `bp_*_modal_n`, the VAF anchor and the report, and no
 verdict. At `--threads 1` it reads the evidence in BAM order; above 1 it reads one evidence
 shard per reference contig (longest contig first, then the unmapped records) and concatenates
@@ -358,7 +365,7 @@ gene's k-mers) faces the junction, their alignment end when the spread of the en
 of the starts and their alignment start otherwise. It reads only the reads whose records lie on
 one reference contig (the gene's chromosome), which lie in one shard and arrive in file order at
 every thread count, so it is thread-count independent too. Equivalence with `--threads 1` is tested
-on small synthetic fixtures only, not at scale: `tests/call_rows.rs`
+on small synthetic fixtures only, not at scale, and under the pinned settings above: `tests/call_rows.rs`
 (`outputs_are_byte_identical_run_to_run_and_across_threads`) runs `--threads 1` and
 `--threads 4` with `--reference`, the reference k-mer filter and the positions sidecar on a
 fixture with pair, bridged and named calls (so breakends, naming and the certificate run), and

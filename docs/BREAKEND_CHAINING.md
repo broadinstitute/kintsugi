@@ -484,8 +484,8 @@ all read it), checked in this order:
 - `gene-capped`: beyond the gene's `--breakend-max-per-gene`;
 - otherwise `PASS`.
 
-The two distances are fixed in the code (`annotate_place`). The ± 1 kb pad is written inline, with
-no reason given for 1 kb. `LOCAL_MAX_DIST` = 2,000 bases is described, not justified: a boundary
+The two distances are fixed in the code (`annotate_place`). The ± 1 kb pad is the constant
+`PANEL_OVERLAP_PAD`, with no reason given for 1 kb. `LOCAL_MAX_DIST` = 2,000 bases is described, not justified: a boundary
 "this close to the breakend's own gene wall is a local event (an insertion allele, a messy locus),
 not a fusion breakend arm". The named path uses the same two values (Named breakends, The wall,
 again).
@@ -529,8 +529,8 @@ gated to keep them out of fusion calls:
    when it ranks.
 2b. **A consensus wall** (`unwalled`): a self-placed arm chains only if it has a gene-side wall
    (B3a) and at least half its straddle cluster's molecules have their own wall there (the breakends
-   TSV's `n_wall_molecules` and `n_cluster_molecules`; an arm placed by B5c needs no consensus
-   wall, and shows `unwalled` beside its bridge when it has none: The verdict). Half is the floor a
+   TSV's `n_wall_molecules` and `n_cluster_molecules`; an arm placed by B5c needs a consensus wall
+   too, since only such an arm is a B5c candidate: The verdict). Half is the floor a
    true junction's molecules imply at the smallest arm a bridge takes ("Benchmark-guided
    thresholds" in FUSION_FILTER.md). Repeat-family blocks
    carry the straddle k-mers by the hundred molecules while a handful of reads leave
@@ -588,11 +588,12 @@ routes.
 
 Cross-gene technical novelty is then struck as in B1: a novel k-mer in the named candidates of
 more than 2 genes (`CROSS_GENE_MAX` = 2) is removed from every candidate, and a candidate left
-with fewer than 8 novel k-mers is dropped (no log line counts this on the named path). The
+with fewer than `--breakend-min-straddle-block` (8) novel k-mers is dropped (no log line counts this on the named path). The
 candidates are sorted by (gene, smallest novel k-mer, the read's bases as sequenced, read name),
 in the code's words because groups "are numbered, and their walls merged, in this order, which
 must not depend on what the reads are called", and grouped by B2's window rule
-(`union_by_straddle_windows`) with the window fixed at 8. There are no wall families on this
+(`union_by_straddle_windows`) with the window set by `--breakend-min-straddle-block` (8), as on
+the chaining path. There are no wall families on this
 path. Groups are then merged as in B3b, but by a rule of their own (`named::build_clusters`): a
 group's wall is the lower median of its members' walls on the contig and side most of them
 share (ties: the greater contig and side), its straddle is its longest member straddle, turned
@@ -663,7 +664,8 @@ path's values (The verdict), and `named.rs` gives no reason for either. These
 tails have no row in the named TSV: the log and qc.json count them
 (`breakend_name_placed_local_or_own`, `breakend_name_placed_not_panel`). The named stretch is the
 tail's longest exact stretch at `P` (an isolated mismatch splits it). The certificate (below)
-cuts it into `m` disjoint 12-mer seeds (`m` = `--breakend-name-margin`), so it must be at least
+cuts it into `m` disjoint seeds (`m` = `--breakend-name-margin`), 23-mers when the tail is at
+least 23 × `m` bases long and 12-mers otherwise (`tail_cert::seeds_of`), so it must be at least
 max(24, 12 × `m`) bases long (`ell_min`:
 24 at `--breakend-name-margin 2`, 36 at 3); a junction-consistent named tail `S` (below) shorter
 than that is a `short` row, never scanned.

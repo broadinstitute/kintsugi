@@ -101,9 +101,9 @@ reported, and nothing drops rows.
 |---|---|---|
 | contig verdict | `contig_filter` (FASTA), `junction_filter` (junction TSV) | `nojunction`, `shortarm`, `nobreakpoint`, `lowfrag`, `mismatch`, `highdup`, `samestart`, `lowcoherence`, `wall_na`, else `PASS` |
 | pair rollup | calls `filter`, `pair_filter`, FASTA `filter` | `PASS` if any junction's representative contig passes, else `nocontig` (no junction contig) or `lowfrag` (every other case) |
-| filter reason | calls `filter_reason` | `PASS`, `nocontig`, or the dominant junction's contig verdict |
+| filter reason | calls `filter_reason` | `PASS`, `nocontig`, or the representative junction's contig verdict (the dominant junction's when there is no representative) |
 | junction gate | `junction_pass` (`true`/`false`), `n_pass_junctions` | own verdict `PASS` and `n_independent` at least `--min-junction-spanning-molecules` (3) |
-| VCF `FILTER` | VCF | `PASS`; a contig verdict; `junction_span`, `junction_spanning`, `undecomposed`; `short`, `lowsupport`, `cert-fail` |
+| VCF `FILTER` | VCF | `PASS`; a contig verdict; `junction_span`, `junction_spanning`, `undecomposed`; `short`, `lowsupport`, `cert-fail`; `lone_breakend` (`--vcf-breakends`) |
 | breakend verdict | breakends TSV `verdict` | `lowfrag` (never written), `panel-overlap`, `local`, `unplaced`, `unwalled`, `gene-capped`, else `PASS` |
 | named verdict | named TSV `verdict` | `unplaced`, `short`, `lowsupport`, `cert-fail`, else `named`; also `short_tail`, `no_seed` rows |
 | certificate | `cert_m2`, `cert_m3` | `pass`, `fail`, `high_copy`, `short_for_margin` |
@@ -201,7 +201,7 @@ chaining. Defined in: OUTPUTS.md, Junction calls TSV.
 or more), `single_gene:<gene>`, and the linking evidence (`DIAG_MERGE_GAP` 100 and `MAX_SEED_HITS` 50
 bound the seeding). A `reciprocal` or `undetermined` record
 carries its linking-check reasons too. Defined in: OUTPUTS.md, Junction calls TSV.
-<!-- fusions/anatomy.rs (MIN_INSERTION, MIN_END_UNPLACED, OFF_TX_FLAG); vcf.rs -->
+<!-- fusions/anatomy.rs (MIN_INSERTION, MIN_END_UNPLACED, OFF_TX_FLAG); fusions/vcf.rs -->
 
 **anchor floor** (anchored; `--min-anchor-kmers`, `MIN_SPANNING_ANCHOR_KMERS`)\
 A read is anchored on a gene with at least `--min-anchor-kmers` (3) of its k-mers (coherence,
@@ -252,9 +252,11 @@ guards: the wall share (50%), `--second-pass-min-recruit-molecules` (2), `--seco
 rule that could replace it (none is built). Defined in: FUSION_FILTER.md, Benchmark-guided thresholds.
 
 **best-fit competition** (claimant)\
-Before measurement the contigs of a pair compete for each fragment (mates together): it goes to
-the contig with the most anchor votes, then the lowest mismatch rate, and to every contig within
-90% of those votes and 0.01 of that rate. A contig's claimants are the molecules it was awarded.
+Before measurement the contigs of a pair compete for each read: it goes to the contig with the
+most anchor votes, then the lowest mismatch rate, and to every contig within 90% of those votes
+and 0.01 of that rate, so a fragment's two mates can go to different contigs. A contig's claimants
+are the fragments whose reads it was awarded. Repooling uses the same rule per fragment, the
+mates' votes summed.
 Defined here.
 <!-- fusion_report.rs -->
 
@@ -342,8 +344,8 @@ Defined in: BREAKEND_CHAINING.md, B3a.
 
 **CHANGES CALLS** (emit-only, non-default configuration)\
 The help label of a flag that can move a verdict or create calls; changing one from its default
-takes a run outside the default configuration. Emit-only flags only write outputs. Defined in: CONFIGURATION.md, The
-non-default configurations.
+takes a run outside the default configuration. Emit-only flags only write outputs. Defined in: CONFIGURATION.md,
+Non-default configurations.
 
 **CIPOS, HOMLEN, HOMSEQ**\
 `CIPOS`: an end's equally likely positions as offsets from `POS` (`-h,0` or `0,h` for `h` shared
@@ -351,7 +353,7 @@ bases; toward the bases neither reference spells where walls cross; on a named b
 contiguous run of equally likely walls next to `POS`; on a bridge arm's or lone breakend's
 foreign end, `0,u` or `-u,0` for the `u` bases next to the segment where the molecules agreed on
 no base). `HOMLEN`/`HOMSEQ`: the shared bases at that boundary, on the forward
-strand. Defined in: VCF_OUTPUT.md, Microhomology; INFO keys (`CIPOS`).
+strand. Defined in: VCF_OUTPUT.md, Microhomology; Columns (`INFO`, `CIPOS`).
 
 **default configuration**\
 `--bam`, `--index`, `--reference-kmers`, `--reference-positions`, `--reference` and outputs,
@@ -425,7 +427,9 @@ OUTPUTS.md, HTML report.
 **determinism**\
 At `--threads 1`, identical inputs and parameters give byte-identical outputs, apart from
 `run_resources` (the QC JSON's and the HTML report's copy) and the HTML report's timestamp unless
-`SOURCE_DATE_EPOCH` is set. Defined in: CONFIGURATION.md, Determinism.
+`SOURCE_DATE_EPOCH` is set. Thread count changes no call, so any `--threads` value is within the
+default configuration; equivalence across thread counts is tested on small fixtures only. Defined
+in: CONFIGURATION.md, Determinism.
 
 **dominant junction** (isoform 0)\
 The pair's junction with the most spanning fragments. It can differ from the representative
